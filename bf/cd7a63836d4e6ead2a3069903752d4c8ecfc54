@@ -1,0 +1,45 @@
+tests/rfc/test_mermaid_check.py
+  s_6af9062ff5fe12::t_5783a53b0e8544 184-202
+commands/rfc.md
+  s_6af9062ff5fe12::t_6fbf3fc5a560e1 70-73
+docs/DRAFT.md
+  s_6af9062ff5fe12::t_6fbf3fc5a560e1 306-309
+commands/scope.md
+  s_6af9062ff5fe12::t_6fbf3fc5a560e1 20-23
+src/harness/cli_errors.py
+  s_6af9062ff5fe12::t_6fbf3fc5a560e1 74-86
+src/rfc_agent/axon_ext/test-command.js
+  s_6af9062ff5fe12::t_483d7a48a0c009 318-326,329-330,334,342,350,423
+src/rfc_agent/draft/mermaid_check.py
+  s_6af9062ff5fe12::t_a89ea0f65d5e4a 31
+  s_6af9062ff5fe12::t_483d7a48a0c009 111-122
+docs/SCOPE.md
+  s_6af9062ff5fe12::t_6fbf3fc5a560e1 34,474
+src/rfc_agent/scope/atlassian.py
+  s_6af9062ff5fe12::t_6fbf3fc5a560e1 240
+tests/harness/test_cli_errors_subparsers.py
+  s_6af9062ff5fe12::t_5783a53b0e8544 1-14
+src/rfc_agent/scope/atlassian_axon.py
+  s_6af9062ff5fe12::t_6fbf3fc5a560e1 214-218
+  s_6af9062ff5fe12::t_48081efa1f5afd 220-221
+  s_6af9062ff5fe12::t_a89ea0f65d5e4a 219
+  s_6af9062ff5fe12::t_483d7a48a0c009 48-49
+tests/rfc/test_atlassian_axon.py
+  s_6af9062ff5fe12::t_5783a53b0e8544 197-211
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bfcd7a63836d4e6ead2a3069903752d4c8ecfc54",
+  "prompts": {},
+  "sessions": {
+    "s_6af9062ff5fe12": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4d17c348-c57a-4bbf-bfed-9b2efe25f48c",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TrinaChoudhury <trinachoudhury123@gmail.com>"
+    }
+  }
+}
