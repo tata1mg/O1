@@ -1,0 +1,209 @@
+src/rfc_agent/run_end.py
+  s_6af9062ff5fe12::t_ed230affcb9c8e 160-162,170-171,173-174
+src/rfc_agent/doctor_table.py
+  s_cc4d7f9cc61b85::t_a967128aabc432 244-256
+  s_cc4d7f9cc61b85::t_565c4e14dff0a1 12,211-243,257-262,264-266,274
+  s_cc4d7f9cc61b85::t_ff8bf912c1363d 263
+commands/rfc.md
+  s_92429ada97f156::t_e986141bc3345d 3
+  s_92429ada97f156::t_9547d346fdbe5c 18-19,21-30
+  s_92429ada97f156::t_5f65e5c368c20e 59
+  s_92429ada97f156::t_59724dc5524988 16-17,20,31
+commands/investigate.md
+  s_92429ada97f156::t_5f65e5c368c20e 18
+src/rfc_agent/run.py
+  s_c29f3819362dbd::t_e1f9f46e2782e6 364-365,370
+  s_0f0e3e3acf6715::t_f880a9d500d1af 383-386
+  s_92429ada97f156::t_5dad444ee9bee9 376
+  s_92429ada97f156::t_1cd8c7656fa481 404
+  s_6af9062ff5fe12::t_ed230affcb9c8e 324-330
+  s_92429ada97f156::t_848599c518b2e0 77-105,313-314,366
+  s_c29f3819362dbd::t_06bcdb86fc4f07 342
+  s_92429ada97f156::t_8611f2d748325b 403,406-410
+  s_c29f3819362dbd::t_5d7a2e94c2431f 227
+  s_c29f3819362dbd::t_19e95e3837f843 39
+  s_92429ada97f156::t_42600dd36a94d1 405
+src/rfc_agent/scope/conflicts.py
+  s_c29f3819362dbd::t_8dd1242a63ba87 104
+  s_c29f3819362dbd::t_4ea2ad5895bb82 21
+commands/revise.md
+  s_92429ada97f156::t_5f65e5c368c20e 13
+commands/summarize.md
+  s_92429ada97f156::t_5f65e5c368c20e 12
+plugins/test-agent/commands/evaluate.md
+  s_92429ada97f156::t_5f65e5c368c20e 27
+src/harness/cli.py
+  s_92429ada97f156::t_8611f2d748325b 307-309,311-314,326
+  s_92429ada97f156::t_1cd8c7656fa481 310
+src/rfc_agent/axon_ext/test-command.js
+  s_92429ada97f156::t_8611f2d748325b 880
+src/workflows/testing/status.py
+  s_92429ada97f156::t_8611f2d748325b 20,333-334,336-339
+  s_92429ada97f156::t_1cd8c7656fa481 335
+commands/scope.md
+  s_92429ada97f156::t_5f65e5c368c20e 28
+  s_6af9062ff5fe12::t_951bdb7dcbc670 65,67
+  s_6af9062ff5fe12::t_c7361f0af8d744 66
+tests/rfc/test_engine_label.py
+  s_6af9062ff5fe12::t_74aad81852b100 109-115
+  s_6af9062ff5fe12::t_6a50fd01007a4e 146-155
+  s_92429ada97f156::t_cce288e21fd7b7 1-108,116-145
+src/rfc_agent/run_facts.py
+  s_0f0e3e3acf6715::t_6d5068be4e2057 76-77
+  s_0f0e3e3acf6715::t_90a2cc1a7aa440 28,41
+  s_0f0e3e3acf6715::t_f577177ca62d5f 78-80
+  s_0f0e3e3acf6715::t_baaee9713a5c1f 34-35,37-38,40
+  s_0f0e3e3acf6715::t_42007f01671ebc 23-27,29-33,36,39,42-43
+src/rfc_agent/run_metrics.py
+  s_0f0e3e3acf6715::t_fd4583b5455a6e 61,79-80,114-117
+src/rfc_agent/engine.py
+  s_92429ada97f156::t_793e6840c935ac 1224-1226,1228-1229
+tests/rfc/test_run_pid.py
+  s_92429ada97f156::t_9263ac5f0bb088 1-34
+  s_6af9062ff5fe12::t_74aad81852b100 35-44
+commands/draft.md
+  s_92429ada97f156::t_5f65e5c368c20e 15
+tests/infra/test_obs.py
+  s_92429ada97f156::t_eb6227b13a7473 599,602,605
+  s_92429ada97f156::t_cce288e21fd7b7 1800-1807,1810-1813
+  s_92429ada97f156::t_a2bd326132668c 1808-1809
+  s_92429ada97f156::t_924c2fb857500b 572,576,578
+  s_92429ada97f156::t_4d670dcdc5745c 568,582
+plugins/test-agent/commands/execute.md
+  s_92429ada97f156::t_5f65e5c368c20e 152
+tests/testing/test_check_suite_and_scores.py
+  s_92429ada97f156::t_eb6227b13a7473 107
+src/rfc_agent/stop_cause.py
+  s_92429ada97f156::t_793e6840c935ac 52-54,59-69,87-88
+  s_c29f3819362dbd::t_2ba0a91ae5fc9d 103-104
+  s_92429ada97f156::t_bd10f1ecbf07c3 27-35,40-45,56,79-80,102
+  s_c29f3819362dbd::t_db242c9cd48c1d 24
+  s_c29f3819362dbd::t_0fda4570082fe2 1-23,25-26,36-39,46-51,55,57-58,70-78,81-86,89-101
+tests/fixtures/axon/rfc_command_cases.mjs
+  s_92429ada97f156::t_6ebc44101d6bf6 74-76
+tests/rfc/test_run_metrics.py
+  s_0f0e3e3acf6715::t_5aa3671160c78e 284-288,295-296,298-318,320-329
+  s_0f0e3e3acf6715::t_d6f88543059b50 277
+  s_0f0e3e3acf6715::t_830a1cf12e2572 278-283,289-292
+  s_0f0e3e3acf6715::t_90a2cc1a7aa440 293-294
+  s_0f0e3e3acf6715::t_6a0542bbc2e99d 258-276
+  s_0f0e3e3acf6715::t_8582259f20ed13 297,319,330
+src/rfc_agent/obs.py
+  s_92429ada97f156::t_d784eb4b721743 355-358,423-435,476
+  s_92429ada97f156::t_be77f0f3079d7e 1366-1371
+  s_6af9062ff5fe12::t_6a50fd01007a4e 1372
+plugins/test-agent/commands/test.md
+  s_92429ada97f156::t_5f65e5c368c20e 101,151,265-267
+CHANGELOG.md
+  s_92429ada97f156::t_bf91898116b3d7 38-41,86-87,89
+  s_92429ada97f156::t_4ef9b249f72961 32-37
+  s_92429ada97f156::t_e986141bc3345d 24-27,30-31,84-85,88
+  s_6af9062ff5fe12::t_43c53f96366bba 28-29
+tests/rfc/test_stop_cause.py
+  s_c29f3819362dbd::t_4685a395f6b7d1 1-5,7-30,32-75,79-80
+  s_92429ada97f156::t_42600dd36a94d1 6,104-105
+  s_92429ada97f156::t_27f86be86fd2b1 81-86,88-96,100,107,110
+  s_92429ada97f156::t_848599c518b2e0 31,76-78,87,112,117-129
+  s_92429ada97f156::t_4f02063d92b83b 97-99,101-103,106,108-109,111,113-116
+tests/rfc/test_scope_main.py
+  s_cc4d7f9cc61b85::t_ce21f2ad36cdd5 343-352,354-360,363-367
+  s_cc4d7f9cc61b85::t_f2bb29ce9e39a1 353,361-362
+src/rfc_agent/axon_ext/rfc-command.js
+  s_92429ada97f156::t_6ee627fe65bfab 111,994
+  s_92429ada97f156::t_8611f2d748325b 123,770
+  s_92429ada97f156::t_9547d346fdbe5c 872,1036-1039
+  s_92429ada97f156::t_5f65e5c368c20e 858
+  s_6af9062ff5fe12::t_951bdb7dcbc670 296
+  s_6af9062ff5fe12::t_93e189c7c04c95 1040-1042
+src/rfc_agent/scope/context.py
+  s_c29f3819362dbd::t_9f656c8d471368 26
+  s_c29f3819362dbd::t_c2c96907a0ccce 165
+src/rfc_agent/observe.py
+  s_c29f3819362dbd::t_279d601e4ef054 498-499,502-504
+  s_92429ada97f156::t_5dad444ee9bee9 392-399,516-523
+  s_0f0e3e3acf6715::t_d4a66702fa3199 437
+  s_0f0e3e3acf6715::t_90a2cc1a7aa440 438-439
+  s_c29f3819362dbd::t_13b48cb0db97fd 500-501
+src/rfc_agent/scope/cli.py
+  s_cc4d7f9cc61b85::t_a967128aabc432 187-196,253-259
+  s_cc4d7f9cc61b85::t_86e7610ac19d19 25
+tests/rfc/test_doctor_table.py
+  s_cc4d7f9cc61b85::t_565c4e14dff0a1 82-118
+src/rfc_agent/investigate/agent.py
+  s_92429ada97f156::t_793e6840c935ac 30,313-315
+src/rfc_agent/engine_label.py
+  s_92429ada97f156::t_fce5026fb49659 1-61,63-70,73-80,83-85,114-138,141-144,146-149
+  s_92429ada97f156::t_be77f0f3079d7e 86-97,104-113
+  s_6af9062ff5fe12::t_6a50fd01007a4e 98-103
+  s_6af9062ff5fe12::t_ed230affcb9c8e 139-140,145
+  s_92429ada97f156::t_924c2fb857500b 62,71-72
+  s_92429ada97f156::t_5dad444ee9bee9 81-82
+commands/review.md
+  s_92429ada97f156::t_5f65e5c368c20e 16
+src/rfc_agent/status.py
+  s_92429ada97f156::t_6a6f86b7700a04 24,27-28,32-35
+  s_92429ada97f156::t_f43f312cce0d33 1,3-4,6-8,31,36,76-77,87-88,90,94,97-101,103-107,109,115,117-126,128-150,155,163,169-181,184-186,188-204,207,209,211-212,214,217,221-222,225-227,231,234
+  s_92429ada97f156::t_4ef9b249f72961 229-230
+  s_92429ada97f156::t_b2888384fcaa57 89,151
+  s_92429ada97f156::t_9547d346fdbe5c 205-206
+  s_92429ada97f156::t_d49fd71ebd765e 2,5,9-23,25-26,29-30,37-75,78-86,91-93,95-96,102,108,110-114,116,127,152-154,156-162,164-168,182-183,187,208,210,213,215-216,218-220,223-224,228,232-233,235-242
+src/harness/trace_link.py
+  s_92429ada97f156::t_1cd8c7656fa481 1-52
+plugins/test-agent/commands/convert-flows.md
+  s_92429ada97f156::t_5f65e5c368c20e 25
+tests/rfc/test_status.py
+  s_92429ada97f156::t_644a840b8e3aae 1,5,7,14-15,41,44,47-48,57,61-70,75-86,88-89,92-100,103-109,112-116,119-124,127-128,133,136,138-139,142-150
+  s_92429ada97f156::t_59724dc5524988 2-4,6,8-12,16-29,31-40,42-43,45-46,49-56,58-60,71-74,87,90-91,101-102
+  s_92429ada97f156::t_fdd7b8a31ee654 13,30
+  s_92429ada97f156::t_b2888384fcaa57 117-118,125-126,129-130,134-135,137,140-141
+  s_92429ada97f156::t_c6abc913afe559 131-132
+  s_92429ada97f156::t_4ef9b249f72961 110-111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c79c2ce2d012ea24d30deffca3bc19da543f63f4",
+  "prompts": {},
+  "sessions": {
+    "s_0f0e3e3acf6715": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "97904593-6c2d-4ecd-a440-e10784eee2fb",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TrinaChoudhury <trinachoudhury123@gmail.com>"
+    },
+    "s_6af9062ff5fe12": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4d17c348-c57a-4bbf-bfed-9b2efe25f48c",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TrinaChoudhury <trinachoudhury123@gmail.com>"
+    },
+    "s_92429ada97f156": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f1888876-f3aa-4887-9bb2-3218a7b402bc",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TrinaChoudhury <trinachoudhury123@gmail.com>"
+    },
+    "s_c29f3819362dbd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dd0a4733-1b7c-428d-b81d-6696d2fd19c2",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TrinaChoudhury <trinachoudhury123@gmail.com>"
+    },
+    "s_cc4d7f9cc61b85": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4112ec27-d126-41f6-b6da-f6edd5b890b3",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TrinaChoudhury <trinachoudhury123@gmail.com>"
+    }
+  }
+}
