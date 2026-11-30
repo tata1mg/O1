@@ -23,7 +23,7 @@ import threading
 import time
 from pathlib import Path
 
-from .. import observe
+from .. import observe, stop_cause
 from ..mcp_tools import READONLY_TOOLS
 from ..services_map import load_map, repo_for_service
 from .repos import is_valid_repo_name
@@ -162,7 +162,7 @@ def discover(prd_text: str, cfg, spec: dict, log_dir: Path | None = None) -> dic
                     calls[blk["tool_use_id"]].update(output=blk.get("content"), is_error=bool(blk.get("is_error")))
         result = _last_result(p.stdout)
         if result is None:
-            raise ValueError(f"no result from claude (exit {p.returncode}): {p.stderr.strip()[:160]}")
+            raise ValueError(stop_cause.describe_missing_result(p.returncode, p.stderr))
         if result.get("is_error"):
             raise ValueError(str(result.get("result") or result.get("subtype") or "claude reported an error"))
         out["cost_usd"] = round(float(result.get("total_cost_usd") or 0), 4)

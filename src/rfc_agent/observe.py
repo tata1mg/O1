@@ -389,6 +389,14 @@ def _open_root(cfg, run_dir: Path | None, entry: str, argv: list[str]):
         md["input_mode"] = mode
         if mode == "prompt":
             tags.append("input:prompt")
+        with contextlib.suppress(Exception):  # which engine starts the run and what launched it (engine_label)
+            from . import engine_label
+
+            engines = engine_label.from_argv(argv, cfg, entry)
+            if engines:
+                tags += engine_label.tags(engines.values())
+                md["engines"] = engine_label.compact(engines)
+            md["launcher"] = engine_label.launcher()
         md = {k: v for k, v in md.items() if v is not None}
         prop = propagate_attributes(
             session_id=session,
@@ -426,7 +434,9 @@ FACT_SCORES = (
     "rfc_chars", "tokens_total", "tokens_input", "tokens_output", "tokens_cache_read", "tokens_cache_write",
     "cache_hit_ratio", "agent_runs", "agent_turns", "compactions", "peak_context_tokens",
     "context_calls", "context_errors", "context_empty", "rate_limit_rejections",
-    "operator_wait_s", "triage_wait_s", "cost_usd", "duration_s", "attempts", "resumes",
+    "operator_wait_s", "triage_wait_s", "cost_usd", "duration_s", "active_s",
+    "active_scope_min", "active_investigate_min", "active_draft_min", "active_review_min", "active_revise_min",
+    "active_summarize_min", "attempts", "resumes",
     "repos_proposed", "repos_preticked", "repos_kept", "pages_proposed", "pages_preticked", "pages_kept",
     "figma_sections_kept", "readable_chars", "readable_ratio", "review_blockers", "review_majors", "review_minors",
     "review_fixed", "review_ignored", "revise_rounds", "revise_lines_changed", "langfuse_export_failures",
@@ -485,8 +495,13 @@ def _score_outcome(root, client, facts: dict, run_dir: Path) -> None:
 def _close_root(cm, prop, code) -> None:
     global _client, _root, _root_otel_ctx, _tool_spans_left, _warned, _facts_src, _entry_name
     with contextlib.suppress(Exception):
-        out = {"exit": code}
-        _root.update(output=out, level="ERROR" if code else "DEFAULT")  # the trace's Output too
+        from . import stop_cause  # the run's exit path has recorded the cause by now
+
+        outcome = stop_cause.outcome() if code else None  # only a run that stopped has a cause to name
+        out = {"exit": code, **({"stop": outcome} if outcome else {})}
+        status = stop_cause.trace_message(outcome)  # a stop request or a pipeline failure, named on the root span
+        _root.update(output=out, level="ERROR" if code else "DEFAULT",
+                     **({"status_message": status} if status else {}))  # the trace's Output too
     if _facts_src is not None:  # which PRD / repos / how big the RFC / how the review ended — filterable later
         with contextlib.suppress(Exception):
             _client.flush()  # send the spans first, so a failed upload is in the activity log before it is counted
@@ -498,6 +513,14 @@ def _close_root(cm, prop, code) -> None:
             _score_facts(_root, facts)
             if _entry_name == "rfc":  # a stage run on its own does not rewrite the whole run's run.json
                 _score_outcome(_root, _client, facts, _facts_src[0])
+                with contextlib.suppress(Exception):  # every attempt's engines: a resume may have switched
+                    import json as _json
+
+                    from . import engine_label, run_end
+
+                    _ident = _json.loads((_facts_src[0] / "identity.json").read_text(encoding="utf-8"))
+                    engine_label.score_lineage(_root, _client, _ident.get("session_id") or _facts_src[0].name,
+                                               run_end.read_attempts(_facts_src[0]))
                 with contextlib.suppress(Exception):  # the trace's Output pane reads as the run's summary
                     from . import feedback
 

@@ -20,6 +20,27 @@ def _json(path: Path):
     return None
 
 
+def _num(v) -> float:
+    return float(v) if isinstance(v, int | float) and not isinstance(v, bool) else 0.0
+
+
+def _active_by_stage(run_dir: Path) -> dict:
+    """`active_<stage>_min`: each stage's minutes, across attempts, minus the seconds a person kept that stage waiting
+    (Scope's confirm screen, Investigate's pauses, Review's triage). A dashboard cannot subtract, so it is a number."""
+    run = _json(run_dir / "logs" / "run.json") or {}
+    by_stage = run.get("stage_seconds_all_attempts")
+    if not isinstance(by_stage, dict):
+        return {}
+    scope = _json(run_dir / "scope.json") or {}
+    pauses = (_json(run_dir / "logs" / "investigate.json") or {}).get("pause_wait_s") or {}
+    waits = {
+        "scope": _num((scope.get("timings_s") or {}).get("confirm_wait")),
+        "investigate": sum(_num(v) for v in pauses.values()),
+        "review": _num((_json(run_dir / "logs" / "review.json") or {}).get("triage_wait_s")),
+    }
+    return {f"active_{s}_min": round(max(0.0, _num(sec) - waits.get(s, 0.0)) / 60, 2) for s, sec in by_stage.items()}
+
+
 def _names(items, key: str) -> list[str]:
     return [str(i[key]) for i in items if isinstance(i, dict) and i.get(key)] if isinstance(items, list) else []
 
@@ -52,4 +73,9 @@ def collect(run_dir: Path, prd_ref: str | None = None) -> dict:
         out["attempts"], out["resumes"], out["status"] = run.get("attempts"), run.get("resumes"), run.get("status")
     with contextlib.suppress(Exception):  # its own failure boundary: one unreadable file above must not drop these
         out |= run_metrics.collect(run_dir)  # input size, tokens, coverage counts, context layer, waits
+    with contextlib.suppress(Exception):
+        out |= _active_by_stage(run_dir)
+    total, waited = out.get("duration_s"), out.get("operator_wait_s") or 0
+    if isinstance(total, int | float) and isinstance(waited, int | float):  # run time without a person's waiting
+        out["active_s"] = round(max(0.0, float(total) - float(waited)), 1)  # a dashboard cannot subtract two measures
     return {k: v for k, v in out.items() if v is not None}

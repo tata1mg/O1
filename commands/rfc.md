@@ -1,6 +1,6 @@
 ---
 description: Generate a tech RFC from a PRD — the whole pipeline (Scope → Summarize) in one command; progress and every pause shown here
-argument-hint: --prd <confluence-url | page-id | file> [--figma LINK] [--instructions TEXT|FILE] [--jira KEY] [--repos a,b] [--no-figma] [--preset balanced|fast] [--ask] [--ask-review] [--langfuse-verbose true|false] [--engine claude-code|axon] [--stage-engine STAGE=ENGINE]  |  --run-dir <run folder> (continue a stopped run)  |  or plain words with the PRD link, e.g. Build an rfc from <PRD link> and use the latest flows
+argument-hint: status [run folder]  |  --prd <confluence-url | page-id | file> [--figma LINK] [--instructions TEXT|FILE] [--jira KEY] [--repos a,b] [--no-figma] [--preset balanced|fast] [--ask] [--ask-review] [--langfuse-verbose true|false] [--engine claude-code|axon] [--stage-engine STAGE=ENGINE]  |  --run-dir <run folder> (continue a stopped run)  |  or plain words with the PRD link, e.g. Build an rfc from <PRD link> and use the latest flows
 ---
 
 Run the whole rfc-agent pipeline for: `$ARGUMENTS`
@@ -12,6 +12,22 @@ options, finished stages skipped. Say which of the two this is in your first lin
 It runs in the background (typically 30–60 min — say so once at the start). YOU are its progress view and its pause
 UI: relay milestones in short lines, open one task card per agent (section 2), and at each pause show the
 proposal as AskUserQuestion selections and write the answers back. Never answer a pause yourself. No browser pane.
+
+## Status (`$ARGUMENTS` starts with the word `status`)
+
+Nothing starts and no run folder is created. This is read-only: it works for runs started from Claude Code or from
+Axon, because each run writes `logs/run.pid` itself.
+
+Run exactly this, with the folder after `status` appended if one was given, and print its output as it is:
+
+```
+uv run --project "${CLAUDE_PLUGIN_ROOT}" python -m rfc_agent.status [<run folder>]
+```
+
+It prints one table, a row per run that is running (or the latest run when none is): folder and PRD, engine, status
+(in progress / paused for user input / done / failed / stopped / killed), stage, what it is doing now, time elapsed
+and start time. Then stop. **Do not ask the user anything, do not offer to stop, keep or kill a run, and do not
+comment on several runs sharing a PRD.** The user asked only to see the state.
 
 ## 0. Read the request
 
@@ -40,7 +56,7 @@ replaces the PRD's own links; the instructions win over the PRD where they confl
 PROJ="${CLAUDE_PLUGIN_ROOT}"
 RUN="$(uv run --project "$PROJ" python -m rfc_agent.scope run-dir $ARGUMENTS)"     # a new folder for --prd; the --run-dir given when continuing
 mkdir -p "$RUN/logs"
-TASK="rfc pipeline · <run folder name>" uv run --project "$PROJ" rfc $ARGUMENTS --run-dir "$RUN" --confirm-file > "$RUN/logs/run.out" 2>&1
+TASK="rfc pipeline · <run folder name>" O1_LAUNCHER=claude-code uv run --project "$PROJ" rfc $ARGUMENTS --run-dir "$RUN" --confirm-file > "$RUN/logs/run.out" 2>&1
 ```
 
 Run the last line with `run_in_background`. The terminal's task list (`/tasks`) names a background shell by the

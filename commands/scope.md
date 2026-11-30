@@ -25,7 +25,7 @@ need the VPN; if scope later reports the context layer unavailable, say "VPN off
 ## 2. Start scope in the background
 
 ```
-TASK="scope · <run folder name>" uv run --project "$PROJ" python -m rfc_agent.scope $ARGUMENTS --run-dir "$RUN" --confirm-file > "$RUN/logs/scope.out" 2>&1
+TASK="scope · <run folder name>" O1_LAUNCHER=claude-code uv run --project "$PROJ" python -m rfc_agent.scope $ARGUMENTS --run-dir "$RUN" --confirm-file > "$RUN/logs/scope.out" 2>&1
 ```
 
 The terminal's task list (`/tasks`) names a background shell by the **start of its command**, so send it as
@@ -62,7 +62,9 @@ last ~20 lines of `scope.out` yourself in the same turn. Stop it (TaskStop) when
   wireframe of it); each link opens Figma again and needs its own plugin run. Ask before anything opens: read
   `$RUN/confirm/figma-links.proposal.json` (`{"links": [{"n", "url", "what", "label"}]}`), ask one single-select,
   header `Figma links`, *"The PRD links the same Figma file N times. Each link opens Figma again and needs its own
-  plugin run. Which to use?"* with an option `Use all N links` first, then one per link (`<n>. <what> — "<label>"`).
+  plugin run. Which to use?"* with an option `Use all N links` first, then one per link: label = `Only <what>` (add
+  ` — <label>` only when the PRD gave a non-empty label, never an empty `""`), description = the node id or the whole
+  file. No `1.` / `2.` in the labels: the dialog numbers the options itself, and a bare number would read as "use all".
   Write `$RUN/confirm/figma-links.answers.json`: `{"use": [1, 2]}` (the chosen `n`s). Never answer it for the user.
 - **`WAITING FOR CONFLICTS`** — the operator's instructions contradict the PRD in places a model found. Ask before
   anything else: read `$RUN/confirm/conflicts.proposal.json` (`{"conflicts": [{"id", "instruction", "prd_quote",

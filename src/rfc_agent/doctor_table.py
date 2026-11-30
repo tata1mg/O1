@@ -9,6 +9,7 @@ that the Figma check refreshes the plugin's fixed folder, as the Claude Code doc
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -207,6 +208,62 @@ def _node_row() -> Row:
     return Row("Node.js for Axon's Pi", PASS, f"node {'.'.join(map(str, v))}")
 
 
+def extension_sources(agent_dir: Path | None = None) -> list[str]:
+    """Every way the rfc-agent extension is installed into Axon's Pi: a `packages` entry that is the O1 git repo or a
+    local folder holding the rfc-agent plugin, and the `extensions/rfc-agent.js` stub that `axon_agent install`
+    writes. Two or more means Pi loads it twice and fails with "Tool … conflicts with …"."""
+    from . import axon_agent as ax
+
+    d = agent_dir or ax.axon_agent_dir()
+    found: list[str] = []
+    try:
+        pkgs = json.loads((d / "settings.json").read_text(encoding="utf-8")).get("packages") or []
+    except (OSError, ValueError, AttributeError):
+        pkgs = []
+    for entry in pkgs:
+        src = str(entry.get("source") if isinstance(entry, dict) else entry)
+        if src.startswith("git:") or src.startswith("https://") or src.startswith("ssh://"):
+            if re.search(r"[:/]tata1mg/O1(?:\.git)?(?:@|$)", src):
+                found.append(src)
+            continue
+        if src.startswith("npm:"):
+            continue
+        folder = Path(src).expanduser()
+        folder = folder if folder.is_absolute() else d / folder
+        try:
+            manifest = json.loads((folder / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if manifest.get("name") == "rfc-agent":
+            found.append(src)
+    if (d / "extensions" / ax.EXTENSION_NAME).is_file():
+        found.append(f"extensions/{ax.EXTENSION_NAME} (from `axon_agent install`)")
+    return found
+
+
+def double_install_stop(sources: list[str]) -> str:
+    """The message that stops a run when the extension is installed more than once: what is wrong, why it matters, how
+    to fix it. "" when there is nothing to stop for."""
+    if len(sources) < 2:
+        return ""
+    listed = "\n".join(f"  - {x}" for x in sources)
+    return (f"rfc-agent is installed {len(sources)} times in Axon's Pi:\n{listed}\n"
+            "Pi loads every copy, and the second one registers the same tools, so Pi stops with "
+            "'Tool … conflicts with …' and every Axon call in this run would fail.\n"
+            "Fix: keep one. `axon pi list` shows them; `axon pi remove <source>` for each one you don't want "
+            "(a local path is the live checkout, the git package is the pushed branch), then /reload and run again.")
+
+
+def _extension_row() -> Row:
+    found = extension_sources()
+    if len(found) < 2:
+        return Row("rfc-agent extension installed once", PASS if found else WARN,
+                   found[0] if found else "not found in Axon's package list (a git package may be added another way)")
+    return Row("rfc-agent extension installed once", FAIL,
+               f"installed {len(found)} times: {'; '.join(found)} — Pi stops with `Tool … conflicts with …`",
+               "keep one: `axon pi list`, then `axon pi remove <source>` for the others, and `/reload`")
+
+
 def checks(cfg, *, atlassian: bool = True) -> list[Row]:
     from . import axon_agent as ax
 
@@ -214,7 +271,7 @@ def checks(cfg, *, atlassian: bool = True) -> list[Row]:
     rows = _axon_rows(cfg, s)
     if rows[0].status == FAIL:  # no Axon: the model, gateway and server checks cannot run
         return rows
-    rows += [_node_row(), _models_row(cfg, s), _fleetlens_row(cfg)]
+    rows += [_node_row(), _extension_row(), _models_row(cfg, s), _fleetlens_row(cfg)]
     rows += _atlassian_rows(cfg, s, atlassian)
     rows += _config_rows(cfg, atlassian)
     rows += [_langfuse_row(cfg)]

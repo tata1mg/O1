@@ -340,3 +340,28 @@ def test_a_failed_conflict_check_does_not_stop_the_run(tmp_path, cfg, monkeypatc
     assert code == 0
     assert "conflict check skipped (boom)" in capsys.readouterr().err
     assert "include the native apps and keep it small" in (run / "raw" / "prd.md").read_text()
+
+
+def test_a_double_extension_install_stops_an_axon_run_with_the_fix(tmp_path, cfg, monkeypatch, capsys):
+    from rfc_agent import doctor_table
+
+    prd = tmp_path / "prd4.md"
+    prd.write_text("# PRD\n\n## Summary\nmWeb.\n" + LINE * 4, encoding="utf-8")
+    two = ["../O1", "git:github.com/tata1mg/O1@main"]
+    monkeypatch.setattr(doctor_table, "extension_sources", lambda: two)
+    monkeypatch.setenv("RFC_AGENT_ENGINE", "axon")
+    code, run = _run_scope(tmp_path, prd, "--yes", "--no-figma")
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "installed 2 times" in err and "../O1" in err and "git:github.com/tata1mg/O1@main" in err
+    assert "conflicts with" in err and "axon pi remove" in err
+    assert not (run / "scope.json").exists()  # stopped before any work
+    # the same sources on Claude Code are none of Axon's business
+    monkeypatch.setenv("RFC_AGENT_ENGINE", "claude-code")
+    (tmp_path / "again").mkdir()
+    code, _ = _run_scope(tmp_path / "again", prd, "--yes", "--no-figma")
+    assert code == 0
+    # one source on Axon runs on
+    monkeypatch.setenv("RFC_AGENT_ENGINE", "axon")
+    monkeypatch.setattr(doctor_table, "extension_sources", lambda: two[:1])
+    assert doctor_table.double_install_stop(two[:1]) == "" and doctor_table.double_install_stop([]) == ""

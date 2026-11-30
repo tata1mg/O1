@@ -12,7 +12,7 @@ Draft runs in the background; you relay its progress in short lines. It has no p
 ```
 PROJ="${CLAUDE_PLUGIN_ROOT}"
 RUN=<the --run-dir value from $ARGUMENTS, made absolute>
-TASK="draft · <run folder name>" uv run --project "$PROJ" python -m rfc_agent.draft $ARGUMENTS > "$RUN/logs/draft.out" 2>&1
+TASK="draft · <run folder name>" O1_LAUNCHER=claude-code uv run --project "$PROJ" python -m rfc_agent.draft $ARGUMENTS > "$RUN/logs/draft.out" 2>&1
 ```
 
 If it exits 2 with `Langfuse tracing is required but the Langfuse keys are missing`, nothing ran: relay the message (add the keys to the config; `/rfc-agent:setup` fills them in).

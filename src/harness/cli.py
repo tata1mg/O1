@@ -304,6 +304,14 @@ def run_workflow(name: str, args: argparse.Namespace, hooks: RunHooks | None = N
         outcome, code = "stopped", int(ExitCode.OK)
     if hooks.after_run is not None:
         hooks.after_run(args, run_dir, outcome)
+    trace_line = None
+    if outcome == "ok":  # a completed run says where its trace is, so it can be rated by trace id
+        with contextlib.suppress(Exception):
+            from . import trace_link
+
+            trace_line = trace_link.line(run_dir, cfg)
+            if trace_line:
+                print(f"  [harness] {trace_line}", file=sys.stderr)
     if getattr(args, "json_out", False):
         manifest = {}
         with contextlib.suppress(OSError, json.JSONDecodeError):
@@ -315,6 +323,7 @@ def run_workflow(name: str, args: argparse.Namespace, hooks: RunHooks | None = N
             "workflow": wf.name, "outcome": outcome, "exit_code": code, "run_dir": str(run_dir),
             "engine": engine_name, "pipeline": [s.name for s in stages],
             "cost_usd": cost, "duration_s": secs, "stage_attempts": tries, "o1": o1,
+            "trace": trace_line.removeprefix("trace: ") if trace_line else None,
             "stages": {k: v.get("status") for k, v in manifest.items()
                        if isinstance(v, dict) and "status" in v},
         }, indent=2))

@@ -79,3 +79,40 @@ def test_langfuse_and_folders(monkeypatch, tmp_path):
     rows = dt._folder_rows(cfg2)
     assert rows[0].status == PASS and "1 checkout" in rows[0].detail
     assert rows[1].status == WARN and "outside REPOS_ROOT" in rows[1].fix  # runs inside the repos folder
+
+
+def test_extension_row_fails_when_installed_twice(tmp_path):
+    import json
+
+    plugin = tmp_path / "O1"
+    (plugin / ".claude-plugin").mkdir(parents=True)
+    (plugin / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "rfc-agent"}))
+    agent = tmp_path / "pi"
+    agent.mkdir()
+
+    def write(pkgs):
+        (agent / "settings.json").write_text(json.dumps({"packages": pkgs}))
+
+    git = "git:github.com/tata1mg/O1@fix/review-feedback"
+    other = ["npm:pi-provider-litellm@4.9.0", "git:github.com/earendil-works/pi-review@abc"]
+    write(other)
+    assert dt.extension_sources(agent) == []
+    write(other + [str(plugin)])
+    assert dt.extension_sources(agent) == [str(plugin)]
+    write(other + ["../O1"])  # relative to the settings folder
+    assert dt.extension_sources(agent) == ["../O1"]
+    write(other + [str(plugin), git])
+    assert dt.extension_sources(agent) == [str(plugin), git]
+    (agent / "extensions").mkdir()
+    (agent / "extensions" / "rfc-agent.js").write_text("x")
+    assert len(dt.extension_sources(agent)) == 3
+
+
+def test_extension_row_status(monkeypatch):
+    monkeypatch.setattr(dt, "extension_sources", lambda: ["../O1"])
+    assert dt._extension_row().status == PASS
+    monkeypatch.setattr(dt, "extension_sources", lambda: [])
+    assert dt._extension_row().status == WARN
+    monkeypatch.setattr(dt, "extension_sources", lambda: ["../O1", "git:github.com/tata1mg/O1@main"])
+    row = dt._extension_row()
+    assert row.status == FAIL and "2 times" in row.detail and "axon pi remove" in row.fix

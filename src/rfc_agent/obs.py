@@ -352,6 +352,10 @@ def _run_tags(ctx: RunContext, ident: dict) -> list[str]:
         tags.append(f"workflow:{wf}")
     if ident.get("workstream_source") == "jira" and ident.get("workstream_id"):
         tags.append(f"ticket:{ident['workstream_id']}")
+    with contextlib.suppress(Exception):  # which engine the run starts on (engine_label); a resume may switch it
+        from . import engine_label
+
+        tags.extend(engine_label.tags(engine_label.from_ctx(ctx).values()))
     cli = (ctx.inputs or {}).get("model")
     if cli:
         models = [cli]
@@ -416,6 +420,19 @@ def _provenance(ctx: RunContext) -> dict:
     return out
 
 
+def _engine_meta(ctx: RunContext) -> dict:
+    """`engines` and `launcher` for the trace metadata (engine_label); empty when they cannot be read."""
+    out: dict = {}
+    with contextlib.suppress(Exception):
+        from . import engine_label
+
+        engines = engine_label.from_ctx(ctx)
+        if engines:
+            out["engines"] = engine_label.compact(engines)
+        out["launcher"] = engine_label.launcher()
+    return out
+
+
 def _attempt_name(base: str, attempt: int) -> str:
     """`stage:generate` on the first try, `stage:generate#2` after that. Langfuse's Aggregated graph
     view is "one node per step name", so identically-named retries COLLAPSE into a single node and the
@@ -456,7 +473,7 @@ def _observed_span(ctx: RunContext, name: str, *, as_type: str = "span", is_run_
                         trace_name=identity.trace_name(ctx),
                         tags=_run_tags(ctx, ident) or None,
                         metadata={"run_dir": str(ctx.run_dir), "claude_account": _claude_account(ctx),
-                                  **identity.trace_metadata(ident), **_provenance(ctx)},
+                                  **identity.trace_metadata(ident), **_provenance(ctx), **_engine_meta(ctx)},
                     )
                     prop_cm.__enter__()
                 with contextlib.suppress(Exception):
@@ -1346,6 +1363,13 @@ def finish_run(ctx: RunContext, manifest: dict, ran: set | None = None) -> None:
                     score_id=str(_uuid.uuid5(_uuid.NAMESPACE_URL,
                                              f"run-total:{ident.get('session_uuid') or ident['session_id']}")),
                     comment="lineage total — session-scoped, safe to read directly")
+        with contextlib.suppress(Exception):  # which engines produced this run's stages (engine_label)
+            from . import engine_label
+            from . import identity as _identity2
+
+            engine_label.score_lineage(
+                engine_label.CurrentTrace(client), client, _identity2.load(ctx).get("session_id"),
+                [{"engines": engine_label.for_run(manifest, ctx)}])
         for name, e in manifest.items():
             if ran is not None and name not in ran:
                 continue  # a resume must not re-score stages it never touched

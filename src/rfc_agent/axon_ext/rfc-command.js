@@ -108,7 +108,7 @@ export function parseWaiting(line) {
 /** Whether `/rfc <text>` is a free-text prompt (not flags, not a subcommand): then rfc_agent.intake turns it into flags. */
 export function isPrompt(text) {
   const first = (text || "").trim().split(/\s+/)[0] || "";
-  return !!first && !first.startsWith("-") && !["doctor", "attach", "feedback", "help"].includes(first);
+  return !!first && !first.startsWith("-") && !["doctor", "attach", "feedback", "status", "help"].includes(first);
 }
 
 const FIGMA_LINK = /^https:\/\/(www\.)?figma\.com\/(design|file|proto)\/[A-Za-z0-9]{8,64}([/?#]|$)/;
@@ -120,6 +120,7 @@ const RELAY = [
   /\[\w+\] (STOP: .+)/, // a stage's own reason, printed just before the STOPPED line
   /\[rfc\] (read: .+)/,
   /\[rfc\] (full: .+)/,
+  /\[rfc\] (trace: .+)/, // a completed run's Langfuse trace id and link
   /(press ⌥⌘P.*)/,
   /(ONE-TIME SETUP.*)/,
   /(Figma plugin: import it from the repo.*)/,
@@ -292,7 +293,7 @@ async function askScope(ui, prop) {
 export async function askFigmaLinks(ui, prop) {
   const links = prop.links || [];
   const ALL = `Use all ${links.length} links`;
-  const text = (lk) => `${lk.n}. ${lk.what}${lk.label ? ` — "${lk.label}"` : ""}`;
+  const text = (lk) => `Only ${lk.what}${lk.label ? ` — "${lk.label}"` : ""}`;  // "Only": a plain number reads as the list position, and "Use all" has none
   const c = await ui.select(
     `The PRD links the same Figma file ${links.length} times. Each link opens Figma again and needs its own plugin run. Which to use?`,
     [ALL, ...links.map(text)],
@@ -766,7 +767,7 @@ class Run {
       changed = true;
       const banner = /\[rfc\] ── (.+?) ──/.exec(line);
       if (banner) this.stage = banner[1].split(" — ")[0];
-      if (/^(done in|STOPPED at|STOP:|read:|full:)/.test(t)) this.closing.push(t);
+      if (/^(done in|STOPPED at|STOP:|read:|full:|trace:)/.test(t)) this.closing.push(t);
       else if (/^(press ⌥⌘P|ONE-TIME SETUP|Figma plugin|an OLD rfc-agent|Langfuse)/.test(t)) this.ui?.notify(t, "warning");
       this.push(banner ? `── ${banner[1]}` : t);
     }
@@ -854,7 +855,7 @@ export function runCapture(cmd, args, opts) {
 
 /** The parent Pi's runtime variables must not leak into the pipeline's own `axon pi` children. */
 export function childEnv(home = process.env.HOME || "", exists = fs.existsSync) {
-  const env = { ...process.env };
+  const env = { ...process.env, O1_LAUNCHER: "axon-ext" }; // the run's trace says it was started from Axon
   for (const k of Object.keys(env)) if (k.startsWith("PI_")) delete env[k];
   // The pipeline's agents start `axon pi` themselves; Axon launched from a shell that predates its installer's
   // PATH line would otherwise make every stage fail with "`axon` not found".
@@ -868,6 +869,7 @@ const HELP = [
   "/rfc --prd <confluence url | page id | file.md> [--figma <link>] [--instructions <text | file>] [flags]   run the pipeline (agents on Axon by default)",
   "/rfc Build an rfc from <PRD link> and <anything the PRD should not say>   the same, in plain words (a PRD link is required)",
   "/rfc --run-dir <run> [--from <stage>]                      continue a stopped run (or redo a stage onward)",
+  "/rfc status [run dir]                                     a table of the running rfc runs: PRD, engine, status, stage, what each is doing",
   "/rfc attach <run dir>                                     follow a run started elsewhere (or answer its pause)",
   "/rfc feedback [--run-dir <run>] [up|down]                 rate a run (finished, stopped or failed); saved on its Langfuse trace",
   "/rfc doctor                                               check Axon, models and fleetlens",
@@ -989,7 +991,7 @@ export default function make(pi, { project, uv = "uv" } = {}) {
   pi.registerCommand("rfc", {
     description: "rfc-agent: generate a tech RFC from a PRD (Scope → Summarize), agents on Axon",
     getArgumentCompletions: (prefix) =>
-      ["--prd ", "attach ", "doctor", "feedback ", "--run-dir ", "--from ", "--engine ", "--stage-engine ", "--ask", "--ask-review", "--yes"]
+      ["--prd ", "status ", "attach ", "doctor", "feedback ", "--run-dir ", "--from ", "--engine ", "--stage-engine ", "--ask", "--ask-review", "--yes"]
         .filter((c) => c.startsWith(prefix))
         .map((c) => ({ value: c, label: c.trim() })),
     handler: async (args, ctx) => {
@@ -1028,6 +1030,13 @@ export default function make(pi, { project, uv = "uv" } = {}) {
         }
         ui.notify(`rfc: rating ${dir}`, "info");
         await rate(dir, { thumb: rest.find((a) => a === "up" || a === "down") });
+        return;
+      }
+
+      if (argv[0] === "status") { // the same table `/rfc-agent:rfc status` prints; read-only, asks nothing
+        const rest = argv.slice(1).map((a) => path.resolve(ctx.cwd, a));
+        const r = await uvRun(["python", "-m", "rfc_agent.status", ...rest], ctx.cwd);
+        pi.sendMessage({ customType: "rfc-agent", content: (r.out + r.err).trim() || "rfc status: no output", display: true });
         return;
       }
 

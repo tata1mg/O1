@@ -18,7 +18,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from .. import observe
+from .. import observe, stop_cause
 
 CONFLICT_MODEL = "claude-sonnet-5-5"  # config SCOPE.CONFLICT_MODEL
 TIMEOUT_S = 180
@@ -101,7 +101,7 @@ def detect(prd_text: str, instructions: str, cfg, log_dir: Path | None = None) -
             try:
                 result = json.loads(p.stdout)
             except ValueError:
-                raise ValueError(f"no result from claude (exit {p.returncode}): {p.stderr.strip()[:160]}") from None
+                raise ValueError(stop_cause.describe_missing_result(p.returncode, p.stderr)) from None
         if result.get("is_error"):
             raise ValueError(str(result.get("result") or "the model reported an error")[:200])
         out["cost_usd"] = round(float(result.get("total_cost_usd") or 0), 4)

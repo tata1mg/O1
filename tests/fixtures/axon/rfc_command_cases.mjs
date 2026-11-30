@@ -71,6 +71,9 @@ check("isPrompt: free text vs flags and subcommands",
 check("relayLine banner", m.relayLine("  [rfc] ── Review ──") === "Review");
 check("relayLine keeps a stage's STOP reason",
   m.relayLine("  [scope] STOP: no Atlassian MCP server is connected") === "STOP: no Atlassian MCP server is connected");
+check("relayLine passes a completed run's trace id and link",
+  m.relayLine("  [rfc] trace: t-1 · https://jp.cloud.langfuse.com/trace/t-1") === "trace: t-1 · https://jp.cloud.langfuse.com/trace/t-1");
+check("childEnv says the run was launched from Axon", m.childEnv("/nohome", () => false).O1_LAUNCHER === "axon-ext");
 check("relayLine ignores noise", m.relayLine("  [investigate] tracer T1 call 4") === null);
 check("progressText", m.progressText('{"text": "Plan: 3 flows"}') === "Plan: 3 flows" && m.progressText("nope") === null);
 check("parseRepoExtras", JSON.stringify(m.parseRepoExtras("a, b=feature/x ,c")) ===

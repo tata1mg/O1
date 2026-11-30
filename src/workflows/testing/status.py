@@ -17,6 +17,7 @@ Read-only: writes nothing.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sys
 from collections import Counter
@@ -329,6 +330,13 @@ def report(run_dir: Path, *, kiwi: bool = False) -> dict:
     }
     if out["next"]["step"] == "fix":
         out["next"]["why"] = explain_failure(run_dir, out["next"]["stage"], st[out["next"]["stage"]])
+    if out["next"]["step"] != "fix":  # a run with a stage to fix is rated from its folder, not shared by trace id
+        with contextlib.suppress(Exception):
+            from harness import trace_link
+
+            tid = trace_link.run_trace_id(run_dir)
+            if tid:
+                out["trace_id"], out["trace_url"] = tid, trace_link.url(tid)
     if kiwi:
         out["kiwi"] = kiwi_counts(feature, run_dir)
     return out

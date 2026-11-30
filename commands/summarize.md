@@ -9,7 +9,7 @@ hand-editing `out/rfc.md`, or with `--fresh` to rewrite it.
 ```
 PROJ="${CLAUDE_PLUGIN_ROOT}"
 RUN=<the --run-dir value from $ARGUMENTS, made absolute>
-TASK="summarize · <run folder name>" uv run --project "$PROJ" python -m rfc_agent.summarize $ARGUMENTS > "$RUN/logs/summarize.out" 2>&1
+TASK="summarize · <run folder name>" O1_LAUNCHER=claude-code uv run --project "$PROJ" python -m rfc_agent.summarize $ARGUMENTS > "$RUN/logs/summarize.out" 2>&1
 ```
 
 The terminal's task list (`/tasks`) names a background shell by the **start of its command**, so send it as

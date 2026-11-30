@@ -877,6 +877,7 @@ export default function make(pi, { project, uv = "uv" } = {}) {
     lines.push("FAIL is a defect, BLOCKED is missing data or environment (see qa/prerequisites.md), ERROR is the harness. " +
       "Manual cases, and UI cases left for a person, are in the same Kiwi test run to execute by hand.");
     if (st.duration_s) lines.push(`Whole run: ${[fmtMin(st.duration_s), fmtCost(st.cost_usd)].filter(Boolean).join(", ")}.`);
+    if (st.trace_url) lines.push(`Trace: ${st.trace_id} · ${st.trace_url}`);
     post(lines.join("\n"));
   }
 

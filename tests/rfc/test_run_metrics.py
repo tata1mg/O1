@@ -255,3 +255,76 @@ def test_a_scope_json_that_is_not_an_object_does_not_drop_the_run_numbers(tmp_pa
     (tmp_path / "raw" / "prd.md").write_text("one two three")
     facts = run_facts.collect(tmp_path)
     assert facts["prd_words"] == 3
+
+
+def test_active_time_is_run_time_without_the_time_a_person_kept_it_waiting(tmp_path):
+    from rfc_agent import run_facts
+
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / "run.json").write_text(json.dumps({"seconds_all_attempts": 3000}))
+    (tmp_path / "logs" / "investigate.json").write_text(json.dumps({"pause_wait_s": {"repos": 700, "design": 300}}))
+    facts = run_facts.collect(tmp_path)
+    assert (facts["duration_s"], facts["operator_wait_s"], facts["active_s"]) == (3000, 1000.0, 2000.0)
+
+
+def test_active_time_equals_run_time_when_nobody_waited_and_is_never_negative(tmp_path):
+    from rfc_agent import run_facts
+
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / "run.json").write_text(json.dumps({"seconds_all_attempts": 90}))
+    assert run_facts.collect(tmp_path)["active_s"] == 90.0
+    (tmp_path / "logs" / "investigate.json").write_text(json.dumps({"pause_wait_s": {"repos": 500}}))
+    assert run_facts.collect(tmp_path)["active_s"] == 0.0  # a wait longer than the run: clamp at 0
+
+
+def test_each_stage_gets_an_active_time_without_the_waits_inside_it(tmp_path):
+    from rfc_agent import run_facts
+
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / "run.json").write_text(
+        json.dumps(
+            {"stage_seconds_all_attempts": {"scope": 1200.0, "investigate": 900.0, "draft": 600.0, "review": 400.0}}
+        )
+    )
+    (tmp_path / "scope.json").write_text(json.dumps({"timings_s": {"confirm_wait": 1000}}))
+    (tmp_path / "logs" / "investigate.json").write_text(json.dumps({"pause_wait_s": {"a": 100, "b": 50}}))
+    (tmp_path / "logs" / "review.json").write_text(json.dumps({"triage_wait_s": 500}))  # more than the stage: clamp
+    facts = run_facts.collect(tmp_path)
+    assert (facts["active_scope_min"], facts["active_investigate_min"]) == (3.33, 12.5)  # 200 s, 750 s
+    assert (facts["active_draft_min"], facts["active_review_min"]) == (10.0, 0.0)  # 600 s, clamped
+
+
+def _events_file(tmp_path, events):
+    p = tmp_path / "x.stream.jsonl"
+    p.write_text("\n".join(json.dumps(e) for e in events))
+    return p
+
+
+def test_turns_count_model_responses_not_tool_calls_for_a_claude_stream(tmp_path):
+    from rfc_agent.run_metrics import scan_stream
+
+    def block(msg_id, kind):  # the CLI streams one event per content block; they share the response's message id
+        return {"type": "assistant", "message": {"id": msg_id, "content": [{"type": kind, "id": "t", "name": "Bash"}]}}
+
+    events = [
+        block("m1", "text"),
+        block("m1", "tool_use"),
+        block("m1", "tool_use"),
+        block("m1", "tool_use"),
+        block("m2", "tool_use"),
+        block("m2", "tool_use"),
+        block("m3", "text"),
+        {"type": "result", "num_turns": 6, "usage": {}},
+    ]  # the CLI says 6: five tool calls + 1
+    assert scan_stream(_events_file(tmp_path, events))["turns"] == 3  # three model responses
+
+
+def test_turns_fall_back_to_the_result_count_when_the_stream_has_no_message_ids(tmp_path):
+    from rfc_agent.run_metrics import scan_stream
+
+    events = [
+        {"type": "assistant", "message": {"content": []}},
+        {"type": "assistant", "message": {"content": []}},
+        {"type": "result", "num_turns": 2, "engine": "axon", "usage": {}},
+    ]  # Axon: one event per response
+    assert scan_stream(_events_file(tmp_path, events))["turns"] == 2

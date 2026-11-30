@@ -21,6 +21,24 @@ fix below; its version is in `plugins/test-agent/.claude-plugin/plugin.json`).
 
 ### Added
 
+- **Traces say which engine ran and what launched it.** Every RFC and test trace is tagged `engine:claude-code` /
+  `engine:axon` (plus `engine:mixed`) for the engines it starts on, and carries `engines` and `launcher`
+  (`claude-code`, `axon-ext` or `cli`) in its metadata. At the end of a run `engines_used` and `engine_pure` are scored
+  on the trace and on the run's session from every attempt, so a resume that switched engine is not counted as one
+  engine. An attempt that was hard-killed keeps the engines it started on, and two engines in one run always score
+  `engine_pure` 0. Cost, tokens and time per engine are still read from each generation's `metadata.engine`.
+- **A completed run prints its Langfuse trace id and link** (`trace: <id> · <link>`) at the end, for `/rfc`, `/test` and
+  the harness, on Claude Code and Axon. Stopped and failed runs do not; they are rated from the run folder.
+- **`/rfc status` on Axon and `/rfc-agent:rfc status` on Claude Code.** One table of the rfc runs that are running,
+  whichever harness started them (each run now writes `logs/run.pid`): folder and PRD, engine, status (in progress,
+  paused for user input, done, failed, stopped or killed), stage, what each agent is doing now, time elapsed and start
+  time. With no run running it shows the latest one; `status <run dir>` shows any run. It is read-only and asks
+  nothing: it never offers to stop or keep a run. Both harnesses print the output of `python -m rfc_agent.status`.
+  (`/rfc stop` is not built yet.)
+- **Double install of the extension stops the run.** When any stage runs on Axon and rfc-agent is installed more than
+  once in Pi (a local path plus the git package, or either plus `extensions/rfc-agent.js`), Scope stops at the start with
+  the sources found, why it matters (`Tool … conflicts with …`) and the fix (`axon pi list`, `axon pi remove`, `/reload`).
+  `/rfc doctor` on Axon shows the same as a row.
 - **Instruction conflicts (#14).** Scope finds where your instructions contradict the PRD and asks you, before Figma
   and repos, which wins: your instruction, the PRD, or your own ruling. The decisions are written into the PRD copy
   every stage reads. Claude Code and Axon; `--yes` skips it; a failed check never stops the run.
@@ -63,6 +81,12 @@ fix below; its version is in `plugins/test-agent/.claude-plugin/plugin.json`).
 
 ### Fixed
 
+- **A stopped run says what is known about who stopped it.** Ctrl-C is recorded as the user; a SIGTERM as "sender not
+  known (kill, a task stop or a shutdown)", never as the user; a stage failure as the pipeline (`stopped_by`).
+- **A stopped run says why.** A stop request (SIGTERM, Ctrl-C) is recorded when it arrives, a pipeline failure is
+  recorded with its stage and last output, both in `logs/stop-reason.json` and `run.json`. The agents' errors say
+  `stopped by a SIGTERM (sender not known …); this is not a model failure` instead of `exit 143`, and the Langfuse root span carries the
+  same text as its status message. A resume that finishes removes the earlier attempt's `stop-reason.json`.
 - **Any wrong parameter now says so (#29), for `/rfc` and `/test`, on Claude Code and Axon.** One shared parser
   (`harness/cli_errors.py`, used by `rfc`, every stage CLI, the harness and the test-agent helpers) names the wrong
   option, suggests the nearest one and lists what the command supports: `[rfc] STOP: Invalid parameter found:

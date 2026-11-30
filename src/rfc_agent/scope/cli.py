@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import os
 import re
 import sys
 import threading
@@ -183,6 +184,16 @@ def _axon_atlassian(cfg, model: str, run_dir: Path):
                                         provider=ax["provider"], server=ax["atlassian_server"])
 
 
+def _uses_axon(cfg) -> bool:
+    """Does any stage of this run go through Axon (--engine, AGENT.ENGINE or a per-stage override)?"""
+    from .. import axon_agent as ax
+
+    try:
+        return "axon" in {*ax.stage_engines(cfg).values(), os.environ.get(ax.ENGINE_ENV) or cfg.get("AGENT.ENGINE")}
+    except (ValueError, TypeError):
+        return False
+
+
 @observe.entry("scope")
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
@@ -239,6 +250,13 @@ def main(argv: list[str] | None = None) -> int:
     apply_engine_args(args.engine, args.stage_engine)
 
     cfg = get_config()
+    if _uses_axon(cfg):
+        from ..doctor_table import double_install_stop, extension_sources
+
+        if msg := double_install_stop(extension_sources()):
+            for line in msg.splitlines():
+                _say(("STOP: " if line.startswith("rfc-agent") else "      ") + line)
+            return 1
     timer = _Timer()
     run_dir = _run_dir(args, cfg)
     migrate_run_dir(run_dir)
