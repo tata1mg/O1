@@ -91,6 +91,13 @@ def _write_run_pid(run_dir: Path, prd: str | None) -> None:
     cfg = get_config()
     engines = {s: engine_for(s, cfg) for s in (*STAGES, "summarize")}
     path = run_dir / "logs" / PID_FILE
+    with contextlib.suppress(Exception):  # a second call on a folder that is live must not take its pid file over
+        other = json.loads(path.read_text(encoding="utf-8")).get("pid")
+        if other and other != os.getpid():
+            from .status import pid_is_rfc
+
+            if pid_is_rfc(int(other)):
+                return
     rec = {"pid": os.getpid(), "started_at": datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
            "launcher": engine_label.launcher(), "engines": engine_label.compact(engines), "prd": prd}  # fmt: skip
     path.write_text(json.dumps(rec), encoding="utf-8")
@@ -224,11 +231,12 @@ def _stop_on_sigterm() -> None:
     stopped and the attempt is recorded, so the run can be continued with --run-dir."""
 
     def handler(signum, frame):
-        stop_cause.note_request("SIGTERM")  # the agents' errors and the trace name this, not just "exit 143"
+        stop_cause.note_request(signal.Signals(signum).name)  # agents' errors and the trace name it, not "exit 143"
         raise KeyboardInterrupt
 
     try:
         signal.signal(signal.SIGTERM, handler)
+        signal.signal(signal.SIGINT, handler)  # a Ctrl-C reaches the claude children at once: name it before they fail
     except ValueError:  # not the main thread (a test): nothing to install
         pass
 
@@ -328,6 +336,8 @@ def main(argv: list[str] | None = None) -> int:
 
         planned = {s: engine_for(s, get_config()) for s in (*STAGES[start:], "summarize")}
     run_end.open_attempt(run_dir, kind=kind, start_stage=STAGES[start], engines=planned)  # closes a killed one first
+    with contextlib.suppress(OSError):  # the last attempt's stop cause only: an older one is in attempts.jsonl
+        (run_dir / "logs" / "stop-reason.json").unlink(missing_ok=True)
     tail_text = ""  # the last lines the run printed, to say why a failed attempt failed
     with run_end.capture_stderr() as tail:
         for stage in STAGES[start:]:

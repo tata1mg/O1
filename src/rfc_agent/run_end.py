@@ -157,6 +157,15 @@ def _append(run_dir: Path, entry: dict) -> None:
         f.write(json.dumps(entry) + "\n")
 
 
+def _reached(engines: dict, stage: str | None) -> dict:
+    """The planned engines (stage order) up to the stage the killed attempt was in. Summarize runs inside Revise."""
+    keys = list(engines)
+    if stage not in keys:
+        return engines
+    cut = len(keys) if stage == "revise" else keys.index(stage) + 1
+    return {k: engines[k] for k in keys[:cut]}
+
+
 def open_attempt(run_dir: Path, *, kind: str, start_stage: str, engines: dict | None = None) -> None:
     """Mark an attempt as running. If the previous one never closed, it was killed: write its line now, so it counts.
     `engines` (stage: engine, as planned) is kept in the marker so a killed attempt still says what ran it."""
@@ -168,7 +177,8 @@ def open_attempt(run_dir: Path, *, kind: str, start_stage: str, engines: dict | 
             _append(run_dir, {"ts": old.get("ts") or _now(), "kind": old.get("kind", "new"), "from": old.get("from"),
                               "exit": None, "status": f"killed at {stage}" if stage else "killed",
                               "stop_kind": "killed", "stage": stage,
-                              **({"engines": old["engines"]} if old.get("engines") else {})})  # fmt: skip
+                              **({"engines": _reached(old["engines"], stage)} if old.get("engines") else {}),
+                              })  # fmt: skip
         marker.write_text(
             json.dumps({"ts": _now(), "kind": kind, "from": start_stage, "stage": start_stage,
                         **({"engines": engines} if engines else {})}), encoding="utf-8"

@@ -148,3 +148,16 @@ def test_both_harnesses_print_this_output_and_never_ask():
     assert "rfc_agent.status" in section and "Do not ask the user anything" in section
     js = (ROOT / "src" / "rfc_agent" / "axon_ext" / "rfc-command.js").read_text(encoding="utf-8")
     assert "rfc_agent.status" in js and "Which rfc run?" not in js
+
+
+def test_a_hard_killed_resume_is_killed_not_the_previous_attempts_state(tmp_path):
+    d = _run(tmp_path, "run")
+    (d / "logs" / "attempts.jsonl").write_text(json.dumps({"kind": "new", "exit": 0, "status": "done"}) + "\n")
+    (d / "logs" / "attempt_open.json").write_text(json.dumps({"kind": "resume", "from": "draft", "stage": "draft"}))
+    assert status.run_row(d, now=NOW)["status"] == "killed"
+
+
+def test_status_on_a_machine_with_no_runs_folder_says_so(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(status, "runs_root", lambda: tmp_path / "missing")
+    assert status.main([]) == 0
+    assert "no run folder was found" in capsys.readouterr().out

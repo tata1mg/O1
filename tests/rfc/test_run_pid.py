@@ -42,3 +42,20 @@ def test_a_killed_attempt_keeps_the_engines_it_planned(tmp_path):
     run_end.open_attempt(tmp_path, kind="resume", start_stage="scope")  # the first never closed: it was killed
     first = run_end.read_attempts(tmp_path)[0]
     assert first["stop_kind"] == "killed" and first["engines"] == {"scope": "claude-code"}
+
+
+def test_a_killed_attempt_keeps_only_the_engines_of_the_stages_it_reached(tmp_path):
+    from rfc_agent import run_end
+
+    (tmp_path / "logs").mkdir()
+    planned = {"scope": "axon", "investigate": "axon", "draft": "axon", "review": "claude-code",
+               "revise": "axon", "summarize": "axon"}  # fmt: skip
+    run_end.open_attempt(tmp_path, kind="new", start_stage="scope", engines=planned)
+    run_end.mark_stage(tmp_path, "scope")
+    run_end.open_attempt(tmp_path, kind="resume", start_stage="scope")
+    assert run_end.read_attempts(tmp_path)[0]["engines"] == {"scope": "axon"}  # review never ran on claude-code
+    run_end.mark_stage(tmp_path, "revise")
+    run_end.open_attempt(tmp_path, kind="resume", start_stage="scope", engines=planned)
+    run_end.mark_stage(tmp_path, "revise")
+    run_end.open_attempt(tmp_path, kind="resume", start_stage="scope")
+    assert run_end.read_attempts(tmp_path)[2]["engines"] == planned  # revise includes summarize

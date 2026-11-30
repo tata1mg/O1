@@ -293,12 +293,14 @@ async function askScope(ui, prop) {
 export async function askFigmaLinks(ui, prop) {
   const links = prop.links || [];
   const ALL = `Use all ${links.length} links`;
-  const text = (lk) => `Only ${lk.what}${lk.label ? ` — "${lk.label}"` : ""}`;  // "Only": a plain number reads as the list position, and "Use all" has none
+  const base = (lk) => `Only ${lk.what}${lk.label ? ` — "${lk.label}"` : ""}`;  // "Only": a plain number reads as the list position, and "Use all" has none
+  const seen = {};
+  const labels = links.map((lk) => { const b = base(lk); seen[b] = (seen[b] || 0) + 1; return seen[b] > 1 ? `${b} (link ${lk.n})` : b; });  // two links can read the same
   const c = await ui.select(
     `The PRD links the same Figma file ${links.length} times. Each link opens Figma again and needs its own plugin run. Which to use?`,
-    [ALL, ...links.map(text)],
+    [ALL, ...labels],
   );
-  const hit = links.find((lk) => text(lk) === c);
+  const hit = links.find((lk, i) => labels[i] === c);
   return { use: hit ? [hit.n] : links.map((lk) => lk.n) };
 }
 

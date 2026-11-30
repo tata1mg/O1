@@ -133,6 +133,8 @@ def _state(run_dir: Path, running: bool, waiting) -> tuple[str, str]:
         if waiting:
             return "paused for user input", _WAIT_WORDS.get(waiting.group(1), f"pause {waiting.group(2)}")
         return "in progress", ""
+    if (run_dir / "logs" / run_end.OPEN_FILE).exists():  # an attempt began and never closed: it was killed hard,
+        return "killed", "no stop recorded"  # whatever an earlier attempt's last line says
     last = (run_end.read_attempts(run_dir) or [{}])[-1]
     if last.get("exit") == 0:
         return "done", ""
@@ -142,8 +144,6 @@ def _state(run_dir: Path, running: bool, waiting) -> tuple[str, str]:
         reason = _json(run_dir / "logs" / "stop-reason.json") or {}
         kind = "stopped" if last["stop_kind"] == "user_stop" else "killed"
         return kind, str(reason.get("stopped_by") or "")
-    if (run_dir / "logs" / run_end.OPEN_FILE).exists():  # an attempt began and never closed: it was killed hard
-        return "killed", "no stop recorded"
     return "not running", ""
 
 
@@ -226,7 +226,7 @@ def main(argv: list[str] | None = None) -> int:
         if live:
             print(table([run_row(d) for d in live]))
             return 0
-        folders = [p for p in root.iterdir() if (p / "logs").is_dir()]
+        folders = [p for p in (root.iterdir() if root.is_dir() else []) if (p / "logs").is_dir()]
         latest = max(folders, key=lambda p: p.stat().st_mtime, default=None)
         if latest is None:
             print("no rfc run is running, and no run folder was found")
