@@ -1,0 +1,79 @@
+tests/rfc/test_scope_conflicts.py
+  s_cc4d7f9cc61b85::t_e031696b8e8ce8 1-8,10-28,31-89,92-99
+  s_cc4d7f9cc61b85::t_e4dd3d734d9666 9,29-30,90-91
+tests/rfc/test_intake.py
+  s_cc4d7f9cc61b85::t_5995864710b931 132-147
+docs/SCOPE.md
+  s_c29f3819362dbd::t_f04cca55c0e156 242-249
+  s_cc4d7f9cc61b85::t_eb47b1f0741952 230-241
+src/rfc_agent/scope/confirm.py
+  s_cc4d7f9cc61b85::t_bf2e0855b53263 10,89-139
+  s_cc4d7f9cc61b85::t_7163d08482de5e 142-204
+  s_cc4d7f9cc61b85::t_06805b5edd07b6 140-141
+tests/rfc/test_scope_main.py
+  s_cc4d7f9cc61b85::t_50041a531366c5 281-302,304-308
+  s_cc4d7f9cc61b85::t_e031696b8e8ce8 309-342
+  s_cc4d7f9cc61b85::t_4b0688d0a56150 303
+src/rfc_agent/scope/cli.py
+  s_cc4d7f9cc61b85::t_7163d08482de5e 39,128-130,133-156,333-336
+  s_cc4d7f9cc61b85::t_bf2e0855b53263 367-376
+src/rfc_agent/axon_ext/rfc-command.js
+  s_cc4d7f9cc61b85::t_d7f62a34314bdd 291-303,804
+  s_cc4d7f9cc61b85::t_8bc882776af47f 97,99,104,304-324,674,800,805
+CHANGELOG.md
+  s_cc4d7f9cc61b85::t_eb47b1f0741952 24-27
+  s_c29f3819362dbd::t_f04cca55c0e156 49-51
+commands/scope.md
+  s_cc4d7f9cc61b85::t_8bc882776af47f 67-74
+  s_cc4d7f9cc61b85::t_13f36ea386a849 61-66
+tests/fixtures/axon/rfc_command_cases.mjs
+  s_cc4d7f9cc61b85::t_d7f62a34314bdd 34-41
+  s_cc4d7f9cc61b85::t_8bc882776af47f 42-53
+src/rfc_agent/scope/atlassian_axon.py
+  s_cc4d7f9cc61b85::t_94fd86ea64de84 153-158
+src/rfc_agent/scope/conflicts.py
+  s_cc4d7f9cc61b85::t_2abbc10b8d547a 1-31,35-79,82-147
+  s_cc4d7f9cc61b85::t_a7204d0000fd7d 32-34
+  s_cc4d7f9cc61b85::t_e4dd3d734d9666 80-81
+tests/rfc/test_scope.py
+  s_c29f3819362dbd::t_db8e2a901780af 716,718-732
+  s_cc4d7f9cc61b85::t_195ae725107f46 681-684
+  s_cc4d7f9cc61b85::t_d7f62a34314bdd 677-680,685-715,717
+src/rfc_agent/intake.py
+  s_cc4d7f9cc61b85::t_94fd86ea64de84 39-52,87
+  s_cc4d7f9cc61b85::t_5c4c56a97afc3e 36-38
+commands/rfc.md
+  s_cc4d7f9cc61b85::t_13f36ea386a849 128
+  s_cc4d7f9cc61b85::t_8bc882776af47f 129
+src/rfc_agent/scope/figma.py
+  s_cc4d7f9cc61b85::t_bf2e0855b53263 63-86
+tests/rfc/test_atlassian_axon.py
+  s_cc4d7f9cc61b85::t_004ad447c96b88 193-194
+  s_cc4d7f9cc61b85::t_5995864710b931 187-188,191
+  s_cc4d7f9cc61b85::t_33e5f2763c642e 189,192,195-196
+  s_cc4d7f9cc61b85::t_5c4c56a97afc3e 190
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "19b950e2be2bb19d68e13b446e01007efcb3a5bc",
+  "prompts": {},
+  "sessions": {
+    "s_c29f3819362dbd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dd0a4733-1b7c-428d-b81d-6696d2fd19c2",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "TrinaChoudhury <trinachoudhury123@gmail.com>"
+    },
+    "s_cc4d7f9cc61b85": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4112ec27-d126-41f6-b6da-f6edd5b890b3",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TrinaChoudhury <trinachoudhury123@gmail.com>"
+    }
+  }
+}
