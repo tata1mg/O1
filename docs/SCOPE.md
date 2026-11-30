@@ -31,7 +31,7 @@ so every later stage reads a stable, read-only copy.
 | Need | Why | Check |
 |---|---|---|
 | Network access to your context layer and Bitbucket | Repo discovery and snapshots need them | Scope says "context layer unavailable" otherwise |
-| Atlassian connected in Claude Code: the claude.ai Atlassian connector **or** a user-scope `atlassian` server | The PRD, child pages and Jira are fetched through it | `claude mcp list` shows it `✔ Connected`; otherwise `/mcp` → authenticate |
+| A user-scope `atlassian` server at `https://mcp.atlassian.com/v2/mcp` connected in Claude Code (the `claude.ai Atlassian` connector is v1 and does not count) | The PRD, child pages and Jira are fetched through it | `claude mcp list` shows it `✔ Connected`; otherwise `/mcp` → authenticate |
 | Figma desktop app, logged in, with access to the file | Only for PRDs that link a Figma design | — |
 | The Figma plugin imported **from the repo** (once) | Figma runs whatever folder the plugin was imported from | Figma → Plugins → Development → Import plugin from manifest… → `<repo>/tools/figma_snapshot_plugin/manifest.json` |
 
@@ -471,7 +471,7 @@ Fixed limits (in code): connector turn 180 s · git step 120 s · `ls-remote` 20
 | Panel: "the linked node … is not in this file" | The plugin ran in another tab, a branch or a duplicate | Switch to the tab Scope opened from the PRD link, or select frames and rerun |
 | `context layer unavailable` | Network down, or the service is down | Reconnect and rerun, or add repos with `+name` |
 | A repo shows `⚠ NOT FOUND on Bitbucket` | The service name mapped to the wrong repo name | `+correct_repo_name`; consider adding it to `STEERING.REPO_ALIASES` |
-| `STOP: the claude.ai Atlassian connector is 'needs-auth'` | Connector not authenticated | `/mcp` → authenticate the Atlassian connector |
+| `STOP: no Atlassian MCP server is connected (status 'needs-auth')` | The `atlassian` server is not signed in | `/mcp` → authenticate `atlassian` |
 | Repo shows `snapshot-of-last-fetch` | The fetch failed (network) | Fine for a draft; reconnect and rerun for the latest code |
 
 ---

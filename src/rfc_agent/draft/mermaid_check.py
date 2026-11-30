@@ -28,6 +28,7 @@ PARSE_TIMEOUT_S = 90
 INSTALL_TIMEOUT_S = 300
 QUARANTINE_MARK = "<!-- rfc-agent: this diagram failed to render -->"
 
+_parsed: dict = {}  # (parser folder, diagram source) -> {ok, error?}: each diagram is parsed once per process
 _runtime: dict = {}  # one install attempt per process: {"dir": Path | None, "why": str}
 
 
@@ -107,13 +108,18 @@ def parse_all(codes: list[str]) -> list[dict] | None:
     d, _ = runtime()
     if d is None:
         return None
-    try:
-        r = subprocess.run([shutil.which("node") or "node", "check.mjs"], cwd=d, input=json.dumps(codes),
-                           capture_output=True, text=True, timeout=PARSE_TIMEOUT_S)
-        out = json.loads(r.stdout.strip().splitlines()[-1])
-    except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
-        return None
-    return out if isinstance(out, list) and len(out) == len(codes) else None
+    todo = list(dict.fromkeys(c for c in codes if (str(d), c) not in _parsed))
+    if todo:  # one Node start (it imports Mermaid and jsdom) per batch of diagrams not seen yet in this process
+        try:
+            r = subprocess.run([shutil.which("node") or "node", "check.mjs"], cwd=d, input=json.dumps(todo),
+                               capture_output=True, text=True, timeout=PARSE_TIMEOUT_S)
+            out = json.loads(r.stdout.strip().splitlines()[-1])
+        except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
+            return None
+        if not isinstance(out, list) or len(out) != len(todo):
+            return None
+        _parsed.update({(str(d), c): o for c, o in zip(todo, out, strict=True)})
+    return [_parsed[(str(d), c)] for c in codes]
 
 
 def parser_label() -> str:

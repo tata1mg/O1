@@ -17,9 +17,10 @@ RUN="$(uv run --project "$PROJ" python -m rfc_agent.scope run-dir $ARGUMENTS)"
 mkdir -p "$RUN/logs" && rm -f "$RUN/confirm/answers.json"
 ```
 
-Preflight (seconds): `claude mcp list | grep -iE "claude\.ai Atlassian|^atlassian"` — either line (the claude.ai Atlassian connector, or a
-user-scope server named `atlassian`) showing ✔ Connected is enough. If neither is connected, stop and tell
-the user to connect one (`/mcp`). The context layer and Bitbucket
+Preflight (seconds): `claude mcp list | grep -iE "^atlassian"` — a user-scope server named `atlassian` at
+`https://mcp.atlassian.com/v2/mcp` must show ✔ Connected (the `claude.ai Atlassian` connector is v1 and does not
+count). If it is not, stop and tell the user to add it
+(`claude mcp add --scope user --transport http atlassian https://mcp.atlassian.com/v2/mcp`), then `/mcp` to sign in. The context layer and Bitbucket
 need the VPN; if scope later reports the context layer unavailable, say "VPN off?" in one line.
 
 ## 2. Start scope in the background

@@ -181,3 +181,22 @@ def test_the_real_parser_catches_issue_18_and_the_repair_fixes_it(monkeypatch, t
     rep = mc.repair_file(p)
     assert rep["parser"].startswith("mermaid@") and rep["repaired"] == 1 and rep["failed_after_repair"] == []
     mc._runtime.clear()
+
+
+def test_a_diagram_is_parsed_once_per_process(tmp_path, monkeypatch):
+    import subprocess
+
+    calls = []
+
+    def run(argv, **kw):
+        sent = json.loads(kw["input"])
+        calls.append(sent)
+        return subprocess.CompletedProcess(argv, 0, json.dumps([{"ok": True} for _ in sent]), "")
+
+    monkeypatch.setattr(mc, "_parsed", {})
+    monkeypatch.setattr(mc, "runtime", lambda: (tmp_path, ""))
+    monkeypatch.setattr(mc.subprocess, "run", run)
+    assert mc.parse_all(["a", "b", "a"]) == [{"ok": True}] * 3
+    assert mc.parse_all(["b", "a"]) == [{"ok": True}] * 2  # nothing new: no second Node start
+    assert mc.parse_all(["a", "c"]) == [{"ok": True}] * 2
+    assert calls == [["a", "b"], ["c"]]

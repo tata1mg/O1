@@ -67,9 +67,10 @@ Preflight first (seconds). Which engine each stage runs on comes from the flags 
 (`AGENT.ENGINE`, `AGENT.STAGE_ENGINES`), so ask the pipeline rather than reading the flags:
 `uv run --project "$PROJ" python -m rfc_agent.axon_agent engines $ARGUMENTS` prints `{"scope": "claude-code", …}`.
 
-When `scope` is `claude-code`: `claude mcp list | grep -iE "claude\.ai Atlassian|^atlassian"` —
-either line (the claude.ai Atlassian connector, or a user-scope server named `atlassian`) showing ✔ Connected
-is enough. If neither is connected, stop and tell the user to connect one (`/mcp`). VPN is needed for the
+When `scope` is `claude-code`: `claude mcp list | grep -iE "^atlassian"` —
+a user-scope server named `atlassian` at `https://mcp.atlassian.com/v2/mcp` must show ✔ Connected (the
+`claude.ai Atlassian` connector is v1 and does not count). If it is not, stop and tell the user to add it
+(`claude mcp add --scope user --transport http atlassian https://mcp.atlassian.com/v2/mcp`), then `/mcp` to sign in. VPN is needed for the
 context layer and Bitbucket. Then Langfuse: `uv run --project "$PROJ" python -c "from rfc_agent import observe; raise SystemExit(observe.preflight())"`
 — exit 2 means the keys are missing (tracing is required): stop and relay its message (add the keys to the config;
 `/rfc-agent:setup` fills them in). There is no way to run untraced.

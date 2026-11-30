@@ -45,6 +45,8 @@ DEFAULT_SERVER = "atlassian"
 FLAGS = ("--approve", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files", "--no-session")
 
 
+V2_URL = "https://mcp.atlassian.com/v2/mcp"
+
 class AxonConnectorSession:
     """Atlassian through `axon pi`. Use as a context manager, exactly like `ConnectorSession`."""
 
@@ -209,6 +211,14 @@ class AxonConnectorSession:
             raise AtlassianError(
                 f"Axon's '{self.server}' MCP server is not signed in (status '{state}'). Run "
                 f"`axon pi mcp login {self.server}` once, then rerun scope.")
+        if state != "connected":
+            raise AtlassianError(
+                f"Axon's '{self.server}' MCP server is not usable (status '{state}'). Check `axon pi mcp list`, "
+                f"sign in again with `axon pi mcp login {self.server}`, then rerun scope.", retryable=True)
+        if url and url.rstrip("/") != V2_URL:
+            raise AtlassianError(f"Axon's '{self.server}' MCP server points at {url}, not {V2_URL}. "
+                                 f"Run `axon pi mcp remove {self.server}`, add it again with that URL, sign in, "
+                                 "then rerun scope.")
         return TurnResult()
 
     def fetch(self, pages: list[str] = (), page_descendants: list[str] = (), jira: list[str] = ()) -> TurnResult:

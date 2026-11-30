@@ -194,3 +194,18 @@ def test_a_failed_axon_start_reports_the_error_lines_not_the_hint(tmp_path, monk
     with pytest.raises(at.AtlassianError) as e:
         s._turn_raw("hi")
     assert "conflicts with" in str(e.value) and "installed twice" in str(e.value) and "Hint" not in str(e.value)
+
+
+@pytest.mark.parametrize("state", ["failed", "disconnected", "unknown"])
+def test_a_server_that_is_not_connected_is_refused(tmp_path, fake, state):
+    fake.status = {"servers": [{"name": "atlassian", "state": state}]}
+    with pytest.raises(at.AtlassianError) as e:
+        _session(tmp_path).connect("https://acme.atlassian.net")
+    assert state in str(e.value) and e.value.retryable
+
+
+def test_a_server_on_another_endpoint_is_refused(tmp_path, fake):
+    fake.status = {"servers": [{"name": "atlassian", "state": "connected", "url": "https://example.com/mcp"}]}
+    with pytest.raises(at.AtlassianError) as e:
+        _session(tmp_path).connect("https://acme.atlassian.net")
+    assert "https://example.com/mcp" in str(e.value) and "v2/mcp" in str(e.value) and not e.value.retryable

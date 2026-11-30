@@ -71,6 +71,19 @@ class FriendlyParser(argparse.ArgumentParser):
             self.tag = tag
         self._argv: list[str] = []
 
+    def add_subparsers(self, **kw):
+        """Sub-commands report errors under the same tag, command name and exit code as their parent."""
+        if "parser_class" not in kw:
+            tag, command, code = self.tag, self.command, self.exit_code
+
+            def child(*a, **k):
+                p = type(self)(*a, **{"command": command, "tag": tag, **k})
+                p.exit_code = code
+                return p
+
+            kw["parser_class"] = child
+        return super().add_subparsers(**kw)
+
     def parse_known_args(self, args=None, namespace=None):
         self._argv = list(sys.argv[1:] if args is None else args)
         return super().parse_known_args(args, namespace)

@@ -303,7 +303,10 @@ run, about 15 s). It is the parser GitHub, mermaid.live and VS Code use, so a di
 trace as an evaluator observation `mermaid:draft` with scores `mermaid_diagrams`, `mermaid_failed_first_parse`,
 `mermaid_repaired_automatically`, `mermaid_fixed_by_lead`, `mermaid_shown_as_code` and `mermaid_failed` (1 when any diagram is shown as code, else 0), and the reasons in its output.
 
-Without Node/npm, offline, or with `RFC_AGENT_MERMAID_CHECK=off`, the parser step is skipped: the semicolon repair still
+The first run installs the parser (`npm install` into the cache folder) and waits for it up to 300 seconds, so
+an offline first run with Node and npm present can pause that long before it records the failure and carries on. Set
+`RFC_AGENT_MERMAID_CHECK=off` to skip the setup at once. Without Node/npm, after a failed install, or with that switch,
+the parser step is skipped: the semicolon repair still
 runs, `parser` says `not parser-checked: <why>`, and only the regex lint below applies. Set
 `RFC_AGENT_MERMAID_DIR` to keep the install somewhere else.
 

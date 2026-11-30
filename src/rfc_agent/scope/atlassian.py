@@ -237,7 +237,7 @@ class ConnectorSession:
         if self.connector_status in ("needs-auth", "failed"):
             raise AtlassianError(
                 f"no Atlassian MCP server is connected (status '{self.connector_status}'). Authenticate one "
-                "once in Claude Code (run /mcp, pick 'atlassian' or 'claude.ai Atlassian'), then rerun scope.")
+                "once in Claude Code (run /mcp and pick 'atlassian', the v2 server), then rerun scope.")
         if self.connector_status != "connected":
             raise AtlassianError(
                 "the Atlassian connector did not finish connecting in headless claude (status "
