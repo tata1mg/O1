@@ -129,3 +129,19 @@ def test_every_command_line_entry_point_reports_a_wrong_option_the_same_way(caps
     assert e.value.code == 1
     assert err.startswith("[harness] STOP: Invalid parameter found: --definately-wrong")
     assert "harness run testing" in err and "--feature" in err
+
+
+WRAPPED = (PRD + "?xpis=eyJicmlkZ2UiOiJxdWlja0ZpbmQiLCJpZCI6IjE3OTU3ODAxMDAxOTMiLCJzb3\n"
+           " VyY2UiOiJjb25mbHVlbmNlIn0%3D\n")
+
+
+def test_a_link_wrapped_onto_a_second_line_is_put_back_together():
+    got = intake.parse_prompt("build a rfc against this PRD\n " + WRAPPED)
+    assert got["prd"].endswith("LCJzb3VyY2UiOiJjb25mbHVlbmNlIn0%3D")
+    assert got["instructions"] == ""  # no leftover "[PRD link] VyY2…" noise as operator instructions
+
+
+def test_a_word_on_the_next_line_is_not_glued_to_the_link():
+    got = intake.parse_prompt(f"use {PRD}\nThanks\nplease keep the API change small and reuse the old widget code")
+    assert got["prd"] == PRD
+    assert "Thanks" in got["instructions"]

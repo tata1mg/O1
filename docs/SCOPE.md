@@ -227,6 +227,26 @@ normal screen list and section picking). In file mode that is `confirm/design.pr
 `WAITING FOR DESIGN`). The source (`flag`, `instructions`, `prd`, `added at the prompt`, or none) is in `scope.json`
 as `figma_source` and on the Langfuse trace.
 
+**Instructions that contradict the PRD.** With `--instructions` (or a plain-words prompt that carries some), Scope
+asks a model once, right after the PRD is fetched, where the instructions *contradict* the PRD (not where they add
+to it): about $0.03 and 10 s, model `SCOPE.CONFLICT_MODEL` (default `claude-sonnet-5-5`). Each conflict is put to
+the operator before Figma opens or any repo is picked: *use my instruction* (the default), *the PRD stands* (the
+contradicting words are cut from the instructions), or *own ruling*. The decisions are written into `raw/prd.md`
+under "Conflicts resolved by the operator", every later stage reads that copy, `raw/conflicts.json` keeps what was
+found and decided, and the Langfuse trace has an `operator:conflicts` node and a `conflict-check` generation. In
+file mode: `confirm/conflicts.proposal.json` → `confirm/conflicts.answers.json`
+(`{"decisions": [{"id": 1, "choice": "instruction" | "prd" | "custom", "text": "…"}]}`; the terminal line is
+`WAITING FOR CONFLICTS`). It is a best guess by a model: a failed check prints one line and the instructions win,
+as they always did; `--yes` skips the check.
+
+**Several links to one file.** When the PRD's own links include the same Figma file more than once (say the whole
+page and one wireframe of it), Scope asks which to use before any opens, because each link opens Figma again and
+needs its own plugin run. The options are all of them or one, each shown as what it points at (*the whole first
+page*, *frame 71:125*) with the PRD's own words for it. In file mode: `confirm/figma-links.proposal.json` →
+`confirm/figma-links.answers.json` (`{"use": [1, 2]}`, 1-based; empty or unreadable means all; the terminal line is
+`WAITING FOR FIGMA LINKS`). Links passed with `--figma` or typed in the instructions are never asked about, and
+`--yes` keeps all of them. A chosen subset shows in `figma_source` as `prd (1 of 2 links, same file)`.
+
 **No design.** When Figma isn't skipped (`--no-figma`) and a link was given but none of its links gave readable
 screens, the confirm checkpoint asks *"No design is available. Do you want to proceed as it is?"*. Proceed → the
 run goes on without a design (recorded as `no_design` in `scope.json`); Stop → Scope exits with

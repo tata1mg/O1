@@ -184,3 +184,13 @@ def test_write_page_falls_back_to_a_site_url(tmp_path):
     scope_cli._write_page(tmp_path / "p.md", page, "https://acme.atlassian.net/")
     want = "source_url: https://acme.atlassian.net/wiki/pages/viewpage.action?pageId=7"
     assert want in (tmp_path / "p.md").read_text()
+
+
+def test_a_failed_axon_start_reports_the_error_lines_not_the_hint(tmp_path, monkeypatch):
+    err = ('Error: Failed to load extension "/a/entry.js": Tool "rfc_status" conflicts with /b/entry.js\n'
+           'Hint: Start without extensions using "pi -ne".\n')
+    monkeypatch.setattr(subprocess, "run", lambda argv, **k: subprocess.CompletedProcess(argv, 1, "", err))
+    s = _session(tmp_path)
+    with pytest.raises(at.AtlassianError) as e:
+        s._turn_raw("hi")
+    assert "conflicts with" in str(e.value) and "installed twice" in str(e.value) and "Hint" not in str(e.value)

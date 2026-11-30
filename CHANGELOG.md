@@ -21,6 +21,10 @@ fix below; its version is in `plugins/test-agent/.claude-plugin/plugin.json`).
 
 ### Added
 
+- **Instruction conflicts (#14).** Scope finds where your instructions contradict the PRD and asks you, before Figma
+  and repos, which wins: your instruction, the PRD, or your own ruling. The decisions are written into the PRD copy
+  every stage reads. Claude Code and Axon; `--yes` skips it; a failed check never stops the run.
+
 - **`--figma` and `--instructions` (#19, #14).** `--figma <link>` (repeatable) gives the run a Figma design; it replaces
   any link in the PRD, and so does a Figma link typed in the instructions. `--instructions <text | file>` adds
   instructions that win over the PRD where they conflict: the untouched PRD is kept as `raw/prd.source.md`, the
@@ -42,6 +46,9 @@ fix below; its version is in `plugins/test-agent/.claude-plugin/plugin.json`).
 
 ### Changed
 
+- **Same Figma file linked twice.** When the PRD links one Figma file more than once, Scope asks which links to use
+  before any opens, instead of opening the same design in Figma once per link and waiting 10 minutes for a plugin run
+  on each. Works on Claude Code and Axon; `--yes`, `--figma` and links typed in the instructions are unchanged.
 - **Repo prompt (#30).** After the repo list, Scope offers *Continue with these repos* or *Add more repos / set a
   branch*; the text box appears only on the second, says what it is for and that Enter skips, and Scope reports what
   happened to each name typed (added with its branch, or not on Bitbucket and dropped). Repos typed on an earlier

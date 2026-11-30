@@ -278,3 +278,65 @@ def test_added_repos_are_reported_one_by_one(tmp_path, cfg, prd, capsys):
     code, _ = _run_scope(tmp_path, prd, "--yes", "--no-figma")
     assert code == 0  # `svc` was named with --repos, so it is not an "added by you" repo: no "added" line
     assert "added repo" not in capsys.readouterr().err
+
+
+def test_two_prd_links_to_the_same_file_ask_which_to_use(tmp_path, cfg, monkeypatch):
+    prd = tmp_path / "prd2.md"
+    prd.write_text(PRD + "\n- [Card layout](https://www.figma.com/design/uwvYvW3cBm2DNKXgfIUXC5?node-id=0-1)\n"
+                   "- [Wireframe](https://www.figma.com/design/uwvYvW3cBm2DNKXgfIUXC5/Name?node-id=71-125)\n",
+                   encoding="utf-8")
+    asked = {}
+
+    def fake(links, run_dir=None, use_file=False, **_):
+        asked["links"] = links
+        return [1]  # only the wireframe
+
+    class NoPort:
+        def __init__(self, links, *a, **k):
+            asked["opened"] = [lk["node"] for lk in links]
+            raise OSError("busy")
+
+    monkeypatch.setattr(scope_cli.confirm, "ask_figma_links", fake)
+    monkeypatch.setattr(scope_cli.figma, "ensure_plugin", lambda: (False, "m", []))
+    monkeypatch.setattr(scope_cli.figma, "Exporter", NoPort)
+    monkeypatch.setattr(scope_cli.confirm, "via_file", lambda items, add_repo, header, run_dir, **k: items)
+    code, run = _run_scope(tmp_path, prd, "--confirm-file", "--reuse-figma", "never")
+    assert code == 0
+    assert [x["what"] for x in asked["links"]] == ["the whole first page", "frame 71:125"]
+    assert asked["links"][0]["label"] == "Card layout"
+    assert asked["opened"] == ["71:125"]  # the page-level link was never opened
+    assert "1 of 2 links" in json.loads((run / "scope.json").read_text())["figma_source"]
+
+
+def _with_instructions_run(tmp_path, cfg, monkeypatch, found, decisions):
+    prd = tmp_path / "prd3.md"
+    prd.write_text("# PRD\n\n## Summary\nThis phase is mWeb only.\n" + LINE * 4, encoding="utf-8")
+    ins = tmp_path / "ins.md"
+    ins.write_text("include the native apps and keep it small", encoding="utf-8")
+    monkeypatch.setattr(scope_cli.conflicts, "detect", lambda *a, **k: found)
+    monkeypatch.setattr(scope_cli.confirm, "ask_conflicts", lambda *a, **k: decisions)
+    code, run = _run_scope(tmp_path, prd, "--confirm-file", "--no-figma", "--instructions", str(ins))
+    return code, run
+
+
+def test_conflicts_the_operator_settles_reach_prd_md(tmp_path, cfg, monkeypatch):
+    found = {"ok": True, "cost_usd": 0.02, "seconds": 3, "error": None, "conflicts": [
+        {"id": 1, "instruction": "include the native apps", "prd_quote": "This phase is mWeb only.",
+         "prd_section": "Summary", "why": "scope", "in_instructions": True}]}
+    monkeypatch.setattr(scope_cli.confirm, "via_file", lambda items, add_repo, header, run_dir, **k: items)
+    code, run = _with_instructions_run(tmp_path, cfg, monkeypatch, found, [{"id": 1, "choice": "prd", "text": ""}])
+    assert code == 0
+    prd = (run / "raw" / "prd.md").read_text()
+    assert "Conflicts resolved by the operator" in prd and "keep it small" in prd and "include the native apps" in prd
+    assert "not to be followed" in prd  # the instruction is named only to say it is not followed
+    assert "native apps and keep" not in prd
+    assert json.loads((run / "raw" / "conflicts.json").read_text())["decisions"][0]["choice"] == "prd"
+
+
+def test_a_failed_conflict_check_does_not_stop_the_run(tmp_path, cfg, monkeypatch, capsys):
+    monkeypatch.setattr(scope_cli.confirm, "via_file", lambda items, add_repo, header, run_dir, **k: items)
+    code, run = _with_instructions_run(tmp_path, cfg, monkeypatch,
+                                       {"ok": False, "conflicts": [], "error": "boom", "cost_usd": 0, "seconds": 1}, [])
+    assert code == 0
+    assert "conflict check skipped (boom)" in capsys.readouterr().err
+    assert "include the native apps and keep it small" in (run / "raw" / "prd.md").read_text()

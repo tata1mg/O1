@@ -60,6 +60,30 @@ def choose_links(prd_text: str, flag_urls: list[str] | None = None, instructions
     return {"links": in_prd, "source": "prd" if in_prd else "none", "prd_links_discarded": []}
 
 
+def same_file(links: list[dict]) -> bool:
+    """Two or more of the links are the same Figma file (a different node of it): each one opens the file again and
+    needs its own plugin run, which reads as "the same design opened twice"."""
+    keys = [lk["key"] for lk in links]
+    return len(keys) != len(set(keys))
+
+
+def describe(link: dict) -> str:
+    """What a link points at, in words a person can compare."""
+    if not link["node"]:
+        return "the whole file"
+    if link["node"] == "0:1":
+        return "the whole first page"
+    return f"frame {link['node']}"
+
+
+def link_labels(text: str) -> dict[str, str]:
+    """The words the PRD gives each link — `[label](url)` — keyed by the link's URL; links written bare get none."""
+    out: dict[str, str] = {}
+    for m in re.finditer(r"\[([^\]\n]{1,120})\]\((https://(?:www\.)?figma\.com/[^\s)]+)\)", text or ""):
+        out.setdefault(m.group(2).rstrip(".,;"), m.group(1).strip())
+    return out
+
+
 def open_url(link: dict) -> str:
     name = f"/{link['name']}" if link.get("name") else ""
     node = f"?node-id={link['node'].replace(':', '-')}" if link["node"] else ""

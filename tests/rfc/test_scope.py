@@ -674,3 +674,59 @@ def test_the_proposal_carries_each_repos_branch_for_the_dialogs(tmp_path):
     confirm.via_file(items, None, "h", tmp_path, timeout_s=10)
     got = json.loads((tmp_path / confirm.PROPOSAL).read_text())["items"]
     assert got[0]["branch"] == "release/2.1" and "branch" not in got[1]
+
+
+# ---- the same Figma file linked twice ----------------------------------------------------------------------
+
+TWO = [
+    {"url": "u1", "what": "the whole first page", "label": "layout"},
+    {"url": "u2", "what": "frame 71:125", "label": ""},
+]
+
+
+def test_same_file_links_are_detected_and_described():
+    a = figma.links_in("https://www.figma.com/design/uwvYvW3cBm2DNKXgfIUXC5?node-id=0-1 "
+                       "https://www.figma.com/design/uwvYvW3cBm2DNKXgfIUXC5/Name?node-id=71-125")
+    assert figma.same_file(a) and [figma.describe(x) for x in a] == ["the whole first page", "frame 71:125"]
+    assert not figma.same_file(figma.links_in(PRD_LINK))
+
+
+def test_link_labels_come_from_the_prd_words():
+    text = "- [Card layout](https://www.figma.com/design/uwvYvW3cBm2DNKXgfIUXC5?node-id=0-1). Bare https://x.com"
+    assert figma.link_labels(text) == {"https://www.figma.com/design/uwvYvW3cBm2DNKXgfIUXC5?node-id=0-1": "Card layout"}
+
+
+def test_figma_links_question_in_file_mode_returns_the_picked_links(tmp_path):
+    import threading
+    import time
+
+    def go():
+        prop = tmp_path / confirm.FIGMA_LINKS_PROPOSAL
+        while not prop.exists():
+            time.sleep(0.02)
+        assert [x["n"] for x in json.loads(prop.read_text())["links"]] == [1, 2]
+        (tmp_path / confirm.FIGMA_LINKS_ANSWERS).write_text(json.dumps({"use": [2]}))
+
+    t = threading.Thread(target=go, daemon=True)
+    t.start()
+    assert confirm.ask_figma_links(TWO, tmp_path, use_file=True, timeout_s=10) == [1]
+    t.join()
+
+
+def test_figma_links_question_with_an_empty_answer_uses_all(tmp_path):
+    (tmp_path / "confirm").mkdir()
+
+    def go():
+        while not (tmp_path / confirm.FIGMA_LINKS_PROPOSAL).exists():
+            time.sleep(0.02)
+        (tmp_path / confirm.FIGMA_LINKS_ANSWERS).write_text(json.dumps({"use": []}))
+
+    t = threading.Thread(target=go, daemon=True)
+    t.start()
+    assert confirm.ask_figma_links(TWO, tmp_path, use_file=True, timeout_s=10) == [0, 1]
+    t.join()
+
+
+def test_figma_links_question_without_a_terminal_uses_all(monkeypatch):
+    monkeypatch.setattr(confirm.sys, "stdin", type("S", (), {"isatty": lambda self: False})())
+    assert confirm.ask_figma_links(TWO) == [0, 1]

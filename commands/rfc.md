@@ -125,6 +125,8 @@ one."* It is drawn in the terminal; nothing is served or opened in a browser.
 | `ONE-TIME SETUP` / `Figma plugin: import it from the repo` | Relay the import step and the manifest path verbatim |
 | `an OLD rfc-agent plugin window is still exporting` | Tell the user to close the plugin panel (✕) and press ⌥⌘P again |
 | `WAITING FOR DESIGN` (Scope) | No Figma link came with the run: ask the design question — section 3 of `${CLAUDE_PLUGIN_ROOT}/commands/scope.md` (proposal `$RUN/confirm/design.proposal.json` → answers `$RUN/confirm/design.answers.json`) |
+| `WAITING FOR FIGMA LINKS` (Scope) | The PRD links the same Figma file more than once: ask which links to use — the `WAITING FOR FIGMA LINKS` bullet in `${CLAUDE_PLUGIN_ROOT}/commands/scope.md` (proposal `$RUN/confirm/figma-links.proposal.json` → answers `$RUN/confirm/figma-links.answers.json`) |
+| `WAITING FOR CONFLICTS` (Scope) | The instructions contradict the PRD: ask each conflict — the `WAITING FOR CONFLICTS` bullet in `${CLAUDE_PLUGIN_ROOT}/commands/scope.md` (proposal `$RUN/confirm/conflicts.proposal.json` → answers `$RUN/confirm/conflicts.answers.json`) |
 | `WAITING FOR SELECTION` (Scope) | Scope's selection: follow sections 3–4 of `${CLAUDE_PLUGIN_ROOT}/commands/scope.md` (proposal `$RUN/confirm/proposal.json` → answers `$RUN/confirm/answers.json`) |
 | `WAITING FOR PAUSE 1` / `WAITING FOR PAUSE 2` (Investigate) | Follow section 3 of `${CLAUDE_PLUGIN_ROOT}/commands/investigate.md` (`$RUN/confirm/investigate-pause<n>.proposal.json` → `.answers.json`) |
 | `WAITING FOR PAUSE 3` (Review, only with `--ask-review`) | Follow section 3 of `${CLAUDE_PLUGIN_ROOT}/commands/review.md` (triage) |

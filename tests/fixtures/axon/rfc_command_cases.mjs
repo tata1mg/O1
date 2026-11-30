@@ -31,6 +31,26 @@ const s = m.parseWaiting("  [scope] WAITING FOR SELECTION: proposal at /r/confir
 check("parseWaiting scope", s && s.kind === "scope" && s.proposal === "/r/confirm/proposal.json", s);
 const dz = m.parseWaiting("  [scope] WAITING FOR DESIGN: proposal at /r/confirm/design.proposal.json — answers expected at /r/confirm/design.answers.json");
 check("parseWaiting design", dz && dz.kind === "design" && dz.answers === "/r/confirm/design.answers.json", dz);
+const fl = m.parseWaiting("  [scope] WAITING FOR FIGMA LINKS: proposal at /r/confirm/figma-links.proposal.json — answers expected at /r/confirm/figma-links.answers.json");
+check("parseWaiting figma links", fl && fl.kind === "figma" && fl.answers === "/r/confirm/figma-links.answers.json", fl);
+{ // the same-file question: one link picked, or all
+  const prop = { links: [{ n: 1, what: "the whole first page", label: "layout reference" }, { n: 2, what: "frame 71:125", label: "" }] };
+  const one = await m.askFigmaLinks({ select: async (_t, o) => o[2] }, prop);
+  const all = await m.askFigmaLinks({ select: async (_t, o) => o[0] }, prop);
+  check("askFigmaLinks answers", JSON.stringify(one.use) === "[2]" && JSON.stringify(all.use) === "[1,2]", [one, all]);
+}
+const cf = m.parseWaiting("  [scope] WAITING FOR CONFLICTS: proposal at /r/confirm/conflicts.proposal.json — answers expected at /r/confirm/conflicts.answers.json");
+check("parseWaiting conflicts", cf && cf.kind === "conflicts" && cf.answers === "/r/confirm/conflicts.answers.json", cf);
+{ // one decision per conflict: the instruction, the PRD, or own words (empty own words fall back to the instruction)
+  const prop = { conflicts: [{ id: 1, prd_quote: "mWeb only", instruction: "include apps", why: "scope differs" },
+                             { id: 2, prd_quote: "two cards", instruction: "one card", why: "count" },
+                             { id: 3, prd_quote: "a", instruction: "b", why: "c" }] };
+  const seq = ["The PRD stands", "Write my own ruling", "Write my own ruling"]; const inputs = ["use a sheet", ""];
+  const r = await m.askConflicts({ select: async () => seq.shift(), input: async () => inputs.shift() }, prop);
+  check("askConflicts decisions", JSON.stringify(r.decisions) === JSON.stringify([
+    { id: 1, choice: "prd", text: "" }, { id: 2, choice: "custom", text: "use a sheet" },
+    { id: 3, choice: "instruction", text: "" }]), r);
+}
 check("isPrompt: free text vs flags and subcommands",
   m.isPrompt("Build an rfc from https://x/wiki/pages/1") && !m.isPrompt("--prd x.md") && !m.isPrompt("doctor") && !m.isPrompt("  "));
 { // the design question: proceed, stop, add (a bad link is asked again, a good one is returned)

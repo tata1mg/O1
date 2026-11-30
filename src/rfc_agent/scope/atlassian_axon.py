@@ -150,7 +150,12 @@ class AxonConnectorSession:
                 call.text = self._full_text(msg)
                 call.is_error = bool(msg.get("isError"))
         if not settled:
-            tail = (proc.stderr.strip().splitlines() or ["no output"])[-1]
+            lines = proc.stderr.strip().splitlines()
+            errs = [x.strip()[:300] for x in lines if x.startswith("Error:")]
+            tail = " | ".join(errs[:2]) or (lines or ["no output"])[-1]
+            if "conflicts with" in tail:
+                tail += (" — the rfc-agent extension is installed twice (a local path and the git package?); "
+                         "remove one with `axon pi remove`, see `axon pi list`")
             raise AtlassianError(f"axon pi exited {proc.returncode} without finishing the turn: {tail}",
                                  retryable=True)
         return res

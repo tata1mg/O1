@@ -33,6 +33,23 @@ PROMPT_WORDS = 300
 SUBCOMMANDS = ("doctor", "attach", "feedback", "help")
 _URL = re.compile(r"https?://[^\s<>()\[\]\"']+")
 _TRAILING = ".,;:!?"
+# a long link the editor wrapped onto the next line: `https://…xpis=abc\n  VyY2…%3D` (one URL-looking token alone)
+_WRAPPED = re.compile(
+    r"(https?://[^\s<>()\[\]\"']+)[ \t]*\r?\n[ \t]*([A-Za-z0-9%_\-./~=+&?#:@]{6,})(?=[ \t]*(?:\r?\n|$))")
+
+
+def join_wrapped_urls(text: str) -> str:
+    """Put back a link that was pasted or typed across two lines. The second line must be one URL-safe token with a
+    digit or one of `% = _ & -` in it, so a following word ("Thanks") is never glued on."""
+    def fix(m: re.Match) -> str:
+        tail = m.group(2)
+        looks = re.search(r"[0-9%=_&-]", tail) and not m.group(1).endswith(tuple(_TRAILING))
+        return m.group(1) + tail if looks else m.group(0)
+
+    prev = None
+    while prev != text:
+        prev, text = text, _WRAPPED.sub(fix, text, count=0)
+    return text
 # words that only say "make an RFC from this": a prompt with nothing else carries no instructions
 _BOILERPLATE = set("""build make create generate write draft produce run an a the rfc tech technical from for of on to
     this that these prd product requirement requirements document doc referring refer reference using use with and
@@ -67,6 +84,7 @@ def parse_prompt(text: str) -> dict | None:
     from .scope import atlassian as at
     from .scope import figma
 
+    text = join_wrapped_urls(text)
     urls = [u.rstrip(_TRAILING) for u in _URL.findall(text)]
     prd = next((u for u in urls if at.page_id_of(u)), None)
     if not prd:

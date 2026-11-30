@@ -58,6 +58,20 @@ last ~20 lines of `scope.out` yourself in the same turn. Stop it (TaskStop) when
   Other (ask for it with a second question if they chose the option without pasting). Write
   `$RUN/confirm/design.answers.json`: `{"choice": "proceed"}`, `{"choice": "stop"}` or
   `{"choice": "add", "figma_url": "<link>"}`. Never answer it for the user. Scope then goes on (Figma runs first when a link was added).
+- **`WAITING FOR FIGMA LINKS`** — the PRD links the SAME Figma file more than once (say the whole page and one
+  wireframe of it); each link opens Figma again and needs its own plugin run. Ask before anything opens: read
+  `$RUN/confirm/figma-links.proposal.json` (`{"links": [{"n", "url", "what", "label"}]}`), ask one single-select,
+  header `Figma links`, *"The PRD links the same Figma file N times. Each link opens Figma again and needs its own
+  plugin run. Which to use?"* with an option `Use all N links` first, then one per link (`<n>. <what> — "<label>"`).
+  Write `$RUN/confirm/figma-links.answers.json`: `{"use": [1, 2]}` (the chosen `n`s). Never answer it for the user.
+- **`WAITING FOR CONFLICTS`** — the operator's instructions contradict the PRD in places a model found. Ask before
+  anything else: read `$RUN/confirm/conflicts.proposal.json` (`{"conflicts": [{"id", "instruction", "prd_quote",
+  "prd_section", "why"}]}`). For each conflict ask one single-select, header `Conflict <id>`, *"The PRD (<section>)
+  says "<prd_quote>" but you wrote "<instruction>". <why> Which wins?"* with options `Use my instruction`
+  (default, first) / `The PRD stands` / `Write my own ruling` (the user types the ruling through Other). Ask them
+  together in one AskUserQuestion call when there are up to four. Write `$RUN/confirm/conflicts.answers.json`:
+  `{"decisions": [{"id": 1, "choice": "instruction" | "prd" | "custom", "text": "<ruling, for custom>"}]}`.
+  Never answer it for the user.
 - **`WAITING FOR SELECTION`** — go to step 3.
 - **`an OLD rfc-agent plugin window is still exporting`** — tell the user to close the plugin panel (✕) and
   press ⌥⌘P again.

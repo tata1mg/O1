@@ -94,14 +94,14 @@ export function needsAtlassian(argv, cwd, exists = fs.existsSync) {
   return !!prd && !exists(path.resolve(cwd, prd));
 }
 
-const WAITING = /WAITING FOR (SELECTION|DESIGN|PAUSE (\d))[^:]*: proposal at (.+?) — answers expected at (.+?)\s*$/;
+const WAITING = /WAITING FOR (SELECTION|DESIGN|FIGMA LINKS|CONFLICTS|PAUSE (\d))[^:]*: proposal at (.+?) — answers expected at (.+?)\s*$/;
 
-/** A `WAITING FOR …` line → {kind: "scope"|"design"|"investigate"|"triage", n, proposal, answers}, else null. */
+/** A `WAITING FOR …` line → {kind: "scope"|"design"|"figma"|"conflicts"|"investigate"|"triage", n, proposal, answers}, else null. */
 export function parseWaiting(line) {
   const m = WAITING.exec(line);
   if (!m) return null;
   const n = m[2] ? Number(m[2]) : 0;
-  const kind = m[1] === "DESIGN" ? "design" : !m[2] ? "scope" : n === 3 ? "triage" : "investigate";
+  const kind = m[1] === "DESIGN" ? "design" : m[1] === "FIGMA LINKS" ? "figma" : m[1] === "CONFLICTS" ? "conflicts" : !m[2] ? "scope" : n === 3 ? "triage" : "investigate";
   return { kind, n, proposal: m[3], answers: m[4] };
 }
 
@@ -286,6 +286,40 @@ async function askScope(ui, prop) {
     answers.proceed_without_design = c === GO;
   }
   return answers;
+}
+
+/** The PRD links the same Figma file more than once: which links to open (each one needs its own plugin run). */
+export async function askFigmaLinks(ui, prop) {
+  const links = prop.links || [];
+  const ALL = `Use all ${links.length} links`;
+  const text = (lk) => `${lk.n}. ${lk.what}${lk.label ? ` — "${lk.label}"` : ""}`;
+  const c = await ui.select(
+    `The PRD links the same Figma file ${links.length} times. Each link opens Figma again and needs its own plugin run. Which to use?`,
+    [ALL, ...links.map(text)],
+  );
+  const hit = links.find((lk) => text(lk) === c);
+  return { use: hit ? [hit.n] : links.map((lk) => lk.n) };
+}
+
+/** Where the instructions contradict the PRD: one decision each — the instruction (default), the PRD, or own words. */
+export async function askConflicts(ui, prop) {
+  const INS = "Use my instruction";
+  const PRD = "The PRD stands";
+  const OWN = "Write my own ruling";
+  const decisions = [];
+  for (const c of prop.conflicts || []) {
+    const where = c.prd_section ? ` (${c.prd_section})` : "";
+    const pick = await ui.select(
+      `Conflict ${c.id}: the PRD${where} says "${c.prd_quote}" but you wrote "${c.instruction}". ${c.why} Which wins?`,
+      [INS, PRD, OWN],
+    );
+    if (pick === PRD) decisions.push({ id: c.id, choice: "prd", text: "" });
+    else if (pick === OWN) {
+      const text = ((await ui.input("Your ruling for this point", "")) || "").trim();
+      decisions.push(text ? { id: c.id, choice: "custom", text } : { id: c.id, choice: "instruction", text: "" });
+    } else decisions.push({ id: c.id, choice: "instruction", text: "" });
+  }
+  return { decisions };
 }
 
 /** No Figma link came with the run: proceed without a design, stop, or give a link now. */
@@ -637,7 +671,7 @@ export function runSnapshot(dir, { outLines = 30, activityLines = 15 } = {}) {
   const waiting = out.map(parseWaiting).filter((w) => w && !fs.existsSync(w.answers));
   if (waiting.length && alive) {
     const w = waiting[waiting.length - 1];
-    parts.push(`waiting: ${w.kind === "scope" ? "Scope selection" : w.kind === "design" ? "the design question" : `pause ${w.n}`} — the /rfc dialog asks it; proposal at ${w.proposal}`);
+    parts.push(`waiting: ${w.kind === "scope" ? "Scope selection" : w.kind === "design" ? "the design question" : w.kind === "figma" ? "the Figma links question" : w.kind === "conflicts" ? "the instruction conflicts" : `pause ${w.n}`} — the /rfc dialog asks it; proposal at ${w.proposal}`);
   }
   try {
     parts.push(`status.json:\n${fs.readFileSync(path.join(logs, "status.json"), "utf8").trim()}`);
@@ -763,10 +797,12 @@ class Run {
     this.asking = true;
     try {
       const prop = JSON.parse(fs.readFileSync(w.proposal, "utf8"));
-      const label = w.kind === "scope" ? "Scope selection" : w.kind === "design" ? "the design question" : `pause ${w.n}`;
+      const label = w.kind === "scope" ? "Scope selection" : w.kind === "design" ? "the design question" : w.kind === "figma" ? "the Figma links question" : w.kind === "conflicts" ? "the instruction conflicts" : `pause ${w.n}`;
       ui.notify(`rfc ${this.name}: ${label} is waiting for you`, "info");
       const data = w.kind === "scope" ? await askScope(ui, prop)
         : w.kind === "design" ? await askDesign(ui, prop)
+        : w.kind === "figma" ? await askFigmaLinks(ui, prop)
+        : w.kind === "conflicts" ? await askConflicts(ui, prop)
         : w.kind === "triage" ? await askTriage(ui, prop)
         : await askInvestigate(ui, prop, w.n);
       if (!fs.existsSync(w.answers)) writeAnswers(w.answers, data);

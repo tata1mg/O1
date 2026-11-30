@@ -36,7 +36,7 @@ from .. import intake, observe
 from ..config import get_config
 from ..legacy_names import migrate_run_dir
 from . import atlassian as at
-from . import confirm, context, figma, repos
+from . import confirm, conflicts, context, figma, repos
 
 
 def _say(msg: str) -> None:
@@ -125,11 +125,35 @@ OVERRIDE_HEADER = ("## Run instructions from the operator\n\nThese come from the
                    "conflict with the PRD below, they win; everywhere else the PRD stands.\n\n")
 
 
-def _with_instructions(prd_text: str, instructions: str) -> str:
-    """The PRD with the operator's instructions on top (after the provenance header, which stays first)."""
+def _with_instructions(prd_text: str, instructions: str, resolved: str = "") -> str:
+    """The PRD with the operator's instructions on top (after the provenance header, which stays first), then the
+    conflicts the operator decided (when there were any)."""
     m = re.match(r"\A---\n.*?\n---\n", prd_text, flags=re.DOTALL)
     head = m.group(0) if m else ""
-    return f"{head}\n{OVERRIDE_HEADER}{instructions.strip()}\n\n---\n\n{prd_text[len(head):].lstrip(chr(10))}"
+    top = (f"{OVERRIDE_HEADER}{instructions.strip()}\n\n" if instructions.strip() else "") + (
+        f"{resolved.strip()}\n\n" if resolved else "")
+    return f"{head}\n{top}---\n\n{prd_text[len(head):].lstrip(chr(10))}"
+
+
+def _resolve_conflicts(cfg, prd_text: str, instructions: str, run_dir: Path, args) -> tuple[str, str]:
+    """Find where the instructions contradict the PRD and let the operator decide each one, before Figma and the
+    repos. -> (effective instructions, the "Conflicts resolved" section). Never stops the run: a failed check says
+    so in one line and the instructions win, as they always did."""
+    found = conflicts.detect(prd_text, instructions, cfg, run_dir / "logs")
+    if not found["ok"]:
+        _say(f"conflict check skipped ({found['error']}) — your instructions win where they differ from the PRD")
+        return instructions, ""
+    if not found["conflicts"]:
+        _say("conflict check: your instructions add to the PRD, nothing in them contradicts it "
+             f"(${found['cost_usd']:.2f}, {found['seconds']:.0f}s)")
+        return instructions, ""
+    _say(f"conflict check: {len(found['conflicts'])} place(s) where your instructions contradict the PRD")
+    decisions = confirm.ask_conflicts(found["conflicts"], run_dir, args.confirm_file or not sys.stdin.isatty())
+    effective, resolved = conflicts.apply(instructions, found["conflicts"], decisions)
+    (run_dir / "raw" / "conflicts.json").write_text(
+        json.dumps({"conflicts": found["conflicts"], "decisions": decisions}, indent=2), encoding="utf-8")
+    observe.operator("conflicts", {"found": len(found["conflicts"]), "decisions": decisions})
+    return effective, resolved
 
 
 def _run_input(args, instructions: str, figma_source: str, links: list[dict], discarded: list[str]) -> dict:
@@ -306,7 +330,10 @@ def main(argv: list[str] | None = None) -> int:
         if instructions:
             (run_dir / "raw" / "prd.source.md").write_text(prd_source_text, encoding="utf-8")
             (run_dir / "raw" / "instructions.md").write_text(instructions + "\n", encoding="utf-8")
-            prd_text = _with_instructions(prd_source_text, instructions)
+            effective, resolved = instructions, ""
+            if interactive:
+                effective, resolved = _resolve_conflicts(cfg, prd_source_text, instructions, run_dir, args)
+            prd_text = _with_instructions(prd_source_text, effective, resolved)
             prd_path.write_text(prd_text, encoding="utf-8")
             _say(f"instructions: {len(instructions.split())} words saved to raw/instructions.md — they override the "
                  "PRD where they conflict (the untouched PRD is raw/prd.source.md)")
@@ -337,6 +364,16 @@ def main(argv: list[str] | None = None) -> int:
                 figma_links, figma_source = figma.links_in(url), "added at the prompt"
             else:
                 figma_source, design_decided = "none (continued without a design)", True
+        if figma_source == "prd" and figma.same_file(figma_links) and interactive:
+            labels = figma.link_labels(prd_source_text)
+            shown = [{"url": lk["url"], "what": figma.describe(lk), "label": labels.get(lk["url"], "")}
+                     for lk in figma_links]
+            keep = confirm.ask_figma_links(shown, run_dir, args.confirm_file or not sys.stdin.isatty())
+            if len(keep) < len(figma_links):
+                _say(f"Figma: using {len(keep)} of the PRD's {len(figma_links)} links to the same file "
+                     f"({', '.join(figma.describe(figma_links[i]) for i in keep)})")
+                figma_links = [figma_links[i] for i in keep]
+                figma_source = f"prd ({len(keep)} of {len(shown)} links, same file)"
         scope["figma_source"] = figma_source
         observe.operator("run_input", _run_input(args, instructions, figma_source, figma_links,
                                                  picked["prd_links_discarded"]))
