@@ -1,0 +1,31 @@
+src/rfc_agent/run.py
+  s_6af9062ff5fe12::t_5e8e0088106c0a 94-100,234,239,339-340
+src/rfc_agent/status.py
+  s_6af9062ff5fe12::t_5e8e0088106c0a 136-137,229
+tests/rfc/test_run_pid.py
+  s_6af9062ff5fe12::t_0baff857625457 45-60
+  s_6af9062ff5fe12::t_223f058cce8cdc 61
+src/rfc_agent/axon_ext/rfc-command.js
+  s_6af9062ff5fe12::t_5e8e0088106c0a 296-298,301,303
+src/rfc_agent/run_end.py
+  s_6af9062ff5fe12::t_5e8e0088106c0a 160-168
+  s_6af9062ff5fe12::t_272cf5cea289ba 180-181
+tests/rfc/test_status.py
+  s_6af9062ff5fe12::t_0baff857625457 151-163
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "be53542ac81858c7bd1ec68d95474eac830fdc93",
+  "prompts": {},
+  "sessions": {
+    "s_6af9062ff5fe12": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4d17c348-c57a-4bbf-bfed-9b2efe25f48c",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "TrinaChoudhury <trinachoudhury123@gmail.com>"
+    }
+  }
+}
