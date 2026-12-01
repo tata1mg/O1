@@ -9,6 +9,8 @@
  * only renderCall/renderResult replaced, the pattern of Pi's own examples/extensions/built-in-tool-renderer.ts.
  * `codemode` (scripts that call the other tools, the bulk of the noise when it is on) is wrapped the same way:
  * its extension only registers one tool, so it is run against a pi whose registerTool adds the quiet renderers.
+ * `bash` is NOT overridden: Axon's own terminal-permissions extension registers it (approvals), and Pi refuses a
+ * second extension registering the same tool name — the whole extension fails to load. Its rows stay as Pi draws them.
  * Set RFC_AGENT_QUIET=0 to turn it off. This file has no imports, so plain `node` can load it (the tests do);
  * quiet-entry.js is the Pi extension that supplies Pi's package.
  */
@@ -87,7 +89,6 @@ export function quietRenderers(name) {
 export function makeQuiet(pi, lib, cwd = process.cwd()) {
   const defs = {
     read: lib.createReadToolDefinition,
-    bash: lib.createBashToolDefinition,
     edit: lib.createEditToolDefinition,
     write: lib.createWriteToolDefinition,
     find: lib.createFindToolDefinition,

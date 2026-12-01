@@ -14,23 +14,23 @@ lib.createCodemodeExtension = () => (p) => { p.registerTool({ name: "codemode", 
 pi.on = () => {};
 const done = q.makeQuiet(pi, lib, "/w");
 
-check("seven built-ins and codemode re-registered", done.length === 8 && Object.keys(registered).length === 8, done);
+check("six built-ins and codemode re-registered; bash left to Axon's terminal-permissions", done.length === 7 && Object.keys(registered).length === 7 && !registered.bash, done);
 check("codemode keeps its own execute and defaultActive", (await registered.codemode.execute()) === "ORIG-codemode" && registered.codemode.defaultActive === false);
 check("codemode row is one short line, nothing under it",
   registered.codemode.renderCall({ code: "x".repeat(900) }, { fg: (c, s) => s }).render(80).join("") === "codemode script" &&
   registered.codemode.renderResult({ content: [{ type: "text", text: "Script completed\n==> text 1/3 <==\nbig" }] }, { expanded: false }, { fg: (c, s) => s }, {}).render(80).length === 0);
 check("codemode failure keeps its first line",
   registered.codemode.renderResult({ content: [{ type: "text", text: "Script failed after 1s\nScript error: boom" }] }, { expanded: false }, { fg: (c, s) => s }, {}).render(80)[0].includes("Script failed after 1s"));
-check("original execute and metadata kept", (await registered.bash.execute()) === "ORIG-bash" && registered.read.description === "orig /w");
+check("original execute and metadata kept", (await registered.grep.execute()) === "ORIG-grep" && registered.read.description === "orig /w");
 
 const theme = { fg: (c, s) => `<${c}>${s}</${c}>` };
 const long = "x".repeat(500);
-const call = registered.bash.renderCall({ command: `git\n  status ${long}` }, theme).render(40);
-check("call is one cut line", call.length === 1 && call[0].includes("$ git status") && call[0].includes("…"), call);
+const call = registered.grep.renderCall({ pattern: `a\n  b ${long}` }, theme).render(40);
+check("call is one cut line", call.length === 1 && call[0].includes("grep a b") && call[0].includes("…"), call);
 
 const res = { content: [{ type: "text", text: "line1\nline2" }] };
-check("collapsed result renders nothing", registered.bash.renderResult(res, { expanded: false }, theme, {}).render(80).length === 0);
-const full = registered.bash.renderResult(res, { expanded: true }, theme, {}).render(80);
+check("collapsed result renders nothing", registered.grep.renderResult(res, { expanded: false }, theme, {}).render(80).length === 0);
+const full = registered.grep.renderResult(res, { expanded: true }, theme, {}).render(80);
 check("expanded result shows the output", full.length === 2 && full[0].includes("line1"), full);
 const err = registered.read.renderResult({ content: [{ type: "text", text: "ENOENT: nope\nstack" }] }, { expanded: false }, theme, { isError: true }).render(80);
 check("collapsed error keeps its first line", err.length === 1 && err[0].includes("ENOENT: nope") && !err[0].includes("stack"), err);
