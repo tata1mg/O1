@@ -149,6 +149,27 @@ export function progressText(line) {
   }
 }
 
+/** One agent from logs/status.json → a single widget row: "▶ lead · 18 calls · Grep 'x' in y". */
+export function agentRow(a, width = 110) {
+  const icon = { running: "▶", done: "✓", failed: "✗", error: "✗" }[a?.state] || "·";
+  const bits = [`${icon} ${a?.id ?? "agent"}`];
+  if (a?.state && a.state !== "running") bits.push(a.state);
+  if (a?.tool_calls != null) bits.push(`${a.tool_calls} calls`);
+  if (a?.last) bits.push(String(a.last).replace(/\s+/g, " "));
+  const t = bits.join(" · ");
+  return t.length > width ? t.slice(0, width - 1) + "…" : t;
+}
+
+/** logs/status.json → its object, or null while it is missing or half-written. */
+export function readStatus(file) {
+  try {
+    const st = JSON.parse(fs.readFileSync(file, "utf8"));
+    return st && typeof st === "object" ? st : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Option label for a checklist row. */
 export function checkLabel(on, label, note) {
   return `${on ? "[x]" : "[ ]"} ${label}${note ? "  — " + note : ""}`;
@@ -720,6 +741,8 @@ class Run {
     this.pending = new Map(); // answers path -> waiting info
     this.asking = false;
     this.t0 = Date.now();
+    this.status = null; // logs/status.json, the live per-agent state
+    this.statusKey = "";
     if (child) {
       child.on("exit", (code) => {
         this.exited = true;
@@ -752,9 +775,14 @@ class Run {
     const ui = this.ui;
     if (!ui) return;
     const mins = Math.floor((Date.now() - this.t0) / 60000);
-    const head = `rfc · ${this.name} · ${this.stage} · ${this.agents} agent(s) started · ${mins} min`;
-    ui.setWidget(WIDGET, [head, ...this.lines.map((l) => "  " + l)]);
-    ui.setStatus(WIDGET, `rfc: ${this.stage}`);
+    const st = this.status;
+    const stage = st?.stage ? `${st.stage}${st.step ? " " + st.step : ""}` : this.stage;
+    const agents = Array.isArray(st?.agents) ? st.agents : [];
+    const running = agents.filter((a) => a.state === "running").length;
+    const head = `rfc · ${this.name} · ${stage} · ${running} running / ${Math.max(agents.length, this.agents)} agents · ${mins} min`;
+    const rows = agents.map((a) => "  " + agentRow(a));
+    ui.setWidget(WIDGET, [head, ...rows, ...this.lines.map((l) => "  " + l)]);
+    ui.setStatus(WIDGET, `rfc: ${stage}${running ? ` · ${running} running` : ""}`);
   }
 
   poll() {
@@ -785,6 +813,15 @@ class Run {
     for (const line of readNewLines(path.join(logs, "activity.log"), this.files.activity)) {
       if (line.includes("▶ started")) {
         this.agents++;
+        changed = true;
+      }
+    }
+    const st = readStatus(path.join(logs, "status.json"));
+    if (st) {
+      const key = JSON.stringify([st.stage, st.step, st.agents]);
+      if (key !== this.statusKey) {
+        this.statusKey = key;
+        this.status = st;
         changed = true;
       }
     }

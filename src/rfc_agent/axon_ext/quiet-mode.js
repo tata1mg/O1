@@ -7,8 +7,10 @@
  *
  * Each built-in is re-registered under its own name with the ORIGINAL implementation (create*ToolDefinition) and
  * only renderCall/renderResult replaced, the pattern of Pi's own examples/extensions/built-in-tool-renderer.ts.
- * Set RFC_AGENT_QUIET=0 to turn it off. No dependencies at import time: Pi's package is loaded lazily by the
- * factory, so plain `node` can import this file (the tests do).
+ * `codemode` (scripts that call the other tools, the bulk of the noise when it is on) is wrapped the same way:
+ * its extension only registers one tool, so it is run against a pi whose registerTool adds the quiet renderers.
+ * Set RFC_AGENT_QUIET=0 to turn it off. This file has no imports, so plain `node` can load it (the tests do);
+ * quiet-entry.js is the Pi extension that supplies Pi's package.
  */
 
 /** A one-line-or-more component with no styling. Lines are cut to the width, so the TUI never gets an over-wide row. */
@@ -45,6 +47,8 @@ export function callSummary(name, args = {}) {
       return `find ${oneLine(args.pattern)}${args.path ? ` in ${oneLine(args.path)}` : ""}`;
     case "ls":
       return `ls ${oneLine(args.path || ".")}`;
+    case "codemode":
+      return "codemode script";
     default:
       return name;
   }
@@ -56,6 +60,27 @@ function resultText(result) {
     .map((c) => c.text)
     .join("\n")
     .trimEnd();
+}
+
+/** The two render slots every quiet tool shares. */
+export function quietRenderers(name) {
+  return {
+    renderCall(args, theme) {
+      const fg = (c, s) => (theme?.fg ? theme.fg(c, s) : s);
+      return plain(callSummary(name, args), (l) => fg("toolTitle", l));
+    },
+    renderResult(result, options, theme, context) {
+      const fg = (c, s) => (theme?.fg ? theme.fg(c, s) : s);
+      const text = resultText(result);
+      // A failure is the one thing worth surfacing while collapsed: its first line.
+      if (context?.isError || result?.isError || /^Script failed/.test(text)) {
+        const first = text.split("\n")[0];
+        if (!options?.expanded) return first ? plain(`  ✗ ${first}`, (l) => fg("error", l)) : EMPTY();
+      }
+      if (!options?.expanded) return EMPTY();
+      return text ? plain(text, (l) => fg("toolOutput", l)) : EMPTY();
+    },
+  };
 }
 
 /** Register the quiet versions. `lib` holds Pi's create*ToolDefinition factories (injected so tests need no Pi). */
@@ -74,34 +99,21 @@ export function makeQuiet(pi, lib, cwd = process.cwd()) {
     if (typeof create !== "function") continue;
     pi.registerTool({
       ...create(cwd),
-      renderCall(args, theme) {
-        const fg = (c, s) => (theme?.fg ? theme.fg(c, s) : s);
-        return plain(callSummary(name, args), (l) => fg("toolTitle", l));
-      },
-      renderResult(result, options, theme, context) {
-        const fg = (c, s) => (theme?.fg ? theme.fg(c, s) : s);
-        if (context?.isError || result?.isError) {
-          // An error is the one thing worth surfacing while collapsed: first line only.
-          const first = resultText(result).split("\n")[0];
-          return first ? plain(`  ✗ ${first}`, (l) => fg("error", l)) : EMPTY();
-        }
-        if (!options?.expanded) return EMPTY();
-        const text = resultText(result);
-        return text ? plain(text, (l) => fg("toolOutput", l)) : EMPTY();
-      },
+      ...quietRenderers(name),
     });
     done.push(name);
   }
-  return done;
-}
-
-export default async function quiet(pi) {
-  if (process.env.RFC_AGENT_QUIET === "0") return;
-  let lib;
-  try {
-    lib = await import("@earendil-works/pi-coding-agent");
-  } catch {
-    return; // not running under Pi: nothing to quiet
+  if (typeof lib.createCodemodeExtension === "function") {
+    // Its extension registers the one tool and nothing else, so running it again is the override.
+    const proxy = new Proxy(pi, {
+      get(target, key) {
+        if (key === "registerTool") return (def) => target.registerTool({ ...def, ...quietRenderers(def?.name || "codemode") });
+        const v = target[key];
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    });
+    lib.createCodemodeExtension()(proxy);
+    done.push("codemode");
   }
-  makeQuiet(pi, lib);
+  return done;
 }
