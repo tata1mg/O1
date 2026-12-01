@@ -462,7 +462,16 @@ class Translator:
             self.stream_cost = self.stream_cost_breakdown.get("total", 0.0)
         usage = message.get("usage")
         if isinstance(usage, dict):
-            self.usage = {k: v for k, v in usage.items() if k != "cost"} or None
+            # Pi names tokens input/output/cacheRead/cacheWrite and reports them per message; every consumer
+            # (Langfuse usage, run facts) reads Claude's names for the whole session, so map and add up.
+            # Taking only the last message left the Axon test traces with 0 tokens.
+            tot = self.usage or {}
+            for src, dst in (("input", "input_tokens"), ("output", "output_tokens"),
+                             ("cacheRead", "cache_read_input_tokens"), ("cacheWrite", "cache_creation_input_tokens")):
+                v = usage.get(src)
+                if isinstance(v, int | float) and not isinstance(v, bool):
+                    tot[dst] = int(tot.get(dst) or 0) + int(v)
+            self.usage = tot or None
         stop = str(message.get("stopReason") or "")
         if stop in BAD_STOP_REASONS:
             detail = _clip(message.get("errorMessage"), 300) if message.get("errorMessage") else ""

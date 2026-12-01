@@ -79,3 +79,26 @@ def collect(run_dir: Path, prd_ref: str | None = None) -> dict:
     if isinstance(total, int | float) and isinstance(waited, int | float):  # run time without a person's waiting
         out["active_s"] = round(max(0.0, float(total) - float(waited)), 1)  # a dashboard cannot subtract two measures
     return {k: v for k, v in out.items() if v is not None}
+
+
+def manifest_facts(manifest: dict) -> dict:
+    """Facts of a workflow run (testing) from its manifest, named like the RFC run's so one dashboard reads both:
+    `duration_s`, `active_s` (minus the time a person kept it waiting), `active_<stage>_min`, `agent_turns`, `cost_usd`.
+    Every attempt counts, as `runner.run_totals` does. Never raises."""
+    out: dict = {}
+    with contextlib.suppress(Exception):
+        stages = {n: e for n, e in manifest.items() if isinstance(e, dict) and "status" in e}
+        wait = manifest.get("operator_wait") if isinstance(manifest.get("operator_wait"), dict) else {}
+        by_wait = wait.get("by") if isinstance(wait.get("by"), dict) else {}
+        total = 0.0
+        for name, e in stages.items():
+            secs = _num(e.get("duration_s_total") or e.get("duration_s"))
+            total += secs
+            out[f"active_{name}_min"] = round(max(0.0, secs - _num(by_wait.get(name))) / 60, 2)
+        out["duration_s"] = round(total, 1)
+        out["active_s"] = round(max(0.0, total - _num(wait.get("total_s"))), 1)
+        out["cost_usd"] = round(sum(_num(e.get("cost_usd_total") or e.get("cost_usd")) for e in stages.values()), 4)
+        turns = sum(_num(e.get("num_turns_total")) for e in stages.values())
+        if turns:
+            out["agent_turns"] = turns
+    return out

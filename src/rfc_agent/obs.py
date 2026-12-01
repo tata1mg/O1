@@ -1390,6 +1390,16 @@ def finish_run(ctx: RunContext, manifest: dict, ran: set | None = None) -> None:
             for sname, sc in ((wf.run_scores(ctx, ran) or {}) if wf and wf.run_scores else {}).items():
                 with contextlib.suppress(Exception):
                     client.score_current_trace(name=sname, **sc)
+        # a workflow run's time, cost and turns as `fact_*` scores (the names the RFC run's use), so one dashboard
+        # compares both; the RFC pipeline writes its own when its trace closes (observe._close_root)
+        with contextlib.suppress(Exception):
+            if (getattr(ctx, "workflow", "") or "") not in ("", "rfc"):
+                from . import run_facts
+                from .observe import FACT_SCORES
+
+                for key, value in run_facts.manifest_facts(manifest).items():
+                    if key in FACT_SCORES:
+                        client.score_current_trace(name=f"fact_{key}", value=float(value))
         # the coverage DENOMINATOR (2026-08-19 audit): every "did the RFC cover the requirements"
         # question needs the REQ count, which previously never left extract/requirements.json
         with contextlib.suppress(Exception):

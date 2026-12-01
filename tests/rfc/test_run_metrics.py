@@ -328,3 +328,30 @@ def test_turns_fall_back_to_the_result_count_when_the_stream_has_no_message_ids(
         {"type": "result", "num_turns": 2, "engine": "axon", "usage": {}},
     ]  # Axon: one event per response
     assert scan_stream(_events_file(tmp_path, events))["turns"] == 2
+
+
+def test_manifest_facts_for_a_workflow_run():
+    from rfc_agent import run_facts
+
+    manifest = {
+        "sources": {"status": "ok", "duration_s": 60.0, "cost_usd": 0.5, "num_turns_total": 3},
+        "generate_cases": {"status": "ok", "duration_s": 600.0, "duration_s_total": 1800.0,
+                           "cost_usd": 2.0, "cost_usd_total": 5.0, "num_turns_total": 40},
+        "operator_wait": {"total_s": 300.0, "by": {"generate_cases": 300.0}},
+    }
+    f = run_facts.manifest_facts(manifest)
+    assert f["duration_s"] == 1860.0
+    assert f["active_s"] == 1560.0
+    assert f["active_sources_min"] == 1.0
+    assert f["active_generate_cases_min"] == 25.0
+    assert f["cost_usd"] == 5.5
+    assert f["agent_turns"] == 43.0
+
+
+def test_manifest_facts_without_turns_or_wait():
+    from rfc_agent import run_facts
+
+    f = run_facts.manifest_facts({"sources": {"status": "ok", "duration_s": 30.0}})
+    assert f["active_s"] == f["duration_s"] == 30.0
+    assert "agent_turns" not in f
+    assert run_facts.manifest_facts({}) == {"duration_s": 0.0, "active_s": 0.0, "cost_usd": 0.0}

@@ -633,6 +633,26 @@ def test_finish_run_scores_rework_only_for_stages_this_invocation_ran(tmp_path, 
     assert "ingest_rework_attempts" in scores
 
 
+def test_finish_run_scores_facts_for_a_testing_run_but_not_an_rfc_run(tmp_path, monkeypatch):
+    from rfc_agent import obs
+
+    scores = {}
+
+    class _FakeClient:
+        def update_current_span(self, **kw): pass
+        def score_current_trace(self, **kw): scores[kw["name"]] = kw.get("value")
+
+    monkeypatch.setattr(obs, "_get_client", lambda ctx: _FakeClient())
+    manifest = {"sources": {"status": "ok", "duration_s": 120.0, "cost_usd": 1.0, "num_turns_total": 4}}
+    obs.finish_run(RunContext(run_dir=tmp_path, inputs={}, config=None, workflow="testing"), manifest)
+    assert scores["fact_duration_s"] == 120.0
+    assert scores["fact_active_sources_min"] == 2.0
+    assert scores["fact_agent_turns"] == 4.0
+    scores.clear()
+    obs.finish_run(RunContext(run_dir=tmp_path, inputs={}, config=None, workflow="rfc"), manifest)
+    assert not [n for n in scores if n.startswith("fact_")]  # the RFC run writes its own when its trace closes
+
+
 def test_subagent_inherits_ambient_attempt_and_reports_outcome(tmp_path, monkeypatch):
     """Fan-out workers repeat per stage attempt; without the ambient suffix the Aggregated view
     collapsed `shard:lab_buddy` from attempts 1 and 2 into one (1/2) node (HEA-TAX12 smoke, live).

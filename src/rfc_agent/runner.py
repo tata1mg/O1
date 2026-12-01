@@ -863,6 +863,8 @@ def _record_crash(manifest: dict, stage: Stage, started: str, result: StageResul
         "requires": list(stage.requires),
         "outputs": list(stage.outputs),
         "tool_call_count": len(result.tool_calls),
+        # model responses, every attempt (like cost_usd_total): the run's `fact_agent_turns` score sums them
+        "num_turns_total": (prev.get("num_turns_total") or 0) + (getattr(result, "num_turns", None) or 0),
         "multi_call_turn_pct": _multi_call_pct(result),
         "gate": gate,
         **({"inputs_digest": inputs_digest or prev.get("inputs_digest")}
@@ -903,6 +905,8 @@ def _record(manifest: dict, stage: Stage, started: str, result: StageResult, fai
         "requires": list(stage.requires),
         "outputs": list(stage.outputs),
         "tool_call_count": len(result.tool_calls),
+        # model responses, every attempt (like cost_usd_total): the run's `fact_agent_turns` score sums them
+        "num_turns_total": (prev.get("num_turns_total") or 0) + (getattr(result, "num_turns", None) or 0),
         "multi_call_turn_pct": _multi_call_pct(result),
         "gate": {"passed": not failures, "failures": failures,
                  **({"inert_checks": inert} if inert else {})},
