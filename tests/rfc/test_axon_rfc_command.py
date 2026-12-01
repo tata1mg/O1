@@ -100,3 +100,16 @@ def test_agent_dir_honours_env(monkeypatch, tmp_path):
     assert axon_agent.axon_agent_dir() == tmp_path
     monkeypatch.delenv("PI_CODING_AGENT_DIR")
     assert axon_agent.axon_agent_dir() == Path.home() / ".axon" / "pi"
+
+
+@pytest.mark.skipif(NODE is None, reason="node not on PATH")
+def test_agent_cards_and_fullscreen_viewer(tmp_path):
+    """Cards parsed from logs/agents/*.log, the widget, the fullscreen viewer's keys and scrolling, styled messages."""
+    ext = axon_agent.RFC_COMMAND_JS.parent
+    out = subprocess.run(
+        [NODE, str(FIX / "agent_cards_cases.mjs"), str(ext / "agent-cards.js"), str(axon_agent.RFC_COMMAND_JS), str(tmp_path)],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert out.returncode == 0, out.stderr
+    res = json.loads(out.stdout.strip().splitlines()[-1])
+    assert res["ok"], json.dumps(res["failures"], indent=2)
