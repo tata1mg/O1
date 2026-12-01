@@ -32,6 +32,8 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
+import { plain } from "./quiet-mode.js";
+
 const POLL_MS = 1000;
 const WIDGET = "rfc-agent";
 const MAX_LINES = 6;
@@ -981,6 +983,17 @@ export default function make(pi, { project, uv = "uv" } = {}) {
       const dir = given ? path.resolve(ctx?.cwd || process.cwd(), given) : watchedDir();
       if (!dir) throw new Error("no rfc run is being followed in this session; pass run_dir");
       return { content: [{ type: "text", text: runSnapshot(dir) }], details: undefined };
+    },
+    // Collapsed: one line (the full snapshot goes to the model either way); ctrl+o shows it all.
+    renderCall(args) {
+      return plain(`rfc_status${args?.run_dir ? " " + path.basename(String(args.run_dir)) : ""}`);
+    },
+    renderResult(result, options) {
+      const text = (result?.content || []).map((c) => c.text || "").join("\n");
+      if (options?.expanded) return plain(text);
+      const proc = /^process: (.+)$/m.exec(text)?.[1];
+      const stage = /"stage":\s*"([^"]*)"/.exec(text)?.[1];
+      return plain(`  ${[stage, proc].filter(Boolean).join(" · ") || "status"}`);
     },
   });
   pi.on("session_shutdown", () => {

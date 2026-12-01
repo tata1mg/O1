@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 
 import make from "./rfc-command.js";
 import makeTest from "./test-command.js";
+import quiet from "./quiet-mode.js";
 
 export const PROJECT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
@@ -27,8 +28,9 @@ export function findUv(env = process.env, exists = fs.existsSync, home = os.home
   return "uv";
 }
 
-export default (pi) => {
+export default async (pi) => {
   const opts = { project: PROJECT, uv: findUv() };
   make(pi, opts);
   makeTest(pi, opts);
+  await quiet(pi); // collapse built-in tool rows to one line; RFC_AGENT_QUIET=0 opts out
 };

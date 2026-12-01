@@ -65,6 +65,17 @@ def test_test_command_end_to_end(tmp_path):
     assert res["ok"], json.dumps(res["failures"], indent=2)
 
 
+@pytest.mark.skipif(NODE is None, reason="node not on PATH")
+def test_quiet_mode_collapses_builtin_tool_rows():
+    out = subprocess.run(
+        [NODE, str(FIX / "quiet_mode_cases.mjs"), str(axon_agent.RFC_COMMAND_JS.with_name("quiet-mode.js"))],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert out.returncode == 0, out.stderr
+    res = json.loads(out.stdout.strip().splitlines()[-1])
+    assert res["ok"], json.dumps(res["failures"], indent=2)
+
+
 def test_install_writes_stub(tmp_path, monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda name: "/bin/uv" if name == "uv" else None)
     path = axon_agent.install(tmp_path)
