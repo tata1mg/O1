@@ -22,7 +22,7 @@ Convert draft flows for: `$ARGUMENTS`
 3. **Run** in the background, with a Monitor on progress exactly as `/test-agent:execute` step 4 does:
 
    ```
-   TASK="testing · convert-flows" uv run --project <PROJ> python -m workflows.testing.execute convert [--run-dir R | --feature F] [--cases …] [--devices …] [--maestro-repo …]
+   TASK="testing · convert-flows" O1_LAUNCHER=claude-code uv run --project <PROJ> python -m workflows.testing.execute convert [--run-dir R | --feature F] [--cases …] [--devices …] [--maestro-repo …]
    ```
 
    `ENGINE FAILURE convert_flows: Android runs are not set up` → offer `… preflight setup-android --clone`

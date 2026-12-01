@@ -58,6 +58,7 @@ def scan_stream(path: Path) -> dict:
         "rate_limit_rejections": 0,
     }
     names: dict[str, str] = {}  # tool_use id -> tool name
+    responses: set[str] = set()  # distinct model responses (Claude streams give each response one message id)
     prefix = f"mcp__{CONTEXT_SERVER}__"
     with contextlib.suppress(OSError), path.open(encoding="utf-8", errors="replace") as f:
         for line in f:
@@ -75,6 +76,8 @@ def scan_stream(path: Path) -> dict:
                     out["model"] = str(ev["model"])
             elif kind == "assistant":
                 msg = ev.get("message") if isinstance(ev.get("message"), dict) else {}
+                if msg.get("id"):
+                    responses.add(str(msg["id"]))
                 u = msg.get("usage")
                 if isinstance(u, dict):
                     out["peak_context"] = max(
@@ -108,6 +111,10 @@ def scan_stream(path: Path) -> dict:
                 if isinstance(ev.get("usage"), dict):
                     out["usage"] = ev["usage"]
                 out["turns"] = _int(ev.get("num_turns")) or out["turns"]
+    if responses:
+        # Claude Code's `num_turns` counts every tool call (+1), so parallel tool calls inflate it: 26 responses showed
+        # as 56 turns. Axon counts one per model response. Counting responses gives both engines the same meaning.
+        out["turns"] = len(responses)
     return out
 
 

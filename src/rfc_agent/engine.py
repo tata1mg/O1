@@ -1221,8 +1221,12 @@ def run_claude(
         # parse as a clean zero-output stage, sending the runner into identical output-gate retries
         # with the real cause sitting unread in stderr (the Agent SDK's ProcessError pattern, plus
         # the stderr tail the SDK itself omits).
+        from . import stop_cause
+
+        cause = stop_cause.explain_exit(proc.returncode)  # a stop request or a foreign signal, not just "exited 143"
         raise EngineFailure(
-            f"'{label}' exited {proc.returncode} before emitting a result — stderr tail: "
+            f"'{label}' exited {proc.returncode} before emitting a result"
+            f"{f' — {cause}' if cause else ''} — stderr tail: "
             f"{_stderr_tail(err_path)} (full: {err_path})")
     # a resumed session reports its running total; book only what this call added (harness.session_cost)
     from harness.session_cost import charge

@@ -27,7 +27,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .. import observe
+from .. import observe, stop_cause
 from ..mcp_tools import READONLY_TOOLS
 from ..scope.context import SERVER
 
@@ -310,7 +310,9 @@ def _run_proc(cmd, prompt, run_dir, env, spec, stream_path, res, on_event, trace
         err_f.close()
     if not timed_out and proc.returncode not in (0, None) and not res.error:
         err = err_path.read_text(encoding="utf-8", errors="replace").strip().splitlines()
-        res.error = f"exit {proc.returncode}: {err[-1][:300] if err else 'no stderr'}"
+        last = err[-1][:300] if err else "no stderr"
+        cause = stop_cause.explain_exit(proc.returncode)  # a stop request or a foreign signal, not just "exit 143"
+        res.error = f"{cause}; stderr: {last}" if cause else f"exit {proc.returncode}: {last}"
     res.seconds = round(time.monotonic() - t0, 1)
     if not res.error and res.extra.get("result_subtype") not in (None, "success"):
         res.error = f"ended with {res.extra.get('result_subtype')}"

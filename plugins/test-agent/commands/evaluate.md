@@ -24,7 +24,7 @@ there), not edits a reviewer made in Kiwi.
 3. **Run** in the background (`run_in_background`), one command starting with the label:
 
    ```
-   TASK="testing · evaluate · <run folder name>" uv run --project <PROJ> python -m workflows.testing.evaluation <same arguments>
+   TASK="testing · evaluate · <run folder name>" O1_LAUNCHER=claude-code uv run --project <PROJ> python -m workflows.testing.evaluation <same arguments>
    ```
 
    and in the same turn a **Monitor** (`timeout_ms` 1800000) on the run's activity log:

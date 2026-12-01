@@ -1,6 +1,6 @@
 ---
 description: Generate a tech RFC from a PRD — the whole pipeline (Scope → Summarize) in one command; progress and every pause shown here
-argument-hint: --prd <confluence-url | page-id | file> [--jira KEY] [--repos a,b] [--no-figma] [--preset balanced|fast] [--ask] [--ask-review] [--langfuse-verbose true|false] [--engine claude-code|axon] [--stage-engine STAGE=ENGINE]  |  --run-dir <run folder> (continue a stopped run)
+argument-hint: status [run folder]  |  --prd <confluence-url | page-id | file> [--figma LINK] [--instructions TEXT|FILE] [--jira KEY] [--repos a,b] [--no-figma] [--preset balanced|fast] [--ask] [--ask-review] [--langfuse-verbose true|false] [--engine claude-code|axon] [--stage-engine STAGE=ENGINE]  |  --run-dir <run folder> (continue a stopped run)  |  or plain words with the PRD link, e.g. Build an rfc from <PRD link> and use the latest flows
 ---
 
 Run the whole rfc-agent pipeline for: `$ARGUMENTS`
@@ -13,13 +13,50 @@ It runs in the background (typically 30–60 min — say so once at the start). 
 UI: relay milestones in short lines, open one task card per agent (section 2), and at each pause show the
 proposal as AskUserQuestion selections and write the answers back. Never answer a pause yourself. No browser pane.
 
+## Status (`$ARGUMENTS` starts with the word `status`)
+
+Nothing starts and no run folder is created. This is read-only: it works for runs started from Claude Code or from
+Axon, because each run writes `logs/run.pid` itself.
+
+Run exactly this, with the folder after `status` appended if one was given, and print its output as it is:
+
+```
+uv run --project "${CLAUDE_PLUGIN_ROOT}" python -m rfc_agent.status [<run folder>]
+```
+
+It prints one table, a row per run that is running (or the latest run when none is): folder and PRD, engine, status
+(in progress / paused for user input / done / failed / stopped / killed), stage, what it is doing now, time elapsed
+and start time. Then stop. **Do not ask the user anything, do not offer to stop, keep or kill a run, and do not
+comment on several runs sharing a PRD.** The user asked only to see the state.
+
+## 0. Read the request
+
+`$ARGUMENTS` is either flags (`--prd …`) or plain words ("Build an rfc referring this PRD <link> and pick the
+latest flows"). Turn it into flags first, in its own command:
+
+```
+uv run --project "${CLAUDE_PLUGIN_ROOT}" python -m rfc_agent.intake --shell <<'RFC_REQUEST'
+$ARGUMENTS
+RFC_REQUEST
+```
+
+It prints one shell-quoted line. **Use that line wherever `$ARGUMENTS` appears below**, pasted literally (flags given
+as flags come back unchanged). Plain words become `--prd`, `--figma`, `--instructions <file>`, `--input-mode prompt`
+and `--prompt-text <file>`; the run's Langfuse trace is tagged `input:prompt` and carries the prompt (300 words at
+most). If it exits 2 there was no Confluence PRD link in the words: relay its message and stop — nothing starts.
+Say in one line how you read it (PRD, Figma links, whether instructions were taken).
+
+`--figma <link>` (repeatable) and `--instructions <text | file>` also work as flags. A Figma link given either way
+replaces the PRD's own links; the instructions win over the PRD where they conflict (the untouched PRD is kept as
+`raw/prd.source.md`, the instructions as `raw/instructions.md`).
+
 ## 1. Start
 
 ```
 PROJ="${CLAUDE_PLUGIN_ROOT}"
 RUN="$(uv run --project "$PROJ" python -m rfc_agent.scope run-dir $ARGUMENTS)"     # a new folder for --prd; the --run-dir given when continuing
 mkdir -p "$RUN/logs"
-TASK="rfc pipeline · <run folder name>" uv run --project "$PROJ" rfc $ARGUMENTS --run-dir "$RUN" --confirm-file > "$RUN/logs/run.out" 2>&1
+TASK="rfc pipeline · <run folder name>" O1_LAUNCHER=claude-code uv run --project "$PROJ" rfc $ARGUMENTS --run-dir "$RUN" --confirm-file > "$RUN/logs/run.out" 2>&1
 ```
 
 Run the last line with `run_in_background`. The terminal's task list (`/tasks`) names a background shell by the
@@ -30,9 +67,10 @@ Preflight first (seconds). Which engine each stage runs on comes from the flags 
 (`AGENT.ENGINE`, `AGENT.STAGE_ENGINES`), so ask the pipeline rather than reading the flags:
 `uv run --project "$PROJ" python -m rfc_agent.axon_agent engines $ARGUMENTS` prints `{"scope": "claude-code", …}`.
 
-When `scope` is `claude-code`: `claude mcp list | grep -iE "claude\.ai Atlassian|^atlassian"` —
-either line (the claude.ai Atlassian connector, or a user-scope server named `atlassian`) showing ✔ Connected
-is enough. If neither is connected, stop and tell the user to connect one (`/mcp`). VPN is needed for the
+When `scope` is `claude-code`: `claude mcp list | grep -iE "^atlassian"` —
+a user-scope server named `atlassian` at `https://mcp.atlassian.com/v2/mcp` must show ✔ Connected (the
+`claude.ai Atlassian` connector is v1 and does not count). If it is not, stop and tell the user to add it
+(`claude mcp add --scope user --transport http atlassian https://mcp.atlassian.com/v2/mcp`), then `/mcp` to sign in. VPN is needed for the
 context layer and Bitbucket. Then Langfuse: `uv run --project "$PROJ" python -c "from rfc_agent import observe; raise SystemExit(observe.preflight())"`
 — exit 2 means the keys are missing (tracing is required): stop and relay its message (add the keys to the config;
 `/rfc-agent:setup` fills them in). There is no way to run untraced.
@@ -103,6 +141,9 @@ one."* It is drawn in the terminal; nothing is served or opened in a browser.
 | `press ⌥⌘P` (Scope, Figma) | One line: *"Figma is open at the linked design — press ⌥⌘P in Figma (Plugins → Development → rfc-agent Figma snapshot) and keep the plugin window open."* |
 | `ONE-TIME SETUP` / `Figma plugin: import it from the repo` | Relay the import step and the manifest path verbatim |
 | `an OLD rfc-agent plugin window is still exporting` | Tell the user to close the plugin panel (✕) and press ⌥⌘P again |
+| `WAITING FOR DESIGN` (Scope) | No Figma link came with the run: ask the design question — section 3 of `${CLAUDE_PLUGIN_ROOT}/commands/scope.md` (proposal `$RUN/confirm/design.proposal.json` → answers `$RUN/confirm/design.answers.json`) |
+| `WAITING FOR FIGMA LINKS` (Scope) | The PRD links the same Figma file more than once: ask which links to use — the `WAITING FOR FIGMA LINKS` bullet in `${CLAUDE_PLUGIN_ROOT}/commands/scope.md` (proposal `$RUN/confirm/figma-links.proposal.json` → answers `$RUN/confirm/figma-links.answers.json`) |
+| `WAITING FOR CONFLICTS` (Scope) | The instructions contradict the PRD: ask each conflict — the `WAITING FOR CONFLICTS` bullet in `${CLAUDE_PLUGIN_ROOT}/commands/scope.md` (proposal `$RUN/confirm/conflicts.proposal.json` → answers `$RUN/confirm/conflicts.answers.json`) |
 | `WAITING FOR SELECTION` (Scope) | Scope's selection: follow sections 3–4 of `${CLAUDE_PLUGIN_ROOT}/commands/scope.md` (proposal `$RUN/confirm/proposal.json` → answers `$RUN/confirm/answers.json`) |
 | `WAITING FOR PAUSE 1` / `WAITING FOR PAUSE 2` (Investigate) | Follow section 3 of `${CLAUDE_PLUGIN_ROOT}/commands/investigate.md` (`$RUN/confirm/investigate-pause<n>.proposal.json` → `.answers.json`) |
 | `WAITING FOR PAUSE 3` (Review, only with `--ask-review`) | Follow section 3 of `${CLAUDE_PLUGIN_ROOT}/commands/review.md` (triage) |
