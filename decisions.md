@@ -361,8 +361,32 @@ agent access: through codemode`. Scope discovery on the PDP-enrichment PRD made 
 made 139 fleetlens calls (135 successful), no guard denials. It proposed 5 repos, all real and all among the 7
 the earlier run scoped; the other two (`unified-admin-app`, `dexter`) it listed as "maybe". 214 s, $0.89.
 
-**Not done.** `deferred` gets the codemode route, not `tool_search`. Mind1 through the LiteLLM gateway (issue
-#24) is the same mechanism with another server and tool names; not built here.
+**Limit.** `deferred` gets the codemode route, not `tool_search`. See D-27 for Mind1 through the LiteLLM gateway.
+
+## D-27 RFC context uses Mind1 through Axon's gateway (issue #24)
+
+**Decision.** `AGENT.AXON.CONTEXT=auto` selects Mind1 when usable, else checks FleetLens; `mind1` never falls
+back. Claude Code keeps its FleetLens config. The resolved Axon binding is shared by all RFC stages using
+Axon in an invocation and the selected backend and exposures are pinned across resumes. `/test` does not
+check or use the RFC context binding.
+
+**Probe.** Python does not read or copy Axon's stored credential. Pi's shell `mcp list` does not load the
+provider extension, and we did not find a supported model-free way to execute the extension-owned tool from
+Python. A bounded `--no-session` Axon turn checks the effective catalog and one actual `get_index_info`
+result. A disabled gateway is distinct from a connected gateway without the Mind1 tools. Investigate reuses
+index/build information when available; an unknown code index is not reported as absent.
+
+**Verified.** The production headless Axon probe reported `Mind1 via gateway · 15/15 tools ·
+get_index_info answered · agent access: codemode`. The opt-in `tests/rfc/test_mind1_pi_integration.py` drives real Pi 1.6.0 against a
+local scripted gateway registered by an extension. LiteLLM's wire `mind1-get_index_info` is sanitized to
+`mcp__litellm__mind1_get_index_info` by Pi for CLI selection, scripts and event names. Both direct and
+codemode work. An unapproved Mind1 operation and another tool on `litellm` are not callable from the script.
+The fake-launcher test exercises repo discovery with no FleetLens entry and checks the native stream and
+aggregated metrics. Translated events retain the actual name, backend and canonical operation.
+
+**Still to measure in a live Axon run.** Scope and Investigate on the same representative PRD, with
+Mind1/codemode vs FleetLens/codemode and FleetLens/direct, including repo/flow coverage and costs. The
+loopback test does not establish live quality parity, cost savings, or compatibility with older Pi versions.
 
 ## Live verification (2026-10-28, Axon 0.2.6 / Pi 1.4.0)
 

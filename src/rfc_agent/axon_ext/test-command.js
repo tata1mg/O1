@@ -588,7 +588,7 @@ export default function make(pi, { project, uv = "uv" } = {}) {
     const engine = engineFor(argv);
     if (engine === "axon") {
       ctl.ui()?.setWorkingMessage?.("test: checking Axon…");
-      const d = await ctl.uvRun(["python", "-m", "rfc_agent.axon_agent", "doctor", "--no-atlassian"]);
+      const d = await ctl.uvRun(["python", "-m", "rfc_agent.axon_agent", "doctor", "--no-atlassian", "--no-context"]);
       ctl.ui()?.setWorkingMessage?.();
       if (d.code !== 0) return post(`test: not started — Axon preflight failed\n${(d.out + d.err).trim()}`);
     }
@@ -1186,7 +1186,7 @@ export default function make(pi, { project, uv = "uv" } = {}) {
         if (sub === "help") return post(HELP);
         if (sub === "doctor") {
           ctx.ui.setWorkingMessage?.("test: checking Axon…");
-          const r = await ctl.uvRun(["python", "-m", "rfc_agent.axon_agent", "doctor", "--no-atlassian"]);
+          const r = await ctl.uvRun(["python", "-m", "rfc_agent.axon_agent", "doctor", "--no-atlassian", "--no-context"]);
           ctx.ui.setWorkingMessage?.();
           return post((r.out + r.err).trim());
         }

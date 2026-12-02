@@ -270,17 +270,26 @@ def main(argv: list[str] | None = None) -> int:
     interactive = not args.yes
     _say(f"run dir: {run_dir}")
 
-    # 1 ∥ 2 — context layer (fleetlens) health while the connector warms up
-    spec = context.spec_of(cfg)
+    # 1 ∥ 2 — verify the backend the discovery agent will actually use while the connector warms up.
+    on_axon = context._on_axon(cfg)
+    spec = None if on_axon else context.spec_of(cfg)
     layer: dict = {}
 
     def _health() -> None:
-        if context._on_axon(cfg):  # the server and exposure the Axon agents will really get (issue #16)
+        if on_axon:
             from .. import axon_agent
 
-            layer["ok"], layer["why"] = axon_agent.context_health(cfg)
+            try:
+                binding = axon_agent.resolve_context(cfg, run_dir)
+            except (ValueError, OSError) as e:
+                layer.update(ok=False, why=str(e), fatal=True)
+            else:
+                b = binding.backend
+                layer.update(ok=b is not None, why=binding.why, fatal=binding.fatal,
+                             backend=b.name if b else None, label=b.label if b else None)
         else:
             layer["ok"], layer["why"] = context.health(spec)
+            layer.update(backend="fleetlens", label="FleetLens")
 
     t_layer = threading.Thread(target=_health, daemon=True)
     t_layer.start()
@@ -403,7 +412,12 @@ def main(argv: list[str] | None = None) -> int:
 
         # 3 — figma exports (operator keypress) while scope candidates are computed in the background
         t_layer.join()
-        if not layer.get("ok"):
+        if layer.get("ok"):
+            _say(f"context layer: {layer.get('why')}")
+        elif layer.get("fatal"):
+            _say(f"STOP: context layer unavailable: {layer.get('why')}")
+            return 1
+        else:
             _say(f"context layer unavailable: {layer.get('why')}"
                  + ("" if named else " — add repos on the confirm screen (`+name`)"))
         cands: dict = {}
@@ -474,13 +488,14 @@ def main(argv: list[str] | None = None) -> int:
         disc = cands.get("meta") or {}
         cost += disc.get("cost_usd") or 0
         if disc.get("discovery_error"):
+            stream = "scope.discovery.run.stream.jsonl" if on_axon else "scope.discovery.stream.jsonl"
             _say(f"context layer: repo discovery failed ({disc['discovery_error']}) — see "
-                 "logs/scope.discovery.stream.jsonl; add repos on the confirm screen (`+name`)")
+                 f"logs/{stream}; add repos on the confirm screen (`+name`)")
         elif disc.get("discovery"):
             d = disc["discovery"]
             n_maybe = sum(1 for x in d["services"] if x.get("tier") == "maybe")
             _say(f"context layer: {len(d['services']) - n_maybe} service(s) that change + {n_maybe} maybe (unticked) "
-                 f"from {d.get('lookups', d['tool_calls'])} fleetlens lookups "
+                 f"from {d.get('lookups', d['tool_calls'])} {layer.get('label') or 'context'} lookups "
                  f"({d['seconds']:.0f}s, ${d['cost_usd']:.2f})")
 
         # 4 — the one confirm screen
@@ -620,7 +635,7 @@ def main(argv: list[str] | None = None) -> int:
     (run_dir / "raw" / "links.md").write_text("\n".join(links_md) + "\n", encoding="utf-8")
 
     scope.update({
-        "context_layer": {"ok": bool(layer.get("ok")), "why": layer.get("why")},
+        "context_layer": {"ok": bool(layer.get("ok")), "why": layer.get("why"), "backend": layer.get("backend")},
         "repo_discovery": disc,
         "repos": snaps,
         "pages_included": fetched_pages,

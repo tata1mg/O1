@@ -367,18 +367,15 @@ def test_http_status_names_the_failure(monkeypatch, raised, want):
 def test_an_axon_only_setup_still_runs_discovery(tmp_path, monkeypatch):
     """PR #31 review: no fleetlens in O1's config, the operator's own Axon entry in effect — the health check
     said ok, and discovery was skipped because it was gated on O1's config alone."""
-    from rfc_agent import axon_agent
-
     monkeypatch.setattr(c, "_on_axon", lambda cfg: True)
-    monkeypatch.setattr(axon_agent, "context_access", lambda cfg: {"mode": "codemode"})
     ran = []
     monkeypatch.setattr(c, "discover", lambda prd, cfg, spec, log_dir=None: ran.append(spec) or {
         "ok": False, "services": [], "error": "x", "tool_calls": 0, "lookups": 0, "seconds": 0, "cost_usd": 0})
     c.gather(Cfg(), None, True, PRD, tmp_path, [], meta={}, log_dir=tmp_path)
     assert ran == [None]
-    monkeypatch.setattr(axon_agent, "context_access", lambda cfg: {"mode": "off"})
-    c.gather(Cfg(), None, True, PRD, tmp_path, [], meta={}, log_dir=tmp_path)
-    assert ran == [None]  # nothing usable: no discovery
+    # Scope has already checked the selected backend; a failed check skips discovery.
+    c.gather(Cfg(), None, False, PRD, tmp_path, [], meta={}, log_dir=tmp_path)
+    assert ran == [None]
     monkeypatch.setattr(c, "_on_axon", lambda cfg: False)
     c.gather(Cfg(), None, True, PRD, tmp_path, [], meta={}, log_dir=tmp_path)
     assert ran == [None]  # Claude still needs O1's config

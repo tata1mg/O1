@@ -203,9 +203,11 @@ def render_brief(
         info = index_info.get(repo) or {}
         snap = rec.get("path")
         where = f"_snap/{repo}" if snap else "NO SNAPSHOT — cannot read its code; report its hops as untraced"
+        indexed = info.get("code_index")
+        code_status = "unknown" if indexed is None else ("yes" if indexed else "no")
         lines.append(
             f"- **{repo}** — {where} · commit {str(rec.get('sha') or '?')[:10]} · "
-            f"code index: {'yes' if info.get('code_index') else 'no'} · "
+            f"code index: {code_status} · "
             f"index age: {info.get('age_note', 'unknown')}"
         )
     for fid in tracer.get("flows") or []:

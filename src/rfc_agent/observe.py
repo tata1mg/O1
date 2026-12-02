@@ -642,7 +642,9 @@ class AgentTrace:
                     if _tool_spans_left <= 0:
                         continue
                     _tool_spans_left -= 1
-                h = _child("tool", f"tool:{b.get('name')}", parent=self.agent, input=_clip(b.get("input")))
+                context = {k: b[k] for k in ("context_backend", "context_tool") if k in b}
+                h = _child("tool", f"tool:{b.get('name')}", parent=self.agent, input=_clip(b.get("input")),
+                           **({"metadata": context} if context else {}))
                 if h is not None:
                     self.tools[b["id"]] = h
             elif b.get("type") == "tool_result" and b.get("tool_use_id") in self.tools:
@@ -725,7 +727,9 @@ def llm_call(
         return
     if _verbose:
         for c in tool_calls or []:
-            h = _child("tool", f"tool:{c.get('name')}", parent=t.agent, input=_clip(c.get("input")))
+            context = {k: c[k] for k in ("context_backend", "context_tool") if k in c}
+            h = _child("tool", f"tool:{c.get('name')}", parent=t.agent, input=_clip(c.get("input")),
+                       **({"metadata": context} if context else {}))
             _end(h, output=_clip(c.get("output")), **({"level": "ERROR"} if c.get("is_error") else {}))
     t.finish(
         ok=not error,

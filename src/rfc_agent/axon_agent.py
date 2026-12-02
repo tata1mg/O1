@@ -12,8 +12,8 @@ Pi's own stream is kept beside it as `<...>.pi.jsonl` for evidence.
 
 Parity with the Claude invocation, piece by piece:
 - built-in tools: `--tools` with the Pi spellings of spec.builtin_tools (no bash, no web);
-- context layer: fleetlens registered for this one session by pi_ext/rfc-tools.js, its read-only tools
-  granted by name (same `mcp__fleetlens__*` names the prompts use);
+- context layer: Axon's gateway-managed Mind1 or FleetLens (registered per session if necessary), with
+  exact read-only grants and codemode only when the resolved exposure needs it;
 - the Investigate hook: the SAME hook.py, run by rfc-tools.js on tool_call (write allow-list) and tool_result
   (citation check + call budget, appended to the result the model reads);
 - containment: pi_ext/harness-guard.js → `python -m harness.policy` (writes confined to the run dir);
@@ -28,8 +28,10 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 import uuid
+from dataclasses import replace
 from pathlib import Path
 
 from harness.cli_errors import FriendlyParser
@@ -53,6 +55,8 @@ from harness.engines.pi import (
     policy_cmd,
 )
 from harness.engines.pi_translate import BAD_STOP_REASONS, session_usage_cost
+
+from .context_backend import FLEETLENS, MIND1, Binding, tool_metadata
 
 ENGINES = ("claude-code", "axon")
 DEFAULT_ENGINE = "claude-code"
@@ -151,6 +155,14 @@ def gateway_model(model: str | None, cfg) -> str | None:
     return map_model(model, settings(cfg)["models"])
 
 
+def context_choice(cfg) -> str:
+    section = (cfg.get("AGENT.AXON", {}) if cfg else {}) or {}
+    choice = section.get("CONTEXT", "auto")
+    if choice not in ("auto", "mind1", "fleetlens"):
+        raise ValueError("AGENT.AXON.CONTEXT must be auto, mind1 or fleetlens")
+    return choice
+
+
 # ---- Pi stream -> Claude stream-json ---------------------------------------------------------------
 
 # Pi built-in tool -> the Claude name downstream readers key on (e.g. `_code_reads` counts Read/Grep/Glob)
@@ -245,7 +257,7 @@ class PiToClaude:
             return [{"type": "assistant", "parent_tool_use_id": parent, "message": {
                 "model": self.model, "content": [{
                     "type": "tool_use", "id": ev.get("toolCallId"), "name": PI_TO_CLAUDE_TOOL.get(name, name),
-                    "input": claude_tool_input(name, ev.get("args"), self.cwd)}]}}]
+                    "input": claude_tool_input(name, ev.get("args"), self.cwd), **tool_metadata(name)}]}}]
         result = ev.get("result")
         content = result.get("content") if isinstance(result, dict) else result
         return [{"type": "user", "parent_tool_use_id": parent, "message": {"role": "user", "content": [{
@@ -281,7 +293,7 @@ class PiToClaude:
             elif b.get("type") == "toolCall":
                 name = str(b.get("name") or "")
                 content.append({"type": "tool_use", "id": b.get("id"), "name": PI_TO_CLAUDE_TOOL.get(name, name),
-                                "input": claude_tool_input(name, b.get("arguments"), self.cwd)})
+                                "input": claude_tool_input(name, b.get("arguments"), self.cwd), **tool_metadata(name)})
         if not content:
             return []
         return [{"type": "assistant", "message": {"model": self.model, "content": content}}]
@@ -368,8 +380,8 @@ def context_access(cfg) -> dict:
     servers from extensions"). So an operator who added fleetlens to Axon for their own use gets THEIR entry,
     with its exposure — `codemode` when unset — and its URL and token (issue #16).
 
-    → {mode: "direct" | "codemode" | "off", source: "o1" | "axon", tools, spec, unverified, note}. `tools` are
-    the read tools the agent can reach (those the entry does not hide) — the only ones to grant. `spec` is the
+    `tools` and `exposures` list only visible, approved operations; `exposures` also retains their individual modes.
+    `mode` summarizes access as direct, codemode or off. `source` is o1 or axon. `spec` is the
     server the agent will talk to, for the health check; None with `unverified` saying why when Python cannot
     know its headers (or it is not an HTTP server).
     """
@@ -381,13 +393,13 @@ def context_access(cfg) -> dict:
     where = str(axon_agent_dir() / "mcp.json")
     if entry is None:
         return {"mode": "direct" if o1 else "off", "source": "o1", "tools": list(CONTEXT_TOOLS) if o1 else [],
-                "spec": o1, "unverified": "",
+                "spec": o1, "unverified": "", "exposures": dict.fromkeys(CONTEXT_TOOLS, "direct") if o1 else {},
                 "note": "" if o1 else f"not configured (config.json MCP.mcpServers.{SERVER})"}
     headers, why = _resolve_headers(entry.get("headers"))
     if not entry.get("url"):
         why = why or "it is not an HTTP server"
     spec = {"url": entry["url"], "headers": headers} if entry.get("url") and headers is not None else None
-    base = {"source": "axon", "spec": spec, "unverified": "" if spec else why, "tools": []}
+    base = {"source": "axon", "spec": spec, "unverified": "" if spec else why, "tools": [], "exposures": {}}
     if entry.get("enabled") is False:
         return {**base, "mode": "off", "note": f"your Axon entry for {SERVER} ({where}) is disabled, and it "
                                                f"replaces O1's — enable it, or remove it so O1's is used"}
@@ -403,10 +415,12 @@ def context_access(cfg) -> dict:
     mode = "codemode" if any(e in _CODEMODE_EXPOSURES for e in shown.values()) else "direct"
     some = "" if len(shown) == len(exposures) else f", {len(shown)} of {len(exposures)} tools"
     how = "through codemode" if mode == "codemode" else "direct"
-    return {**base, "mode": mode, "tools": list(shown), "note": f"{how} (your {where} entry{some})"}
+    return {**base, "mode": mode, "tools": list(shown), "exposures": shown, "note": f"{how} (your {where} entry{some})"}
 
 
-def context_health(cfg, health=None, spec_of=None, *, strict: bool = False) -> tuple[bool, str]:
+def context_health(
+    cfg, health=None, spec_of=None, *, strict: bool = False, access: dict | None = None,
+) -> tuple[bool, str]:
     """The Scope/doctor health check on Axon: the server the agents will ACTUALLY talk to (the operator's own
     entry when it wins over O1's), plus whether they can reach its tools at all, in one line.
 
@@ -415,7 +429,7 @@ def context_health(cfg, health=None, spec_of=None, *, strict: bool = False) -> t
     saying it is not verified — the discovery agent's zero-lookup check still catches a layer that is down."""
     if health is None or spec_of is None:
         from .scope.context import health, spec_of
-    access = context_access(cfg)
+    access = context_access(cfg) if access is None else access
     if access["mode"] == "off":
         return False, access["note"]
     if access["spec"] is None:
@@ -423,6 +437,95 @@ def context_health(cfg, health=None, spec_of=None, *, strict: bool = False) -> t
         return (False, why) if strict else (True, f"not verified ({why}) · agent access: {access['note']}")
     ok, why = health(access["spec"])
     return ok, f"{why} · agent access: {access['note'] or 'direct'}" if ok else why
+
+
+_BINDINGS: dict[Path, Binding] = {}
+_BINDINGS_LOCK = threading.Lock()
+
+
+def _fleetlens_binding(cfg, *, auto: bool = False, strict: bool = False) -> Binding:
+    from .scope.context import spec_of
+
+    access = context_access(cfg)
+    if access["mode"] == "off":
+        return Binding(None, f"{FLEETLENS.label}: {access['note']}")
+    if auto and access["spec"] is None:
+        return Binding(None, "FleetLens: cannot verify the Axon entry for automatic fallback — it overrides O1's "
+                             "config but requires Pi to resolve its connection settings")
+    ok, why = context_health(cfg, access=access, strict=strict)
+    if not ok:
+        return Binding(None, f"{FLEETLENS.label}: {why}")
+    return Binding(FLEETLENS, f"{FLEETLENS.label} · {why}",
+                   exposures={FLEETLENS.tool(op): mode for op, mode in access["exposures"].items()},
+                   fleetlens_http=access["spec"],
+                   fleetlens_registration=spec_of(cfg) if access["source"] == "o1" else None)
+
+
+def _mind1_binding(cfg) -> Binding:
+    from .mind1 import probe
+
+    if _user_mcp_entry(MIND1.server) is not None:
+        return Binding(None, "Mind1: your Axon mcp.json shadows the managed 'litellm' server — remove that "
+                             "entry or select fleetlens explicitly", fatal=True)
+    s = settings(cfg)
+    if os.environ.get("RFC_AGENT_NO_REAL_CLAUDE") and Path(s["bin"]).name == "axon" and not Path(s["bin"]).is_file():
+        return Binding(None, "Mind1: test guard — not launching Axon")
+    return probe(bin=s["bin"], provider=s["provider"], model=gateway_model(_STAGE_MODELS[-1], cfg))
+
+
+def _select_context(cfg, choice: str, *, strict: bool = False) -> Binding:
+    if choice == FLEETLENS.name:
+        return _fleetlens_binding(cfg, strict=strict)
+    mind1 = _mind1_binding(cfg)
+    if mind1.backend or mind1.fatal:
+        return mind1
+    if choice == MIND1.name:
+        return replace(mind1, fatal=True)
+    fallback = _fleetlens_binding(cfg, auto=True)
+    if fallback.backend:
+        return replace(fallback, why=f"{fallback.why} (fallback: {mind1.why})")
+    return Binding(None, f"{mind1.why}; {fallback.why}")
+
+
+def resolve_context(cfg, run_dir: Path | None = None, *, strict: bool = False) -> Binding:
+    """Share one Axon resolution across Scope and later Axon stages, including worker threads.
+
+    On resume recheck the selected backend, not whichever backend is currently preferred. Persist only
+    non-secret names and exposures; the current invocation reconstructs the binding using Axon/config.
+    """
+    try:
+        choice = context_choice(cfg)
+    except ValueError as exc:
+        return Binding(None, str(exc), fatal=True)
+    if run_dir is None:
+        return _select_context(cfg, choice, strict=strict)
+    key = run_dir.resolve()
+    with _BINDINGS_LOCK:
+        if key in _BINDINGS:
+            return _BINDINGS[key]
+        path = key / "logs" / "context-axon.json"
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            saved = None
+        except (ValueError, OSError):
+            return Binding(None, "cannot read the saved Axon context selection; start a new run", fatal=True)
+        if saved is not None and (not isinstance(saved, dict) or saved.get("backend") not in ("mind1", "fleetlens")):
+            return Binding(None, "invalid saved Axon context selection; start a new run", fatal=True)
+        if saved and choice not in ("auto", saved["backend"]):
+            return Binding(None, f"this run selected {saved['backend']}; restart with a new run to select {choice}",
+                           fatal=True)
+        selected = _select_context(cfg, saved["backend"] if saved else choice)
+        if saved and selected.resume_key() != saved:
+            return Binding(None, f"saved Axon context ({saved['backend']}) is no longer available with the same "
+                                 f"exposure: {selected.why}. Restore it or start a new run", fatal=True)
+        if selected.backend and not saved:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            pending = path.with_suffix(".tmp")
+            pending.write_text(json.dumps(selected.resume_key()), encoding="utf-8")
+            pending.replace(path)
+        _BINDINGS[key] = selected
+        return selected
 
 
 # ---- one agent ---------------------------------------------------------------------------------------
@@ -449,6 +552,11 @@ def build_argv(*, bin: str, provider: str, model: str | None, thinking: str | No
     if thinking:
         argv += ["--thinking", thinking]
     argv += ["--tools", ",".join(tools)] if tools else ["--no-tools"]
+    excluded = ["tool_search", "list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource"]
+    if not any(t.startswith("mcp__") for t in tools):
+        # Pi preserves MCP access if --tools contains only builtins; explicitly exclude it for these agents.
+        excluded.extend(("mcp__*", "codemode"))
+    argv += ["--exclude-tools", ",".join(excluded)]
     argv += ["--session-dir", str(session_dir)]
     argv += ["--session", str(resume_file)] if resume_file else ["--session-id", session_id]
     argv += ["--name", name]
@@ -538,23 +646,35 @@ def _run_once(spec, prompt: str, run_dir: Path, cfg, *, resume: str | None = Non
             return res
         resume_file = found
 
-    from .scope.context import spec_of
-
-    mcp_spec = spec_of(cfg) if spec.use_context else None
-    access = context_access(cfg) if spec.use_context else {"mode": "off"}
-    reachable = access["mode"] in ("direct", "codemode") and (mcp_spec or access["source"] == "axon")
-    # only the tools the entry in effect shows: a tool it hides is not the agent's to call
-    granted = [f"mcp__{ag.SERVER}__{t}" for t in access.get("tools") or []] if reachable else []
-    if reachable and access["mode"] == "codemode":
-        # the operator's own entry hides the tools behind codemode: grant the script runner too. `--tools`
-        # still bounds it — a script can call only the tools listed there (measured: anything else "does
-        # not exist"), and every call it makes passes the guard and the hooks with a parentToolCallId.
+    binding = resolve_context(cfg, run_dir) if spec.use_context else Binding(None, "")
+    if binding.fatal:
+        res.error = f"context layer unavailable: {binding.why}"
+        stream_path.write_text(json.dumps({"type": "result", "is_error": True, "result": res.error}) + "\n",
+                               encoding="utf-8")
+        return res
+    backend = binding.backend
+    if backend == MIND1:
+        # Pre-#24 Pi sessions have FleetLens instructions. Send those through the caller's cold-rerun path.
+        marker = logs / "mind1-sessions" / Path(session_id).name
+        if resume and not marker.is_file():
+            res.error = "axon: saved lead was not started with Mind1 — restart the agent with the current tools"
+            stream_path.write_text("", encoding="utf-8")
+            return res
+        if not resume:
+            marker.parent.mkdir(exist_ok=True)
+            marker.touch()
+    granted = list(binding.exposures)
+    if binding.codemode:
+        # The script runner is bounded by the same tool allowlist.
         granted.append("codemode")
-        if not resume:  # a resumed session already has it
-            prompt = prompt + CODEMODE_NOTE.format(server=ag.SERVER)
+    if not resume and backend:
+        if backend == MIND1:
+            prompt = binding.prompt_note().strip() + "\n\n" + prompt
+        elif binding.codemode:
+            prompt += CODEMODE_NOTE.format(server=backend.server)
     tools_cfg = write_tools_config(
         logs / f"{base}.rfc-tools.json",
-        mcp={ag.SERVER: mcp_spec} if mcp_spec else {},
+        mcp={FLEETLENS.server: binding.fleetlens_registration} if binding.fleetlens_registration else {},
         hook_cmd=[sys.executable, str(ag.HOOK)],
         threshold_compaction=s["threshold_compaction"],
     )
@@ -572,7 +692,7 @@ def _run_once(spec, prompt: str, run_dir: Path, cfg, *, resume: str | None = Non
                     })
 
     trace = observe.agent_started(spec.label, stage=stage, step=trace_step or attempt, model=model, prompt=prompt)
-    shim = PiToClaude(session_id=session_id, model=model, cwd=run_dir, mcp=[ag.SERVER] if mcp_spec else [])
+    shim = PiToClaude(session_id=session_id, model=model, cwd=run_dir, mcp=[backend.server] if backend else [])
     try:
         _run_proc(argv, prompt, run_dir, env, spec, stream_path, res, shim, session_dir, on_event, trace,
                   fresh=resume_file is None)
@@ -592,7 +712,7 @@ def _run_once(spec, prompt: str, run_dir: Path, cfg, *, resume: str | None = Non
                 metadata={"session_id": res.session_id, "seconds": res.seconds, "turns": res.turns,
                           "tool_calls": res.tool_calls, "rate_limited": res.rate_limited, "resumed": bool(resume),
                           "effort": spec.effort, "stream": res.stream, "engine": "axon",
-                          "requested_model": spec.model},
+                          "requested_model": spec.model, "context_backend": backend.name if backend else None},
             )
     return res
 
@@ -722,13 +842,9 @@ def list_models(bin: str, timeout: int = 120) -> set[str] | None:
     return ids or None
 
 
-def doctor(cfg, *, atlassian: bool = True) -> list[str]:
-    """Preflight for `--engine axon`: the launcher (installed, signed in, managed Pi >= 1.4), every mapped model
-    exists on the gateway, the context layer answers and, with `atlassian`, Axon's Atlassian MCP server is
-    signed in (Scope fetches a Confluence/Jira PRD through it, D-22). [] = ready. Each problem names its fix."""
+def doctor(cfg, *, atlassian: bool = True, context: bool = True, report=None) -> list[str]:
+    """Check launcher, mapped models and optionally the RFC context layer and Atlassian. [] = ready."""
     from harness.engines.axon import AxonEngine
-
-    from .scope.context import health, spec_of
 
     s = settings(cfg)
     problems = AxonEngine(bin=s["bin"]).doctor()
@@ -743,9 +859,12 @@ def doctor(cfg, *, atlassian: bool = True) -> list[str]:
             if m not in models:
                 problems.append(f"model {m!r} is not on the gateway (available: {', '.join(sorted(models))}) — "
                                 f"set config AGENT.AXON.MODELS to one of those")
-    ok, why = context_health(cfg, health, spec_of, strict=True)
-    if not ok:
-        problems.append(f"fleetlens (the context layer): {why}")
+    if context:
+        binding = resolve_context(cfg, strict=True)
+        if not binding.backend:
+            problems.append(f"context layer: {binding.why}")
+        elif report is not None:
+            report(f"context layer: {binding.why}")
     if atlassian:
         from .scope.atlassian_axon import AxonConnectorSession
 
@@ -773,7 +892,8 @@ TEST_EXTENSION_NAME = "test-agent.js"
 
 def axon_agent_dir() -> Path:
     """Axon's user-level Pi config dir (extensions/, skills/, mcp.json): PI_CODING_AGENT_DIR, else ~/.axon/pi."""
-    return Path(os.environ.get("PI_CODING_AGENT_DIR") or Path.home() / ".axon" / "pi").expanduser()
+    home = Path(os.environ.get("AXON_HOME") or Path.home() / ".axon").expanduser()
+    return Path(os.environ.get("PI_CODING_AGENT_DIR") or home / "pi").expanduser()
 
 
 def extension_stub(project: Path, uv: str) -> str:
@@ -817,6 +937,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("command", choices=("doctor", "models", "engines", "install", "uninstall"))
     p.add_argument("--no-atlassian", action="store_true", help="doctor: skip the Atlassian check (local --prd file)")
     p.add_argument("--table", action="store_true", help="doctor: every check as a table row (what, PASS/FAIL, fix)")
+    p.add_argument("--no-context", action="store_true", help="doctor: skip the RFC context layer check")
     args, rest = p.parse_known_args(argv)
     if args.command == "engines":
         # the engine each stage of a run with these rfc arguments will use: flags, then config, then the default
@@ -849,10 +970,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.table:
         from . import doctor_table
 
-        rows = doctor_table.checks(cfg, atlassian=not args.no_atlassian)
+        rows = doctor_table.checks(cfg, atlassian=not args.no_atlassian, context=not args.no_context)
         print(doctor_table.render(rows))
         return 1 if doctor_table.blocked(rows) else 0
-    problems = doctor(cfg, atlassian=not args.no_atlassian)
+    problems = doctor(cfg, atlassian=not args.no_atlassian, context=not args.no_context, report=print)
     for line in problems:
         print(f"FAIL  {line}")
     print("axon: READY" if not problems else f"axon: BLOCKED ({len(problems)} problem(s))")
