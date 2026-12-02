@@ -49,6 +49,9 @@ check("parse: end drops the claude --resume hint", ev[7].ok && ev[7].calls === 4
 check("parseCardName", JSON.stringify(c.parseCardName("investigate.T1.run")) === JSON.stringify({ stage: "investigate", label: "T1", step: "run" }) &&
   c.parseCardName("review.flow.A.confirm").label === "flow.A");
 check("roleOf", c.roleOf("T3") === "tracer" && c.roleOf("lead") === "lead" && c.roleOf("UI1") === "ui reader");
+check("roleOf reviewers (anchored)", c.roleOf("R-F1") === "flow reviewer" && c.roleOf("flow.A") === "flow reviewer" &&
+  c.roleOf("R-X") === "cross reviewer" && c.roleOf("cross") === "cross reviewer" &&
+  c.roleOf("workflow", "draft") === "draft" && c.roleOf("x-cross", "draft") === "draft");
 check("toolName shortens mcp tools", c.toolName("mcp__fleetlens__list_interfaces") === "fleetlens·list_interfaces" && c.toolName("Grep") === "Grep");
 
 // ---- the card store

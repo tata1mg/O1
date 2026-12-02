@@ -167,8 +167,8 @@ export function roleOf(label, stage = "") {
   if (/^UI\d*/i.test(label)) return "ui reader";
   if (label === "lead") return "lead";
   if (label === "discovery") return "discovery";
-  if (/^R-?F|flow/i.test(label)) return "flow reviewer";
-  if (/^R-?X|cross/i.test(label)) return "cross reviewer";
+  if (/^(R-?F|flow)/i.test(label)) return "flow reviewer";
+  if (/^(R-?X|cross)/i.test(label)) return "cross reviewer";
   return stage || "agent";
 }
 
