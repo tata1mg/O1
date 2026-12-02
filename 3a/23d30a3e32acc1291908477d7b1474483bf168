@@ -1,0 +1,64 @@
+AXON_INSTALL.md
+  h_f5606a09710958 45-47,91,251,253-254,262-264,266-270,386,518,565
+CONFIG.md
+  h_f5606a09710958 31,111-122,154-156
+config.example.json
+  h_f5606a09710958 74-75
+decisions.md
+  h_f5606a09710958 364-389
+docs/harness/ENGINES.md
+  h_f5606a09710958 293-306
+src/rfc_agent/axon_agent.py
+  h_f5606a09710958 15-16,31,34,59-60,158-165,260,296,383-384,396,402,418,421,430,440-528,553-557,647-666,668-672,675,693,713,843-844,860-865,893-894,938,971,974
+src/rfc_agent/axon_ext/mind1-probe.js
+  h_f5606a09710958 1-29
+src/rfc_agent/axon_ext/rfc-command.js
+  h_f5606a09710958 877,1081-1082
+src/rfc_agent/axon_ext/test-command.js
+  h_f5606a09710958 591,1189
+src/rfc_agent/context_backend.py
+  h_f5606a09710958 1-69
+src/rfc_agent/doctor_table.py
+  h_f5606a09710958 94-97,99-101,269,276
+src/rfc_agent/investigate/cli.py
+  h_f5606a09710958 282-294
+src/rfc_agent/investigate/plan.py
+  h_f5606a09710958 206-207,210
+src/rfc_agent/investigate/repo_info.py
+  h_f5606a09710958 48-72
+src/rfc_agent/mind1.py
+  h_f5606a09710958 1-135
+src/rfc_agent/observe.py
+  h_f5606a09710958 645-647,730-732
+src/rfc_agent/run_metrics.py
+  h_f5606a09710958 22-23,91
+src/rfc_agent/scope/cli.py
+  h_f5606a09710958 273-275,279,282-289,292,415-420,491,493,498,638
+src/rfc_agent/scope/context.py
+  h_f5606a09710958 27,32,200,206-214,219,224,227,229-235,246-247,254,263-264,286-287,312,455
+tests/conftest.py
+  h_f5606a09710958 32-35
+tests/fixtures/axon/fake_axon.py
+  h_f5606a09710958 50-55
+tests/rfc/test_axon_agent.py
+  h_f5606a09710958 33-35,688
+tests/rfc/test_doctor_table.py
+  h_f5606a09710958 44-61
+tests/rfc/test_mind1.py
+  h_f5606a09710958 1-229
+tests/rfc/test_mind1_pi_integration.py
+  h_f5606a09710958 1-128
+tests/rfc/test_scope_discovery.py
+  h_f5606a09710958 376-378
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3a23d30a3e32acc1291908477d7b1474483bf168",
+  "prompts": {},
+  "humans": {
+    "h_f5606a09710958": {
+      "author": "Prabhashish S.Wasu <prabhashish.wasu@1mg.com>"
+    }
+  }
+}
