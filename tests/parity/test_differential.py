@@ -26,7 +26,8 @@ from .conftest import assert_golden, fake_stages
 
 WORKFLOW_NAME = "parityfake"
 # Fields whose value is a property of WHEN and WHERE the run happened, not of what it did.
-VOLATILE = ("started_at", "duration_s", "duration_s_total", "rework_s")
+# `num_turns_total` is what the engine reports (the fake direct engine reports none, an adapter does).
+VOLATILE = ("started_at", "duration_s", "duration_s_total", "rework_s", "num_turns_total")
 
 
 def _adapter_stages() -> list[Stage]:

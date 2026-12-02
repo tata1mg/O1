@@ -34,7 +34,9 @@ import sys
 import time
 from pathlib import Path
 
-from . import feedback, observe, run_end, run_facts
+from harness.cli_errors import FriendlyParser
+
+from . import feedback, observe, run_end, run_facts, stop_cause
 from .legacy_names import OLD_FROM, migrate_run_dir
 
 STAGES = ("scope", "investigate", "draft", "review", "revise")
@@ -72,6 +74,42 @@ def _engines(ran: list[dict]) -> dict:
     return {stage: engine_for(stage, cfg) for stage in stages}
 
 
+PID_FILE = "run.pid"
+
+
+def _write_run_pid(run_dir: Path, prd: str | None) -> None:
+    """logs/run.pid: that this run is alive, which engines it started on, what launched it and for which PRD.
+    `/rfc status` lists live runs from it, whatever launched them; it is removed when the process ends."""
+    import atexit
+    import datetime
+    import os
+
+    from . import engine_label
+    from .axon_agent import engine_for
+    from .config import get_config
+
+    cfg = get_config()
+    engines = {s: engine_for(s, cfg) for s in (*STAGES, "summarize")}
+    path = run_dir / "logs" / PID_FILE
+    with contextlib.suppress(Exception):  # a second call on a folder that is live must not take its pid file over
+        other = json.loads(path.read_text(encoding="utf-8")).get("pid")
+        if other and other != os.getpid():
+            from .status import pid_is_rfc
+
+            if pid_is_rfc(int(other)):
+                return
+    rec = {"pid": os.getpid(), "started_at": datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
+           "launcher": engine_label.launcher(), "engines": engine_label.compact(engines), "prd": prd}  # fmt: skip
+    path.write_text(json.dumps(rec), encoding="utf-8")
+
+    def _clear() -> None:
+        with contextlib.suppress(Exception):
+            if json.loads(path.read_text(encoding="utf-8")).get("pid") == os.getpid():
+                path.unlink()
+
+    atexit.register(_clear)
+
+
 def _read(p: Path):
     try:
         return json.loads(p.read_text(encoding="utf-8"))
@@ -88,7 +126,7 @@ def _stage_name(value: str) -> str:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="rfc", description="Run the whole RFC pipeline (Scope → Summarize).")
+    p = FriendlyParser(prog="rfc", command="/rfc", description="Run the whole RFC pipeline (Scope → Summarize).")
     g = p.add_argument_group("inputs (Scope)")
     g.add_argument(
         "--prd", help="Confluence URL, page id, or a local markdown file: starts a NEW run in its own folder"
@@ -97,6 +135,12 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--repos", help="repos you already know are in scope, comma list")
     g.add_argument("--repos-root", help="local checkouts root (default: config REPOS_ROOT)")
     g.add_argument("--no-figma", action="store_true", help="ignore Figma links")
+    g.add_argument("--figma", action="append", default=[], metavar="URL",
+                   help="a Figma design link for this run; replaces any link in the PRD (repeatable)")
+    g.add_argument("--instructions", metavar="TEXT|FILE",
+                   help="extra instructions for this run (text or a file); where they conflict with the PRD they win")
+    g.add_argument("--input-mode", choices=("flags", "prompt"), help=argparse.SUPPRESS)
+    g.add_argument("--prompt-text", metavar="TEXT|FILE", help=argparse.SUPPRESS)
     g.add_argument("--reuse-figma", choices=("ask", "always", "never"))
     g.add_argument("--fresh-clone", action="store_true", help="never touch your checkouts (repo cache only)")
     g = p.add_argument_group("stage options")
@@ -115,7 +159,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     g.add_argument("--redo-scope", action="store_true", help="run Scope again even if the inputs exist")
     g.add_argument("--redo-prep", dest="redo_scope", action="store_true", help=argparse.SUPPRESS)  # old name
-    g.add_argument("--yes", action="store_true", help="accept every pause's default (no questions)")
+    g.add_argument("--yes", action="store_true",
+                   help="run unattended: ask nothing, and take the default for every decision that would pause the run")
     from .axon_agent import add_engine_args
 
     add_engine_args(p.add_argument_group("engine (claude-code | axon)"))
@@ -142,9 +187,15 @@ def stage_args(args, stage: str, run_dir: Path) -> list[str]:
             ("--repos", args.repos),
             ("--repos-root", args.repos_root),
             ("--reuse-figma", args.reuse_figma),
+            ("--instructions", args.instructions),
+            ("--prompt-text", args.prompt_text),
         ):
             if val:
                 a += [flag, val]
+        for url in args.figma or []:
+            a += ["--figma", url]
+        if args.input_mode == "prompt":
+            a += ["--input-mode", "prompt"]
         a += [
             f
             for f, on in (
@@ -171,7 +222,8 @@ def stage_args(args, stage: str, run_dir: Path) -> list[str]:
 
 # the options a run starts with; a resume restores any the new call leaves out
 RUN_ARGS = ("prd", "jira", "repos", "repos_root", "no_figma", "reuse_figma", "fresh_clone", "preset",
-            "req_granularity", "ask", "ask_review", "yes", "confirm_file")  # fmt: skip
+            "req_granularity", "ask", "ask_review", "yes", "confirm_file", "figma", "instructions", "input_mode",
+            "prompt_text")  # fmt: skip
 
 
 def _stop_on_sigterm() -> None:
@@ -179,10 +231,12 @@ def _stop_on_sigterm() -> None:
     stopped and the attempt is recorded, so the run can be continued with --run-dir."""
 
     def handler(signum, frame):
+        stop_cause.note_request(signal.Signals(signum).name)  # agents' errors and the trace name it, not "exit 143"
         raise KeyboardInterrupt
 
     try:
         signal.signal(signal.SIGTERM, handler)
+        signal.signal(signal.SIGINT, handler)  # a Ctrl-C reaches the claude children at once: name it before they fail
     except ValueError:  # not the main thread (a test): nothing to install
         pass
 
@@ -264,6 +318,8 @@ def main(argv: list[str] | None = None) -> int:
     if not existed:  # remember how the run started, so a resume needs only the folder
         saved = {k: getattr(args, k) for k in RUN_ARGS if getattr(args, k, None)}
         (run_dir / "logs" / "run_args.json").write_text(json.dumps(saved, indent=2), encoding="utf-8")
+    with contextlib.suppress(Exception):  # a status view must never stop a run
+        _write_run_pid(run_dir, args.prd)
     print(f"  [rfc] {'resuming' if existed else 'new run'}: {run_dir}", file=sys.stderr, flush=True)
     from harness.provenance import code_version, label
 
@@ -273,7 +329,15 @@ def main(argv: list[str] | None = None) -> int:
     ran: list[dict] = []
     code = 0
     kind = "resume" if existed else "new"
-    run_end.open_attempt(run_dir, kind=kind, start_stage=STAGES[start])  # closes the last one first if it was killed
+    planned: dict = {}
+    with contextlib.suppress(Exception):
+        from .axon_agent import engine_for
+        from .config import get_config
+
+        planned = {s: engine_for(s, get_config()) for s in (*STAGES[start:], "summarize")}
+    run_end.open_attempt(run_dir, kind=kind, start_stage=STAGES[start], engines=planned)  # closes a killed one first
+    with contextlib.suppress(OSError):  # the last attempt's stop cause only: an older one is in attempts.jsonl
+        (run_dir / "logs" / "stop-reason.json").unlink(missing_ok=True)
     tail_text = ""  # the last lines the run printed, to say why a failed attempt failed
     with run_end.capture_stderr() as tail:
         for stage in STAGES[start:]:
@@ -285,6 +349,7 @@ def main(argv: list[str] | None = None) -> int:
             except KeyboardInterrupt:  # Ctrl-C or a stop: end the agents, then record the attempt like any other stop
                 from .investigate.agent import kill_live_agents
 
+                stop_cause.note_request("SIGINT")  # a no-op when SIGTERM already recorded the request
                 n = kill_live_agents()
                 print(f"  [rfc] interrupted{f' — stopped {n} running agent(s)' if n else ''}", file=sys.stderr)
                 code = 130
@@ -306,21 +371,29 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 break
+    outcome = stop_cause.record_outcome(run_dir, ran[-1]["stage"] if ran else None, code, tail_text)
+    if outcome.get("kind") == "stop_requested":
+        print(f"  [rfc] stop cause: {stop_cause.trace_message(outcome)}", file=sys.stderr, flush=True)
     summary = _summary(run_dir, ran)
     summary["engines"] = _engines(ran)
     summary["o1"] = o1
+    summary["stop_cause"] = outcome
     summary["status"] = "done" if code == 0 else f"stopped at {ran[-1]['stage']}"
     prev = _read(run_dir / "logs" / "run.json") or {}  # read before it is overwritten below
     run_end.close_attempt(
         run_dir, kind=kind, start_stage=STAGES[start], code=code, status=summary["status"],
         stage=ran[-1]["stage"] if code != 0 else None, tail_text=tail_text,
-        extra={"o1_commit": o1.get("commit"), "o1_dirty": o1.get("dirty")},
+        extra={"o1_commit": o1.get("commit"), "o1_dirty": o1.get("dirty"), "engines": summary["engines"]},
     )  # fmt: skip
     attempts = len((run_dir / "logs" / "attempts.jsonl").read_text(encoding="utf-8").splitlines())
     summary["attempts"], summary["resumes"] = attempts, attempts - 1  # one run, however many tries it took
     summary["seconds_all_attempts"] = round(
         (prev.get("seconds_all_attempts") or prev.get("seconds_total") or 0) + summary["seconds_total"], 1
     )
+    by_stage = dict(prev.get("stage_seconds_all_attempts") or {})  # a stage that ran in two attempts adds up
+    for r in ran:
+        by_stage[r["stage"]] = round(float(by_stage.get(r["stage"]) or 0) + r["seconds"], 1)
+    summary["stage_seconds_all_attempts"] = by_stage
     (run_dir / "logs" / "run.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     with contextlib.suppress(Exception):  # the same text goes on the trace's Output pane (observe._close_root)
         text = feedback.run_summary(run_dir, run_facts.collect(run_dir))
@@ -337,6 +410,14 @@ def main(argv: list[str] | None = None) -> int:
             + f"\n  [rfc] read:  {summary['outputs']['readable']}\n  [rfc] full:  {summary['outputs']['full']}",
             file=sys.stderr,
         )
+        with contextlib.suppress(Exception):  # a completed run says where its trace is, so it can be rated by trace id
+            from harness import trace_link
+
+            from .config import get_config
+
+            tl = trace_link.line(run_dir, get_config(), resumes=summary["resumes"])
+            if tl:
+                print(f"  [rfc] {tl}", file=sys.stderr)
     return code
 
 

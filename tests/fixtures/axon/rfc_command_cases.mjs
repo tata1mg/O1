@@ -29,9 +29,51 @@ const w = m.parseWaiting("  [investigate] WAITING FOR PAUSE 3: proposal at /r/co
 check("parseWaiting triage", w && w.kind === "triage" && w.n === 3 && w.answers === "/r/confirm/p3.answers.json", w);
 const s = m.parseWaiting("  [scope] WAITING FOR SELECTION: proposal at /r/confirm/proposal.json — answers expected at /r/confirm/answers.json");
 check("parseWaiting scope", s && s.kind === "scope" && s.proposal === "/r/confirm/proposal.json", s);
+const dz = m.parseWaiting("  [scope] WAITING FOR DESIGN: proposal at /r/confirm/design.proposal.json — answers expected at /r/confirm/design.answers.json");
+check("parseWaiting design", dz && dz.kind === "design" && dz.answers === "/r/confirm/design.answers.json", dz);
+const fl = m.parseWaiting("  [scope] WAITING FOR FIGMA LINKS: proposal at /r/confirm/figma-links.proposal.json — answers expected at /r/confirm/figma-links.answers.json");
+check("parseWaiting figma links", fl && fl.kind === "figma" && fl.answers === "/r/confirm/figma-links.answers.json", fl);
+{ // the same-file question: one link picked, or all
+  const prop = { links: [{ n: 1, what: "the whole first page", label: "layout reference" }, { n: 2, what: "frame 71:125", label: "" }] };
+  const one = await m.askFigmaLinks({ select: async (_t, o) => o[2] }, prop);
+  const all = await m.askFigmaLinks({ select: async (_t, o) => o[0] }, prop);
+  check("askFigmaLinks answers", JSON.stringify(one.use) === "[2]" && JSON.stringify(all.use) === "[1,2]", [one, all]);
+}
+const cf = m.parseWaiting("  [scope] WAITING FOR CONFLICTS: proposal at /r/confirm/conflicts.proposal.json — answers expected at /r/confirm/conflicts.answers.json");
+check("parseWaiting conflicts", cf && cf.kind === "conflicts" && cf.answers === "/r/confirm/conflicts.answers.json", cf);
+{ // one decision per conflict: the instruction, the PRD, or own words (empty own words fall back to the instruction)
+  const prop = { conflicts: [{ id: 1, prd_quote: "mWeb only", instruction: "include apps", why: "scope differs" },
+                             { id: 2, prd_quote: "two cards", instruction: "one card", why: "count" },
+                             { id: 3, prd_quote: "a", instruction: "b", why: "c" }] };
+  const seq = ["The PRD stands", "Write my own ruling", "Write my own ruling"]; const inputs = ["use a sheet", ""];
+  const r = await m.askConflicts({ select: async () => seq.shift(), input: async () => inputs.shift() }, prop);
+  check("askConflicts decisions", JSON.stringify(r.decisions) === JSON.stringify([
+    { id: 1, choice: "prd", text: "" }, { id: 2, choice: "custom", text: "use a sheet" },
+    { id: 3, choice: "instruction", text: "" }]), r);
+}
+check("isPrompt: free text vs flags and subcommands",
+  m.isPrompt("Build an rfc from https://x/wiki/pages/1") && !m.isPrompt("--prd x.md") && !m.isPrompt("doctor") && !m.isPrompt("  "));
+{ // the design question: proceed, stop, add (a bad link is asked again, a good one is returned)
+  const asked = [];
+  const pick = (choice, inputs = []) => ({
+    select: async (title, options) => { asked.push(options); return options.find((o) => o.startsWith(choice)); },
+    input: async () => inputs.shift(),
+    notify: () => {},
+  });
+  const prop = { no_design: "the PRD links no Figma design" };
+  const a1 = await m.askDesign(pick("Proceed"), prop);
+  const a2 = await m.askDesign(pick("Stop"), prop);
+  const a3 = await m.askDesign(pick("Add", ["nope", "https://www.figma.com/design/uwvYvW3cBm2DNKXgfIUXC5?node-id=0-1"]), prop);
+  check("askDesign offers three choices", asked[0].length === 3, asked[0]);
+  check("askDesign answers", a1.choice === "proceed" && a2.choice === "stop" && a3.choice === "add" &&
+    a3.figma_url.includes("uwvYvW3cBm2DNKXgfIUXC5"), [a1, a2, a3]);
+}
 check("relayLine banner", m.relayLine("  [rfc] ── Review ──") === "Review");
 check("relayLine keeps a stage's STOP reason",
   m.relayLine("  [scope] STOP: no Atlassian MCP server is connected") === "STOP: no Atlassian MCP server is connected");
+check("relayLine passes a completed run's trace id and link",
+  m.relayLine("  [rfc] trace: t-1 · https://jp.cloud.langfuse.com/trace/t-1") === "trace: t-1 · https://jp.cloud.langfuse.com/trace/t-1");
+check("childEnv says the run was launched from Axon", m.childEnv("/nohome", () => false).O1_LAUNCHER === "axon-ext");
 check("relayLine ignores noise", m.relayLine("  [investigate] tracer T1 call 4") === null);
 check("progressText", m.progressText('{"text": "Plan: 3 flows"}') === "Plan: 3 flows" && m.progressText("nope") === null);
 check("parseRepoExtras", JSON.stringify(m.parseRepoExtras("a, b=feature/x ,c")) ===
@@ -74,12 +116,13 @@ const ui = {
     if (/Retry these repo snapshots/.test(title) && options.some((o) => o.startsWith("[ ] svc_c"))) {
       return options.find((o) => o.startsWith("[ ] svc_c"));
     }
+    if (/miss a repo/.test(title)) return options[1]; // "Add more repos / set a branch"
     if (/Who owns cart/.test(title)) return "cart team";
     if (/Rate this run/.test(title)) return "Later"; // the end-of-run offer; feedback_command_cases.mjs covers rating
     return options[0]; // Done / Plan looks right
   },
   async input(title) {
-    if (/Add repos/.test(title)) return "svc_new, svc_a=feature/x";
+    if (/To ADD a repo/.test(title)) return "svc_new, svc_a=feature/x";
     if (/Notes on findings/.test(title)) return "R-F1.2: disagree, svc_a never edits";
     return "";
   },

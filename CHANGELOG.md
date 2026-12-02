@@ -3,6 +3,100 @@
 All notable changes to this project. Format follows [Keep a Changelog](https://keepachangelog.com/);
 versions match `.claude-plugin/plugin.json`.
 
+## 0.3.0
+
+Review feedback from running rfc-agent on Axon (#14, #15, #18, #19, #29, #30). test-agent is **0.9.1** (the parameter-error
+fix below; its version is in `plugins/test-agent/.claude-plugin/plugin.json`).
+
+### Breaking
+
+- **Atlassian MCP v2 only (#15).** Scope reads the PRD with `getConfluenceContent`, sub-pages through `executeRead`
+  (`getConfluenceContentDescendants`) and Jira with `getJiraIssue`; the site hostname is the cloudId, so the
+  `getAccessibleAtlassianResources` lookup is gone. v1 (`/v1/mcp`, deprecated, removed 2027-03-01) is not supported:
+  a server still on v1 stops Scope with "looks like it is still on v1", and the Axon doctor names the three commands.
+  **Everyone re-adds the server once:** Claude Code `claude mcp remove atlassian` then `claude mcp add --scope user
+  --transport http atlassian https://mcp.atlassian.com/v2/mcp`, then `/mcp` to sign in; Axon `axon pi mcp remove
+  atlassian`, `axon pi mcp add atlassian --url https://mcp.atlassian.com/v2/mcp`, `axon pi mcp login atlassian`. The
+  `claude.ai Atlassian` connector is still v1 and does not work.
+
+### Added
+
+- **Traces say which engine ran and what launched it.** Every RFC and test trace is tagged `engine:claude-code` /
+  `engine:axon` (plus `engine:mixed`) for the engines it starts on, and carries `engines` and `launcher`
+  (`claude-code`, `axon-ext` or `cli`) in its metadata. At the end of a run `engines_used` and `engine_pure` are scored
+  on the trace and on the run's session from every attempt, so a resume that switched engine is not counted as one
+  engine. An attempt that was hard-killed keeps the engines it started on, and two engines in one run always score
+  `engine_pure` 0. Cost, tokens and time per engine are still read from each generation's `metadata.engine`.
+- **A completed run prints its Langfuse trace id and link** (`trace: <id> · <link>`) at the end, for `/rfc`, `/test` and
+  the harness, on Claude Code and Axon. Stopped and failed runs do not; they are rated from the run folder.
+- **`/rfc status` on Axon and `/rfc-agent:rfc status` on Claude Code.** One table of the rfc runs that are running,
+  whichever harness started them (each run now writes `logs/run.pid`): folder and PRD, engine, status (in progress,
+  paused for user input, done, failed, stopped or killed), stage, what each agent is doing now, time elapsed and start
+  time. With no run running it shows the latest one; `status <run dir>` shows any run. It is read-only and asks
+  nothing: it never offers to stop or keep a run. Both harnesses print the output of `python -m rfc_agent.status`.
+  (`/rfc stop` is not built yet.)
+- **Double install of the extension stops the run.** When any stage runs on Axon and rfc-agent is installed more than
+  once in Pi (a local path plus the git package, or either plus `extensions/rfc-agent.js`), Scope stops at the start with
+  the sources found, why it matters (`Tool … conflicts with …`) and the fix (`axon pi list`, `axon pi remove`, `/reload`).
+  `/rfc doctor` on Axon shows the same as a row.
+- **Instruction conflicts (#14).** Scope finds where your instructions contradict the PRD and asks you, before Figma
+  and repos, which wins: your instruction, the PRD, or your own ruling. The decisions are written into the PRD copy
+  every stage reads. Claude Code and Axon; `--yes` skips it; a failed check never stops the run.
+
+- **`--figma` and `--instructions` (#19, #14).** `--figma <link>` (repeatable) gives the run a Figma design; it replaces
+  any link in the PRD, and so does a Figma link typed in the instructions. `--instructions <text | file>` adds
+  instructions that win over the PRD where they conflict: the untouched PRD is kept as `raw/prd.source.md`, the
+  instructions as `raw/instructions.md`, and `raw/prd.md` carries them on top for every stage. Both are remembered on
+  resume.
+- **`/rfc` in plain words (#14).** `/rfc Build an rfc from <PRD link> and use the latest flows` becomes `--prd`,
+  `--figma` and `--instructions` (a PRD link is required; without one nothing starts). The trace is tagged
+  `input:prompt` and carries the prompt, clipped to 300 words. Works in Claude Code and Axon.
+- **Add a design link at the no-design question (#19).** With no Figma link anywhere, Scope asks *Proceed without
+  design / Stop / Add your design* before Figma runs, so a pasted link goes through the normal screen picking.
+- **Langfuse records what the operator gave the run:** input mode, where the Figma link came from (flag,
+  instructions, PRD, added at the prompt, none) and which PRD links were ignored, and the instructions (300 words).
+- **Mermaid diagrams are parsed before the RFC is handed over (#18).** Draft's gate runs Mermaid's own parser on every
+  diagram, repairs `;` in message text (`#59;`), sends what still fails to the lead once with the parser's message, and
+  shows a diagram that still fails as plain code under a note instead of a block that errors on render. The counts
+  and reasons go to `out/check.json` and to Langfuse (`mermaid_*` scores, and `mermaid_failed`: 1 when any diagram is
+  shown as code, else 0). The parser installs itself on first use (Node + npm, pinned by `package-lock.json`); without
+  them the step is skipped and says so.
+
+### Changed
+
+- **Same Figma file linked twice.** When the PRD links one Figma file more than once, Scope asks which links to use
+  before any opens, instead of opening the same design in Figma once per link and waiting 10 minutes for a plugin run
+  on each. Works on Claude Code and Axon; `--yes`, `--figma` and links typed in the instructions are unchanged.
+- **Repo prompt (#30).** After the repo list, Scope offers *Continue with these repos* or *Add more repos / set a
+  branch*; the text box appears only on the second, says what it is for and that Enter skips, and Scope reports what
+  happened to each name typed (added with its branch, or not on Bitbucket and dropped). Repos typed on an earlier
+  pass are no longer forgotten when the list is shown again.
+- **`--yes` help text** now says it runs unattended and takes the default for every decision that would pause the run,
+  instead of a list of what it skips.
+
+- **`/rfc doctor` on Axon is a table** (`doctor --table`): every check on its own row with PASS / FAIL / WARN and, for a
+  failure, how to fix it, like the Claude Code doctor. It adds checks the Axon doctor lacked: Node 22.19+ for Pi,
+  the config file and `ATLASSIAN.SITE`, Langfuse keys, the repos and runs folders, the Figma app and plugin, and the
+  Mermaid check's Node/npm. The check on Atlassian also fails when the server is still on v1.
+
+### Fixed
+
+- **A stopped run says what is known about who stopped it.** Ctrl-C is recorded as the user; a SIGTERM as "sender not
+  known (kill, a task stop or a shutdown)", never as the user; a stage failure as the pipeline (`stopped_by`).
+- **A stopped run says why.** A stop request (SIGTERM, Ctrl-C) is recorded when it arrives, a pipeline failure is
+  recorded with its stage and last output, both in `logs/stop-reason.json` and `run.json`. The agents' errors say
+  `stopped by a SIGTERM (sender not known …); this is not a model failure` instead of `exit 143`, and the Langfuse root span carries the
+  same text as its status message. A resume that finishes removes the earlier attempt's `stop-reason.json`.
+- **Any wrong parameter now says so (#29), for `/rfc` and `/test`, on Claude Code and Axon.** One shared parser
+  (`harness/cli_errors.py`, used by `rfc`, every stage CLI, the harness and the test-agent helpers) names the wrong
+  option, suggests the nearest one and lists what the command supports: `[rfc] STOP: Invalid parameter found:
+  --figmaa (did you mean --figma?), please check supported parameters while running the /rfc command. Supported: …`.
+  Nothing is checked by option name. The Axon `/test` command also posts the STOP / error lines (or the exit code)
+  of any launch that ends badly, where it used to end without a reason. Exit codes are unchanged.
+- **Figma links without a file name were missed (#19).** `figma.com/design/<key>?node-id=0-1`, a bare
+  `figma.com/design/<key>` and `node-id=71%3A125` were read as "the PRD links no Figma design" and stopped the run.
+  They are found now.
+
 ## 0.2.1
 
 test-agent is listed in the same marketplace as **0.9.0** (new on `main`: the plugin, with the testing workflow's

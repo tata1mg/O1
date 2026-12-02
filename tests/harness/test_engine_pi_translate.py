@@ -488,3 +488,15 @@ def test_a_later_assistant_message_cannot_clear_a_terminal_failure(tmp_path, ter
     events = [_assistant("error", error="502"), terminal, _assistant("stop", "done"),
               {"type": "auto_retry_end", "success": True}, {"type": "agent_settled"}]
     assert _run(tmp_path, events).errors
+
+
+def test_usage_is_summed_over_messages_in_claude_names(tmp_path):
+    writer = EventWriter(tmp_path / "logs" / "u.events.jsonl")
+    tr = Translator(writer)
+    tr.feed({"type": "session", "id": "s"})
+    for u in ({"input": 4, "output": 8, "cacheRead": 0, "cacheWrite": 100},
+              {"input": 1, "output": 2, "cacheRead": 100, "cacheWrite": 5, "cost": {"total": 0.1}}):
+        tr.feed({"type": "message_end", "message": {"role": "assistant", "stopReason": "stop", "usage": u}})
+    writer.close()
+    assert tr.usage == {"input_tokens": 5, "output_tokens": 10,
+                        "cache_read_input_tokens": 100, "cache_creation_input_tokens": 105}

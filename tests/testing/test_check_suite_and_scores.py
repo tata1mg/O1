@@ -104,7 +104,7 @@ def test_an_rfc_run_keeps_its_name_stage_and_tags(tmp_path):
     for wf in ("", "rfc"):
         ctx = RunContext(run_dir=tmp_path, inputs={}, config=None, workflow=wf)
         assert identity.trace_name(ctx) == "rfc-run" and identity.stage_of(ctx) == "plan"
-        assert obs._run_tags(ctx, {"workstream_source": "label"}) == []
+        assert obs._run_tags(ctx, {"workstream_source": "label"}) == ["engine:claude-code"]  # no workflow:… tag
 
 
 # ---- the hook must let the declared command through (2026-11-02: denied 3x as an "ad-hoc interpreter") --

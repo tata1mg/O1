@@ -15,7 +15,7 @@ pause yourself. No live feed, no browser pane.
 PROJ="${CLAUDE_PLUGIN_ROOT}"
 RUN=<the --run-dir value from $ARGUMENTS, made absolute>
 mkdir -p "$RUN/logs"
-TASK="investigate · <run folder name>" uv run --project "$PROJ" python -m rfc_agent.investigate $ARGUMENTS --confirm-file > "$RUN/logs/investigate.out" 2>&1
+TASK="investigate · <run folder name>" O1_LAUNCHER=claude-code uv run --project "$PROJ" python -m rfc_agent.investigate $ARGUMENTS --confirm-file > "$RUN/logs/investigate.out" 2>&1
 ```
 
 If it exits 2 with `Langfuse tracing is required but the Langfuse keys are missing`, nothing ran: relay the message (add the keys to the config; `/rfc-agent:setup` fills them in).

@@ -17,11 +17,13 @@ Read-only: writes nothing.
 
 from __future__ import annotations
 
-import argparse
+import contextlib
 import json
 import sys
 from collections import Counter
 from pathlib import Path
+
+from harness.cli_errors import FriendlyParser
 
 if __package__ in (None, ""):  # run as a script: make `workflows.testing` importable from src/
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -328,6 +330,13 @@ def report(run_dir: Path, *, kiwi: bool = False) -> dict:
     }
     if out["next"]["step"] == "fix":
         out["next"]["why"] = explain_failure(run_dir, out["next"]["stage"], st[out["next"]["stage"]])
+    if out["next"]["step"] != "fix":  # a run with a stage to fix is rated from its folder, not shared by trace id
+        with contextlib.suppress(Exception):
+            from harness import trace_link
+
+            tid = trace_link.run_trace_id(run_dir)
+            if tid:
+                out["trace_id"], out["trace_url"] = tid, trace_link.url(tid)
     if kiwi:
         out["kiwi"] = kiwi_counts(feature, run_dir)
     return out
@@ -407,7 +416,7 @@ def milestone(run_dir: Path, stage: str) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="status")
+    ap = FriendlyParser(tag="test", prog="status")
     ap.add_argument("run_dir")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--kiwi", action="store_true")

@@ -98,7 +98,7 @@ and, with `run_in_background`, ONE command that begins with the label (the task 
 shell by the start of its command):
 
 ```
-TASK="testing · <R folder name>" uv run --project <PROJ> harness run testing --feature F --rfc-run-dir D --run-dir <R> --no-interactive [overrides] [--disable testing.store] > "<R>/logs/run.generate.out" 2>&1
+TASK="testing · <R folder name>" O1_LAUNCHER=claude-code uv run --project <PROJ> harness run testing --feature F --rfc-run-dir D --run-dir <R> --no-interactive [overrides] [--disable testing.store] > "<R>/logs/run.generate.out" 2>&1
 ```
 
 In the same turn, start a **Monitor** (`timeout_ms` 1800000, description `testing run events`):
@@ -148,7 +148,7 @@ Re-run `… preflight check … --json`; if `kiwi` still fails, say so and stop 
 `/test-agent:test --run-dir <R>`). Otherwise, in the background and monitored as in section 3:
 
 ```
-TASK="testing · <R folder name> · store" uv run --project <PROJ> harness run testing --feature F --rfc-run-dir D --run-dir <R> --stages store_cases,prerequisites --no-interactive > "<R>/logs/run.store.out" 2>&1
+TASK="testing · <R folder name> · store" O1_LAUNCHER=claude-code uv run --project <PROJ> harness run testing --feature F --rfc-run-dir D --run-dir <R> --stages store_cases,prerequisites --no-interactive > "<R>/logs/run.store.out" 2>&1
 ```
 
 (`prerequisites` is skipped when already green.) Then section 5.
@@ -262,9 +262,9 @@ in the SAME Kiwi test run, `<feature> · <env> · <build>`:
    per launch). Same `TASK=` label rule; `<common>` is `--feature F --rfc-run-dir D --run-dir <R> --env <env>
    --build <build> --no-interactive`:
 
-   - Backend: `TASK="testing · <R folder name> · backend" uv run --project <PROJ> harness run testing <common> --stages derive_spec,execute_be --enable testing.execute --curl <path> > "<R>/logs/run.backend.out" 2>&1`
-   - Web UI: `TASK="testing · <R folder name> · web" uv run --project <PROJ> harness run testing <common> --stages derive_ui,execute_web --enable testing.execute_web [--base-url <url>] [--ui-login <path> | --ui-auth <path>] [--enable testing.ui_headed] > "<R>/logs/run.web.out" 2>&1`
-   - App UI: `TASK="testing · <R folder name> · app" uv run --project <PROJ> harness run testing <common> --stages publish_app --enable testing.publish_app --maestro-report <report> --maestro-flows <flows> > "<R>/logs/run.app.out" 2>&1`
+   - Backend: `TASK="testing · <R folder name> · backend" O1_LAUNCHER=claude-code uv run --project <PROJ> harness run testing <common> --stages derive_spec,execute_be --enable testing.execute --curl <path> > "<R>/logs/run.backend.out" 2>&1`
+   - Web UI: `TASK="testing · <R folder name> · web" O1_LAUNCHER=claude-code uv run --project <PROJ> harness run testing <common> --stages derive_ui,execute_web --enable testing.execute_web [--base-url <url>] [--ui-login <path> | --ui-auth <path>] [--enable testing.ui_headed] > "<R>/logs/run.web.out" 2>&1`
+   - App UI: `TASK="testing · <R folder name> · app" O1_LAUNCHER=claude-code uv run --project <PROJ> harness run testing <common> --stages publish_app --enable testing.publish_app --maestro-report <report> --maestro-flows <flows> > "<R>/logs/run.app.out" 2>&1`
 
    Relay as in section 4. `derive_ui` is an agent (a few minutes): after its ✓ line, post the skipped cases
    from `status --json` → `ui_plan.skipped` (id: reason) — those stay in the Kiwi run for a person.

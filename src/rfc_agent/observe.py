@@ -385,6 +385,18 @@ def _open_root(cfg, run_dir: Path | None, entry: str, argv: list[str]):
             md |= {"run_dir": str(run_dir), **identity.trace_metadata(ident)}
             if ident.get("workstream_source") == "jira":
                 tags.append(f"ticket:{ident['workstream_id']}")
+        mode = _arg(argv, "--input-mode") or "flags"  # a free-text prompt is told apart from explicit flags
+        md["input_mode"] = mode
+        if mode == "prompt":
+            tags.append("input:prompt")
+        with contextlib.suppress(Exception):  # which engine starts the run and what launched it (engine_label)
+            from . import engine_label
+
+            engines = engine_label.from_argv(argv, cfg, entry)
+            if engines:
+                tags += engine_label.tags(engines.values())
+                md["engines"] = engine_label.compact(engines)
+            md["launcher"] = engine_label.launcher()
         md = {k: v for k, v in md.items() if v is not None}
         prop = propagate_attributes(
             session_id=session,
@@ -396,7 +408,9 @@ def _open_root(cfg, run_dir: Path | None, entry: str, argv: list[str]):
         )
         prop.__enter__()
     with contextlib.suppress(Exception):
-        _root.update(input={"entry": entry, "argv": argv})  # the trace's Input is the root observation's
+        # inline instructions / prompt text can be long: the trace keeps the first 300 characters of each argument
+        # the trace's Input is the root observation's
+        _root.update(input={"entry": entry, "argv": [a if len(a) <= 300 else a[:300] + "…" for a in argv]})
     if run_dir is not None:  # feedback (rfc_agent.feedback) scores the trace this run produced
         _facts_src = (run_dir, _arg(argv, "--prd"))
         _entry_name = entry
@@ -421,7 +435,10 @@ FACT_SCORES = (
     "rfc_chars", "tokens_total", "tokens_input", "tokens_output", "tokens_cache_read", "tokens_cache_write",
     "cache_hit_ratio", "agent_runs", "agent_turns", "compactions", "peak_context_tokens",
     "context_calls", "context_errors", "context_empty", "rate_limit_rejections",
-    "operator_wait_s", "triage_wait_s", "cost_usd", "duration_s", "attempts", "resumes",
+    "operator_wait_s", "triage_wait_s", "cost_usd", "duration_s", "active_s",
+    "active_scope_min", "active_investigate_min", "active_draft_min", "active_review_min", "active_revise_min",
+    "active_summarize_min", "active_sources_min", "active_generate_cases_min", "active_render_xlsx_min",
+    "active_prerequisites_min", "attempts", "resumes",
     "repos_proposed", "repos_preticked", "repos_kept", "pages_proposed", "pages_preticked", "pages_kept",
     "figma_sections_kept", "readable_chars", "readable_ratio", "review_blockers", "review_majors", "review_minors",
     "review_fixed", "review_ignored", "revise_rounds", "revise_lines_changed", "langfuse_export_failures",
@@ -480,8 +497,13 @@ def _score_outcome(root, client, facts: dict, run_dir: Path) -> None:
 def _close_root(cm, prop, code) -> None:
     global _client, _root, _root_otel_ctx, _tool_spans_left, _warned, _facts_src, _entry_name
     with contextlib.suppress(Exception):
-        out = {"exit": code}
-        _root.update(output=out, level="ERROR" if code else "DEFAULT")  # the trace's Output too
+        from . import stop_cause  # the run's exit path has recorded the cause by now
+
+        outcome = stop_cause.outcome() if code else None  # only a run that stopped has a cause to name
+        out = {"exit": code, **({"stop": outcome} if outcome else {})}
+        status = stop_cause.trace_message(outcome)  # a stop request or a pipeline failure, named on the root span
+        _root.update(output=out, level="ERROR" if code else "DEFAULT",
+                     **({"status_message": status} if status else {}))  # the trace's Output too
     if _facts_src is not None:  # which PRD / repos / how big the RFC / how the review ended — filterable later
         with contextlib.suppress(Exception):
             _client.flush()  # send the spans first, so a failed upload is in the activity log before it is counted
@@ -493,6 +515,14 @@ def _close_root(cm, prop, code) -> None:
             _score_facts(_root, facts)
             if _entry_name == "rfc":  # a stage run on its own does not rewrite the whole run's run.json
                 _score_outcome(_root, _client, facts, _facts_src[0])
+                with contextlib.suppress(Exception):  # every attempt's engines: a resume may have switched
+                    import json as _json
+
+                    from . import engine_label, run_end
+
+                    _ident = _json.loads((_facts_src[0] / "identity.json").read_text(encoding="utf-8"))
+                    engine_label.score_lineage(_root, _client, _ident.get("session_id") or _facts_src[0].name,
+                                               run_end.read_attempts(_facts_src[0]))
                 with contextlib.suppress(Exception):  # the trace's Output pane reads as the run's summary
                     from . import feedback
 
@@ -742,6 +772,39 @@ def gate(
         ev.score(name=f"gate_{kind}_passed", value=0.0 if failures else 1.0, data_type="BOOLEAN")
     with contextlib.suppress(Exception):
         ev.score(name=f"gate_{kind}_must_fix", value=float(len(failures)))
+    _end(ev)
+
+
+def mermaid(stats: dict, *, stage: str, round_label: str | None = None) -> None:
+    """How the RFC's Mermaid diagrams fared, as an `evaluator` observation with scores — one stable name per number,
+    so a dashboard can chart failures per RFC. `stats` is Draft's `check.json` "mermaid" entry: total,
+    failed_first_parse, repaired_automatically, fixed_by_lead, shown_as_code, parser and the reasons (line + the
+    parser's message)."""
+    if not active():
+        return
+    reasons = list(stats.get("reasons") or [])
+    ev = _child(
+        "evaluator",
+        f"mermaid:{stage}" + (f":{round_label}" if round_label else ""),
+        input={"diagrams": stats.get("total", 0), "parser": stats.get("parser")},
+        metadata={"stage": stage, "kind": "mermaid", "reasons": _clip(reasons[:30])},
+    )
+    if ev is None:
+        return
+    shown = int(stats.get("shown_as_code") or 0)
+    first = int(stats.get("failed_first_parse") or 0)
+    with contextlib.suppress(Exception):
+        ev.update(
+            output={k: stats.get(k) for k in ("failed_first_parse", "repaired_automatically", "fixed_by_lead",
+                                              "shown_as_code")} | {"reasons": _clip(reasons[:30])},
+            level="ERROR" if shown else ("WARNING" if first else "DEFAULT"),
+        )
+    for name, value in (("mermaid_diagrams", stats.get("total", 0)), ("mermaid_failed_first_parse", first),
+                        ("mermaid_repaired_automatically", stats.get("repaired_automatically", 0)),
+                        ("mermaid_fixed_by_lead", stats.get("fixed_by_lead", 0)), ("mermaid_shown_as_code", shown),
+                        ("mermaid_failed", 1 if shown else 0)):
+        with contextlib.suppress(Exception):
+            ev.score(name=name, value=float(value))
     _end(ev)
 
 

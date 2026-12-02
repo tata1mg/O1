@@ -565,21 +565,21 @@ def test_run_tags_ticket_and_context_window(tmp_path):
     # the collision case: workstream_id == session_id, yet it IS a real ticket
     tags = obs._run_tags(ctx, {"workstream_id": "PROJ-3394", "workstream_source": "jira",
                                "session_id": "PROJ-3394"})
-    assert tags == ["ticket:PROJ-3394", "ctx:1m"]
+    assert tags == ["ticket:PROJ-3394", "engine:claude-code", "ctx:1m"]
 
     # a label-derived workstream is not a ticket and must not be tagged as one
     tags = obs._run_tags(ctx, {"workstream_id": "2026-08-12-ai-overview", "workstream_source": "label"})
-    assert tags == ["ctx:1m"]
+    assert tags == ["engine:claude-code", "ctx:1m"]
 
     # 200K config -> no ctx tag; a per-investigateM override -> tagged
     plain = RunContext(run_dir=tmp_path, inputs={}, config=_Cfg("claude-sonnet-5"))
-    assert obs._run_tags(plain, {"workstream_source": "label"}) == []
+    assert obs._run_tags(plain, {"workstream_source": "label"}) == ["engine:claude-code"]
     staged = RunContext(run_dir=tmp_path, inputs={}, config=_Cfg("claude-sonnet-5", {"review": "claude-opus-5[1m]"}))
-    assert obs._run_tags(staged, {"workstream_source": "label"}) == ["ctx:1m"]
+    assert obs._run_tags(staged, {"workstream_source": "label"}) == ["engine:claude-code", "ctx:1m"]
 
     # CLI --model override is honoured, and a missing config never raises
     cli = RunContext(run_dir=tmp_path, inputs={"model": "claude-opus-5[1m]"}, config=None)
-    assert obs._run_tags(cli, {"workstream_source": "label"}) == ["ctx:1m"]
+    assert obs._run_tags(cli, {"workstream_source": "label"}) == ["engine:claude-code", "ctx:1m"]
 
 
 def test_ctx1m_tag_respects_cli_model_precedence(tmp_path):
@@ -596,13 +596,13 @@ def test_ctx1m_tag_respects_cli_model_precedence(tmp_path):
     ident = {"workstream_source": "label"}
     # CLI overrides to 200K -> config's [1m] is dead config, no tag
     ctx = RunContext(run_dir=tmp_path, inputs={"model": "claude-sonnet-5"}, config=_Cfg())
-    assert obs._run_tags(ctx, ident) == []
+    assert obs._run_tags(ctx, ident) == ["engine:claude-code"]
     # CLI itself is 1m -> tagged
     ctx = RunContext(run_dir=tmp_path, inputs={"model": "claude-opus-5[1m]"}, config=_Cfg())
-    assert obs._run_tags(ctx, ident) == ["ctx:1m"]
+    assert obs._run_tags(ctx, ident) == ["engine:claude-code", "ctx:1m"]
     # no CLI override -> config judged as before
     ctx = RunContext(run_dir=tmp_path, inputs={}, config=_Cfg())
-    assert obs._run_tags(ctx, ident) == ["ctx:1m"]
+    assert obs._run_tags(ctx, ident) == ["engine:claude-code", "ctx:1m"]
 
 
 def test_finish_run_scores_rework_only_for_stages_this_invocation_ran(tmp_path, monkeypatch):
@@ -631,6 +631,26 @@ def test_finish_run_scores_rework_only_for_stages_this_invocation_ran(tmp_path, 
     scores.clear()
     obs.finish_run(ctx, manifest, ran=None)            # legacy path: emit all
     assert "ingest_rework_attempts" in scores
+
+
+def test_finish_run_scores_facts_for_a_testing_run_but_not_an_rfc_run(tmp_path, monkeypatch):
+    from rfc_agent import obs
+
+    scores = {}
+
+    class _FakeClient:
+        def update_current_span(self, **kw): pass
+        def score_current_trace(self, **kw): scores[kw["name"]] = kw.get("value")
+
+    monkeypatch.setattr(obs, "_get_client", lambda ctx: _FakeClient())
+    manifest = {"sources": {"status": "ok", "duration_s": 120.0, "cost_usd": 1.0, "num_turns_total": 4}}
+    obs.finish_run(RunContext(run_dir=tmp_path, inputs={}, config=None, workflow="testing"), manifest)
+    assert scores["fact_duration_s"] == 120.0
+    assert scores["fact_active_sources_min"] == 2.0
+    assert scores["fact_agent_turns"] == 4.0
+    scores.clear()
+    obs.finish_run(RunContext(run_dir=tmp_path, inputs={}, config=None, workflow="rfc"), manifest)
+    assert not [n for n in scores if n.startswith("fact_")]  # the RFC run writes its own when its trace closes
 
 
 def test_subagent_inherits_ambient_attempt_and_reports_outcome(tmp_path, monkeypatch):
@@ -1797,3 +1817,17 @@ def test_clip_drops_data_from_inline_base64_media_blocks():
     assert "data" not in src and src["media_type"] == "image/png" and src["omitted_base64_chars"] == 140000
     import json
     assert '"data"' not in json.dumps(out)
+
+
+def test_run_tags_and_metadata_name_the_engine_and_launcher(tmp_path, monkeypatch):
+    from rfc_agent import obs
+    from rfc_agent.runner import RunContext
+
+    monkeypatch.setenv("O1_LAUNCHER", "axon-ext")
+    ctx = RunContext(run_dir=tmp_path, inputs={}, config=None)
+    flags = {"engine": "axon", "stage_engines": {"review": "claude-code"}}
+    ctx.flags = type("F", (), {"get": lambda self, k, d=None: flags.get(k, d)})()
+    tags = obs._run_tags(ctx, {"workstream_source": "label"})
+    assert {"engine:axon", "engine:claude-code", "engine:mixed"} <= set(tags)
+    meta = obs._engine_meta(ctx)
+    assert meta["launcher"] == "axon-ext" and "review=claude-code" in meta["engines"]

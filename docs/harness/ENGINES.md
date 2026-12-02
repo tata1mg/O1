@@ -285,7 +285,7 @@ The rfc-agent pipeline uses the same pieces through its own agent seam (`rfc_age
 | private `PI_CODING_AGENT_DIR` | none | Axon ignores the override; auth is Axon's encrypted session |
 | `PI_OFFLINE=1` | unset | gateway model discovery is a startup network call |
 | MCP refused | registered per session by `pi_ext/rfc-tools.js` (`pi.registerMcpServer`, `direct` exposure) | Pi 1.4 has built-in MCP; nothing is written to `~/.axon/pi/mcp.json` |
-| operator's own same-name server | read (never written) by `axon_agent.context_access()`; a `codemode` entry gets the `codemode` tool granted, and calls made from scripts are counted (D-25) | a file-configured server wins over an extension's registration |
+| operator's own same-name server | read (never written) by `axon_agent.context_access()`; a `codemode` entry gets the `codemode` tool granted, and calls made from scripts are counted (D-26) | a file-configured server wins over an extension's registration |
 | MCP tool names dropped | kept in `--tools`; listed as `granted_tools` for the guard | the guard otherwise default-denies them ("no policy rule") |
 | `--model` as given | Claude ids mapped to gateway ids by tier (flag `axon.models`) | the gateway serves no Claude models |
 | compaction off via settings | Axon's **threshold** compaction cancelled by `rfc-tools.js` (flag `axon.threshold_compaction`) | Axon enables early compaction for every session |
@@ -297,7 +297,7 @@ The rfc-agent pipeline uses the same pieces through its own agent seam (`rfc_age
 | Axon's session backup | Every agent is a backed-up session (full transcript). No supported headless opt-out yet |
 | Axon's terminal policy | Loaded alongside the guard. Stages give agents no bash, so it is mostly inert |
 | No steering channel | As `pi`: `--mode json` has no stdin turns; a `LOG` event records the drop |
-| Atlassian | Needs a one-time `axon pi mcp add atlassian --url https://mcp.atlassian.com/v1/mcp` and `axon pi mcp login atlassian`. rfc Scope on Axon then fetches Confluence/Jira through it (`scope/atlassian_axon.py`, decisions.md D-22), and `rfc_agent.axon_agent doctor` checks the sign-in. Not a harness-adapter feature: harness workflows don't use it |
+| Atlassian | Needs a one-time `axon pi mcp add atlassian --url https://mcp.atlassian.com/v2/mcp` and `axon pi mcp login atlassian`. rfc Scope on Axon then fetches Confluence/Jira through it (`scope/atlassian_axon.py`, decisions.md D-22), and `rfc_agent.axon_agent doctor` checks the sign-in. Not a harness-adapter feature: harness workflows don't use it |
 
 ---
 

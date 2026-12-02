@@ -149,7 +149,7 @@ Execute cases for: `$ARGUMENTS`
 4. **Run** in the background (`run_in_background`), one command starting with the label:
 
    ```
-   TASK="testing · execute · <kind>" uv run --project <PROJ> python -m workflows.testing.execute <same arguments>
+   TASK="testing · execute · <kind>" O1_LAUNCHER=claude-code uv run --project <PROJ> python -m workflows.testing.execute <same arguments>
    ```
 
    and in the same turn a **Monitor** (`timeout_ms` 1800000) on the run's activity log:

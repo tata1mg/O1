@@ -13,7 +13,7 @@ triage UI. Never triage findings yourself. No live feed.
 ```
 PROJ="${CLAUDE_PLUGIN_ROOT}"
 RUN=<the --run-dir value from $ARGUMENTS, made absolute>
-TASK="review · <run folder name>" uv run --project "$PROJ" python -m rfc_agent.review $ARGUMENTS --confirm-file > "$RUN/logs/review.out" 2>&1
+TASK="review · <run folder name>" O1_LAUNCHER=claude-code uv run --project "$PROJ" python -m rfc_agent.review $ARGUMENTS --confirm-file > "$RUN/logs/review.out" 2>&1
 ```
 
 If it exits 2 with `Langfuse tracing is required but the Langfuse keys are missing`, nothing ran: relay the message (add the keys to the config; `/rfc-agent:setup` fills them in).

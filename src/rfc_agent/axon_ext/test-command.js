@@ -315,9 +315,31 @@ export const HELP = [
 
 // ---- one launch: a detached harness child, its progress watcher, its end ------------------------------
 
+/** A log line as it may be shown in chat: secrets masked, length capped (the log mixes stdout and stderr). */
+export function clean(line, max = 300) {
+  const s = String(line)
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+\/=-]+/gi, "$1 ***")
+    .replace(/\b([\w.-]*(?:token|secret|password|passwd|api[_-]?key|authorization|cookie)[\w.-]*)(\s*[=:]\s*)("[^"]*"|'[^']*'|\S+)/gi, "$1$2***")
+    .replace(/\b(?:sk|pk|lf|ghp|gho|xox[bp])[-_][A-Za-z0-9_-]{12,}/g, "***");
+  return s.length > max ? `${s.slice(0, max)}…` : s;
+}
+
+/** Why a launch that ended badly ended: the STOP / error lines of its log (a wrong parameter names itself there),
+ *  else the exit code. null when it ended cleanly or the code is unknown (a run followed with /test attach). */
+export function stopReason(logFile, code, lines = 400, signal = null) {
+  if (signal) return `the process was stopped by ${signal} — see ${logFile}`;
+  if (code === 0 || code === null || code === undefined) return null;
+  const rows = tail(logFile, lines) || [];
+  const hits = rows.filter((l) => /\[\w+\] STOP: |: error: |PIPELINE CONFIG ERROR: |^Traceback|Error: /.test(l));
+  const why = hits.slice(-3).map((l) => clean(l.replace(/^.*?(\[\w+\] STOP: )/, "").trim()));
+  return why.length ? why.join("\n") : `the process ended with exit ${code} — see ${logFile}`;
+}
+
 class Job {
-  constructor({ dir, kind, label, child, pid, from, ctl, onDone }) {
-    Object.assign(this, { dir, kind, label, child, pid, ctl, onDone });
+  constructor({ dir, kind, label, child, pid, from, ctl, onDone, logFile }) {
+    Object.assign(this, { dir, kind, label, child, pid, ctl, onDone, logFile });
+    this.code = null;
+    this.signal = null;
     this.name = path.basename(dir);
     this.exited = false;
     this.lines = [];
@@ -325,7 +347,7 @@ class Job {
     this.progressAt = -1;
     this.t0 = Date.now();
     this.from = from || 0;
-    if (child) child.on("exit", () => (this.exited = true));
+    if (child) child.on("exit", (code, signal) => ((this.exited = true), (this.code = code), (this.signal = signal || null)));
     this.startWatcher(this.from);
   }
 
@@ -398,6 +420,11 @@ class Job {
     const ui = this.ctl.ui();
     ui?.setWidget(WIDGET, undefined);
     ui?.setStatus(WIDGET, undefined);
+    const why = this.logFile ? stopReason(this.logFile, this.code, 400, this.signal) : null;
+    if (why) {
+      ui?.notify(`test ${this.name}: stopped`, "error");
+      this.ctl.post(`test: ${this.label} stopped.\n${why}`);
+    }
     return this.onDone?.(this);
   }
 }
@@ -466,7 +493,7 @@ export default function make(pi, { project, uv = "uv" } = {}) {
     });
     fs.closeSync(fd);
     fs.writeFileSync(path.join(logs, PID_FILE), JSON.stringify({ pid: child.pid, kind, log: logName }));
-    const job = new Job({ dir, kind, label, child, pid: child.pid, from, ctl, onDone });
+    const job = new Job({ dir, kind, label, child, pid: child.pid, from, ctl, onDone, logFile: path.join(logs, logName) });
     jobs.set(dir, job);
     lastDir = dir;
     job.render();
@@ -861,6 +888,7 @@ export default function make(pi, { project, uv = "uv" } = {}) {
     lines.push("FAIL is a defect, BLOCKED is missing data or environment (see qa/prerequisites.md), ERROR is the harness. " +
       "Manual cases, and UI cases left for a person, are in the same Kiwi test run to execute by hand.");
     if (st.duration_s) lines.push(`Whole run: ${[fmtMin(st.duration_s), fmtCost(st.cost_usd)].filter(Boolean).join(", ")}.`);
+    if (st.trace_url) lines.push(`Trace: ${st.trace_id} · ${st.trace_url}`);
     post(lines.join("\n"));
   }
 
