@@ -91,12 +91,14 @@ def _models_row(cfg, s: dict) -> Row:
     return Row("Gateway models", PASS, f"{len(wanted)} mapped models are on the gateway")
 
 
-def _fleetlens_row(cfg) -> Row:
-    from .scope.context import health, spec_of
+def _context_row(cfg, needed: bool) -> Row:
+    if not needed:
+        return Row("Context layer", NA, "skipped (--no-context)")
+    from .axon_agent import resolve_context
 
-    ok, why = health(spec_of(cfg))
-    return Row("Context layer (fleetlens)", PASS if ok else FAIL, "answers" if ok else str(why),
-               "" if ok else "check the VPN and MCP.mcpServers.fleetlens in the config (CONFIG.md)")
+    binding = resolve_context(cfg, strict=True)
+    return Row("Context layer", PASS if binding.backend else FAIL, binding.why,
+               "" if binding.backend else "check AGENT.AXON.CONTEXT and the selected backend in CONFIG.md")
 
 
 def _atlassian_rows(cfg, s: dict, needed: bool) -> list[Row]:
@@ -264,14 +266,14 @@ def _extension_row() -> Row:
                "keep one: `axon pi list`, then `axon pi remove <source>` for the others, and `/reload`")
 
 
-def checks(cfg, *, atlassian: bool = True) -> list[Row]:
+def checks(cfg, *, atlassian: bool = True, context: bool = True) -> list[Row]:
     from . import axon_agent as ax
 
     s = ax.settings(cfg)
     rows = _axon_rows(cfg, s)
     if rows[0].status == FAIL:  # no Axon: the model, gateway and server checks cannot run
         return rows
-    rows += [_node_row(), _extension_row(), _models_row(cfg, s), _fleetlens_row(cfg)]
+    rows += [_node_row(), _extension_row(), _models_row(cfg, s), _context_row(cfg, context)]
     rows += _atlassian_rows(cfg, s, atlassian)
     rows += _config_rows(cfg, atlassian)
     rows += [_langfuse_row(cfg)]

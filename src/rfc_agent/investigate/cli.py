@@ -279,8 +279,19 @@ class Run:
     # ---- 1b ----
     def step_1b(self, reqs: dict, flows: dict) -> None:
         self.p.step("1b")
-        spec = _ctx_spec(self.cfg)
-        idx = repo_info.index_info(spec, flows, self.scope)
+        from ..axon_agent import engine_for, resolve_context
+        from ..context_backend import FLEETLENS
+
+        if engine_for("investigate", self.cfg) == "axon":
+            binding = resolve_context(self.cfg, self.dir)
+            if binding.fatal:
+                raise SystemExit(f"context layer unavailable: {binding.why}")
+            if binding.backend == FLEETLENS:
+                idx = repo_info.index_info(binding.fleetlens_http, flows, self.scope)
+            else:
+                idx = repo_info.mind1_index_info(binding.index, self.scope)
+        else:
+            idx = repo_info.index_info(_ctx_spec(self.cfg), flows, self.scope)
         (self.work / "index_age.json").write_text(json.dumps(idx, indent=2), encoding="utf-8")
         tracers = flows.get("tracers") or []
         readers = ui.plan_readers(self.dir, self.scope, flows, int(self.s["SCREENS_PER_READER"]))

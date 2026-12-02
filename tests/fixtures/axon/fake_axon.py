@@ -47,6 +47,12 @@ def main() -> int:
         return 2
     pi = argv[1:]
     prompt = sys.stdin.read()
+    if inventory := os.environ.get("RFC_MIND1_INVENTORY"):
+        # Optional, sanitized probe fixture; the default fake has no gateway. Do not touch stage argv dumps.
+        if data := os.environ.get("FAKE_AXON_MIND1"):
+            Path(inventory).write_text(data)
+            print(os.environ.get("FAKE_AXON_MIND1_STREAM", ""))
+        return 0
     resume = flag(pi, "--session")
     session_id = flag(pi, "--session-id") or (Path(resume).stem.split("_")[-1] if resume else "no-id")
     dump = os.environ.get("FAKE_AXON_ARGV")

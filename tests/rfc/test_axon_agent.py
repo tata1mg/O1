@@ -30,6 +30,9 @@ class Cfg:
 def _clean_engine_env(monkeypatch, tmp_path):
     # never the developer's own Axon mcp.json: a fleetlens entry there would change which tools agents get
     monkeypatch.setenv("PI_CODING_AGENT_DIR", str(tmp_path / "no-axon-home"))
+    from rfc_agent.scope import context
+
+    monkeypatch.setattr(context, "health", lambda spec: (bool(spec), "test FleetLens"))
     # setenv first so monkeypatch records the original state and restores it, even after apply_engine_args
     # (which writes os.environ directly, as the CLIs do) — otherwise an engine choice leaks into later tests
     for var in (ax.ENGINE_ENV, ax.STAGE_ENGINES_ENV):
@@ -682,4 +685,4 @@ def test_run_metrics_and_discovery_count_calls_made_from_a_script(tmp_path):
     assert context.successful_lookups(calls) == 1  # the failed find_symbol and the codemode call don't count
     text = stream.read_text()
     assert text.count('"mcp__fleetlens__') == 2
-    assert run_metrics.CONTEXT_SERVER == "fleetlens"
+    assert run_metrics.scan_stream(stream)["context_calls"] == 2
