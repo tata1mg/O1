@@ -41,6 +41,24 @@ def test_axon_problems_become_rows_with_their_fix(monkeypatch):
     assert [r.check for r in only] == ["Axon installed"] and only[0].status == FAIL and only[0].fix.startswith("install")
 
 
+def test_context_row_checks_the_selected_backend_and_can_be_skipped(monkeypatch):
+    from rfc_agent import axon_agent
+    from rfc_agent.context_backend import MIND1, Binding
+
+    calls = []
+
+    def resolve(cfg, *, strict):
+        calls.append(strict)
+        return Binding(MIND1, "Mind1 via gateway") if cfg else Binding(None, "Mind1 unavailable")
+
+    monkeypatch.setattr(axon_agent, "resolve_context", resolve)
+    assert dt._context_row(None, False).status == NA and not calls
+    assert dt._context_row(object(), True) == Row("Context layer", PASS, "Mind1 via gateway")
+    failed = dt._context_row(None, True)
+    assert failed.status == FAIL and failed.detail == "Mind1 unavailable" and failed.fix
+    assert calls == [True, True]
+
+
 def test_atlassian_row_names_the_v1_fix(monkeypatch):
     from rfc_agent.scope import atlassian_axon
 

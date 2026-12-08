@@ -980,7 +980,7 @@ const HELP = [
   "/rfc attach <run dir>                                     follow a run started elsewhere (or answer its pause)",
   "/rfc agents [name]                                        open every agent's live log fullscreen (also alt+a)",
   "/rfc feedback [--run-dir <run>] [up|down]                 rate a run (finished, stopped or failed); saved on its Langfuse trace",
-  "/rfc doctor                                               check Axon, models and fleetlens",
+  "/rfc doctor                                               check Axon, models and the RFC context layer",
   "Flags are the rfc CLI's: --jira, --repos, --no-figma, --preset, --ask, --ask-review, --yes, --langfuse-verbose, --engine, --stage-engine.",
 ].join("\n");
 
@@ -1243,7 +1243,8 @@ export default function make(pi, { project, uv = "uv" } = {}) {
       const full = withEngine(argv);
       if (usesAxon(full)) {
         ui.setWorkingMessage?.("rfc: checking Axon…");
-        const doc = ["python", "-m", "rfc_agent.axon_agent", "doctor"];
+        // The run resolves and verifies its own context backend once, respecting stage engines and resumes.
+        const doc = ["python", "-m", "rfc_agent.axon_agent", "doctor", "--no-context"];
         if (!needsAtlassian(full, ctx.cwd)) doc.push("--no-atlassian");
         const d = await uvRun(doc, ctx.cwd);
         ui.setWorkingMessage?.();

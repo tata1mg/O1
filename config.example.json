@@ -71,6 +71,8 @@
       "_comment": "Only read when a stage runs on axon. MODELS maps the stages' Claude models to gateway models, by tier (opus[1m], opus, sonnet, haiku) or by exact Claude id; `python -m rfc_agent.axon_agent models` prints the mapping. THRESHOLD_COMPACTION: allow Axon's early compaction (default false — it summarises evidence away). ATLASSIAN_SERVER: the Atlassian MCP server's name in Axon's mcp.json, used by Scope to fetch Confluence/Jira (default atlassian). RECONNECTS: how many times an agent is resumed in its own Pi session after a lost AI Gateway connection outlasts Pi's own retries (default 2).",
       "BIN": "axon",
       "ATLASSIAN_SERVER": "atlassian",
+      "_CONTEXT_note": "RFC context on Axon only: auto prefers gateway-managed Mind1 and can fall back to usable FleetLens. mind1 and fleetlens select a backend explicitly. Claude Code always uses FleetLens.",
+      "CONTEXT": "auto",
       "MODELS": {},
       "THRESHOLD_COMPACTION": false,
       "RECONNECTS": 2

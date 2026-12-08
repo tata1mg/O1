@@ -29,3 +29,7 @@ os.environ.setdefault("RFC_AGENT_GIT_REPOS_REMOTE", "")
 
 # The Mermaid parser is Node + an npm install: the suite never installs or runs it unless a test turns it on.
 os.environ.setdefault("RFC_AGENT_MERMAID_CHECK", "off")
+
+
+def pytest_addoption(parser):
+    parser.addoption("--pi-cli", default=None, help="Pi CLI JS path for the local Mind1 integration test")

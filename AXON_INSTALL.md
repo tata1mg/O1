@@ -42,8 +42,9 @@ For RFCs:
 | What | Why | Where to get it |
 |---|---|---|
 | An account on your team's **Confluence / Jira** site | PRDs and tickets are read from there | Your team |
-| The **team values**: Atlassian site, fleetlens URL, product surfaces, service inventory | Shared settings, not secret. Easiest: a teammate's `config.json` | A teammate |
-| The **fleetlens token** and its URL | Scope, Investigate and Review trace code across repos through it. Needs the VPN | The team vault |
+| The **team values**: Atlassian site, product surfaces, service inventory | Shared settings, not secret. Easiest: a teammate's `config.json` | A teammate |
+| **Mind1 access** on your Axon account | The default RFC context backend. No separate URL or token | Axon gateway admin |
+| The **FleetLens token** and URL (optional on Axon) | Fallback if Mind1 is unavailable, or for stages explicitly run on Claude Code | The team vault |
 | The **Figma desktop app**, signed in, with edit access to the PRD's Figma files | Only if PRDs link Figma designs | figma.com/downloads |
 
 For testing:
@@ -87,7 +88,7 @@ and that approving it is safe for the commands in this guide.
 | 3 The config file | yes | yes |
 | 4 Folders | `REPOS_ROOT` and `RUNS_ROOT` | `RUNS_ROOT` only (`REPOS_ROOT` too if they want Android) |
 | 5 Langfuse | yes | yes |
-| 6 Team values and fleetlens | yes | skip |
+| 6 Team values and RFC context (Mind1 or FleetLens) | yes | skip |
 | 7 Atlassian | yes | skip |
 | 8 Figma | if PRDs link designs | skip |
 | 9 Testing: Kiwi and Playwright | skip | yes |
@@ -247,9 +248,10 @@ uv run --project ~/.axon/pi/git/github.com/tata1mg/O1 python -c "from rfc_agent 
 `keys=MISSING` → **User:** run `open -t ~/.config/rfc-agent/config.json` for them and ask them to paste
 `LANGFUSE.PUBLIC_KEY` and `LANGFUSE.SECRET_KEY` from the team vault, and save. Then check again.
 
-### Step 6 — Team values and fleetlens (RFCs) — CRITICAL for RFCs
+### Step 6 — Team values and context access (RFCs)
 
-These are shared settings. A config copied from a teammate already has them.
+An Axon RFC uses Mind1 through the managed gateway by default (`AGENT.AXON.CONTEXT: "auto"`).
+No FleetLens URL or token is needed when Mind1 is accessible.
 
 **Check:** the Atlassian site is set:
 
@@ -257,16 +259,15 @@ These are shared settings. A config copied from a teammate already has them.
 uv run --project ~/.axon/pi/git/github.com/tata1mg/O1 python -c "from rfc_agent.config import get_config as g; s=g().get('ATLASSIAN.SITE') or ''; print(s if s and 'your-company' not in s else 'MISSING')"
 ```
 
-`MISSING` → ask for the team's Atlassian site (e.g. `https://<team>.atlassian.net`) and for the fleetlens URL, and
-write `ATLASSIAN.SITE` and `MCP.mcpServers.fleetlens.url` with a Python edit (rule 5). `SERVICES_MAP` is optional:
-without it the user names repos with `--repos`.
+`MISSING` → for Confluence or Jira PRDs, ask for the team's Atlassian site (e.g. `https://<team>.atlassian.net`)
+and write `ATLASSIAN.SITE` with a Python edit (rule 5). `SERVICES_MAP` is optional; repos can also be supplied
+with `--repos`.
 
-The fleetlens token is a secret. **User:** open `CFG` for them and ask them to set
-`MCP.mcpServers.fleetlens.headers` to `{"Authorization": "Bearer <token from the vault>"}`. It is verified in
-Step 11 (`/rfc doctor`, VPN on). Every field is described in [CONFIG.md](CONFIG.md).
-
-If the user has also added fleetlens to Axon themselves (`axon pi mcp list` shows `fleetlens`), leave it: their
-entry is used on Axon, with `direct` or `codemode` exposure, and `/rfc doctor` checks that one and says which.
+Step 11 (`/rfc doctor`) shows whether Mind1 is usable. If it isn't, ask the Axon gateway admin for access
+or configure FleetLens as a fallback. Configure FleetLens separately for any Claude Code stage that needs it.
+When using FleetLens, set `MCP.mcpServers.fleetlens.url` and have **the user** set its authorization header
+from the vault. An existing Axon `fleetlens` entry still takes precedence when FleetLens is selected. See
+[CONFIG.md](CONFIG.md).
 
 ### Step 7 — Atlassian (RFCs) — CRITICAL for Confluence and Jira PRDs
 
@@ -382,7 +383,7 @@ the user.
 **Check:**
 
 - RFCs: `uv run --project ~/.axon/pi/git/github.com/tata1mg/O1 python -m rfc_agent.axon_agent doctor` ends
-  `axon: READY`. It checks the Axon sign-in, the managed Pi version, the gateway models, fleetlens (VPN on) and the
+  `axon: READY`. It checks the Axon sign-in, managed Pi, gateway models, the selected RFC context layer and
   Atlassian sign-in; each problem is one `FAIL` line with its fix. (`/rfc doctor` in the session runs the same.)
 - Testing: the Step 9 check, without `--json`, ends with a line starting `TESTING READY`. Anything left in
   `to_set_up` or `errors` at the end is what BLOCKED names.
@@ -522,7 +523,7 @@ Effort maps to Pi's `--thinking` level of the same name.
 ### What is the same, and what isn't
 
 The same on both engines: one prompt per agent on stdin; built-in tools limited to what the stage allows (no
-shell, no web); fleetlens read-only tools; writes confined to each agent's own files; the write-time citation
+shell, no web); exact read-only Mind1 or FleetLens tools; writes confined to each agent's own files; the write-time citation
 check and the "wrap up" nudge at the call budget; resume across steps; and logs in the Claude stream format
 (`logs/<stage>.<label>.<step>.stream.jsonl`). Axon adds the raw Pi stream (`.pi.jsonl`) and Pi sessions under
 `logs/pi-sessions/`.
@@ -569,7 +570,7 @@ axon pi remove git:github.com/tata1mg/O1
 | `rfc: … uv` not found | Axon didn't get your shell's PATH. Set `RFC_AGENT_UV` to the output of `which uv`, then restart Axon |
 | `could not list gateway models` | Check `axon auth status` and the VPN, then `axon doctor` |
 | `Axon's Atlassian MCP server … is not signed in` | `axon pi mcp login atlassian` |
-| `context layer unavailable` / fleetlens FAIL | VPN on, and check the fleetlens URL and token in the config file |
+| `context layer unavailable` | Run `/rfc doctor`. For Mind1, check gateway access and exposure in Axon; for FleetLens, check VPN, URL and token |
 | `Langfuse observability is ON but the Langfuse keys are missing` | Paste the keys from the vault into the config file |
 | A repo shows `no access` or `clone failed` | Check you can `git clone` that repo yourself, and fix your git credentials for its host |
 | `/test`: `there is no Kiwi login` / `testing.storage is 'json'` | Step 9 above, or ask Axon to "set up test-agent" again |

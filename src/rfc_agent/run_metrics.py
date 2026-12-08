@@ -19,7 +19,8 @@ import re
 from datetime import UTC, datetime
 from pathlib import Path
 
-CONTEXT_SERVER = "fleetlens"  # the context layer; its tools reach agents as mcp__fleetlens__*
+from .context_backend import tool_metadata
+
 _TOKEN_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 _CHARS_PER_TOKEN = 4  # rough English/markdown estimate; the field name says "est"
 _EMPTY_RESULTS = {"", "[]", "{}", "null", "none"}
@@ -59,7 +60,6 @@ def scan_stream(path: Path) -> dict:
     }
     names: dict[str, str] = {}  # tool_use id -> tool name
     responses: set[str] = set()  # distinct model responses (Claude streams give each response one message id)
-    prefix = f"mcp__{CONTEXT_SERVER}__"
     with contextlib.suppress(OSError), path.open(encoding="utf-8", errors="replace") as f:
         for line in f:
             try:
@@ -88,7 +88,7 @@ def scan_stream(path: Path) -> dict:
                         ),
                     )
                 for b in msg.get("content") or []:
-                    if isinstance(b, dict) and b.get("type") == "tool_use" and str(b.get("name")).startswith(prefix):
+                    if isinstance(b, dict) and b.get("type") == "tool_use" and tool_metadata(str(b.get("name") or "")):
                         out["context_calls"] += 1
                         names[str(b.get("id"))] = str(b.get("name"))
             elif kind == "user":

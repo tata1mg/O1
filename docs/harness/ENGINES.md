@@ -290,6 +290,20 @@ The rfc-agent pipeline uses the same pieces through its own agent seam (`rfc_age
 | `--model` as given | Claude ids mapped to gateway ids by tier (flag `axon.models`) | the gateway serves no Claude models |
 | compaction off via settings | Axon's **threshold** compaction cancelled by `rfc-tools.js` (flag `axon.threshold_compaction`) | Axon enables early compaction for every session |
 
+### RFC context on Axon (D-27)
+
+This is an RFC pipeline feature, not a change to the generic testing harness adapter. With
+`AGENT.AXON.CONTEXT: "auto"`, RFC stages use the Mind1 tools on Axon’s managed `litellm` MCP server, with
+FleetLens as a fallback. The LiteLLM wire tool `mind1-find_symbol` becomes
+`mcp__litellm__mind1_find_symbol` in Pi grants, scripts and events. Exact tool names are both CLI-selected
+and guard-granted; `tool_search` and resource tools are excluded. Stages that do not use context explicitly
+exclude MCP and codemode. Claude Code still uses FleetLens.
+
+A bounded, no-session Axon probe verifies effective tool exposure and `get_index_info`. It does not
+read stored Axon credentials. The same binding is reused by Scope, Investigate and later Axon stages;
+resume rechecks it without switching backends. Translated events keep the actual MCP name plus the
+canonical operation for metrics. See [CONFIG.md](../../CONFIG.md).
+
 ### Known gaps
 
 | Gap | Behaviour |

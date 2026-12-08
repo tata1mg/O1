@@ -28,7 +28,7 @@ is the template; the install guides create your file from it and ask for what is
 | Key | What it is |
 |---|---|
 | `ATLASSIAN.SITE` | Your Atlassian site. Scope fetches Confluence and Jira from it |
-| `MCP.mcpServers.fleetlens.url` | The context layer's URL (see section 4) |
+| `MCP.mcpServers.fleetlens.url` | FleetLens URL for Claude Code or as an Axon fallback (see section 5) |
 | `SERVICES_MAP.REPO` / `PATH` | Where your repo-to-deployed-service inventory lives |
 | `GIT_REPOS_REMOTE` | The team's clone address with `{repo}` where the repo name goes, for example `git@bitbucket.org:<workspace>/{repo}.git` (copy it from any repo's Clone button). Scope clones the repos a PRD touches from it, and the Android setup clones `maestro-automation` from it. Leave empty to take it from the first git checkout in `REPOS_ROOT`. Env `RFC_AGENT_GIT_REPOS_REMOTE` wins |
 | `REPOS_EXCLUDE` | Repos Scope never offers (for example an evals repo holding model answers) |
@@ -108,10 +108,18 @@ Secrets for testing stay out of this file: the Kiwi password in `~/.tcms.conf`, 
   **Already on v1?** `axon pi mcp remove atlassian`, `axon pi mcp add atlassian --url https://mcp.atlassian.com/v2/mcp`,
   `axon pi mcp login atlassian`.
 
-**fleetlens** (the context layer; recommended). A plain HTTP MCP server under `MCP.mcpServers.fleetlens` (keep
-that name), set in `config.json` only: no `claude mcp add`. It needs network reachability (VPN if internal).
-Scope uses it to find the repos a PRD touches (about $0.50 and 90 seconds per run). Without it, pass the repos
-with `--repos a,b`.
+**RFC context.** `AGENT.AXON.CONTEXT` applies only to Axon stages:
+
+- `auto` (default): prefer Mind1 through Axon's gateway. If unavailable and FleetLens is usable, announce and
+  use FleetLens. A user-level FleetLens entry whose connection settings can only be resolved by Pi is not
+  selected automatically, since checking the O1 entry would not verify the server the agent actually uses.
+- `mind1`: require Mind1; never fall back. Axon's sign-in is enough once your key has Mind1 access.
+- `fleetlens`: use FleetLens on Axon without probing Mind1. Claude Code always uses FleetLens.
+
+FleetLens is an HTTP MCP entry under `MCP.mcpServers.fleetlens`. It needs network reachability (VPN if internal).
+With no usable context backend in `auto`, Scope can use manually supplied repos (`--repos a,b`). A run pins its
+selected Axon backend and exposure across resumes; start a new run to switch. `/rfc doctor` reports the backend
+and its effective access. The Mind1 probe uses a small gateway model, so it can incur a small charge.
 
 **bitbucket** (optional, Scope's fallback). When your service-inventory repo is not checked out and the 7-day
 cache is stale, Scope reads the file through this local stdio server from a `bitbucket-mcp` checkout (workspace is
@@ -143,7 +151,9 @@ Figma always runs the latest version. Scope then asks you to press one shortcut 
 | `context layer unavailable: … TLS failed` / `bad URL` | A certificate problem, or a malformed `url` | Fix the URL or the server's certificate; the VPN is not the cause |
 | `fleetlens: your Axon entry for fleetlens could not be checked` (doctor) | Your own Axon entry's headers use `!command`, or a `${VAR}` that isn't set | Set the variable, or check that entry yourself; Scope still runs and fails discovery if it can't reach fleetlens |
 | `context layer unavailable: your Axon entry for fleetlens …` | Your own `fleetlens` in `~/.axon/pi/mcp.json` is disabled, hidden, or has an exposure O1 doesn't support. It replaces O1's on Axon | Use `direct` or `codemode` exposure, or remove the entry |
-| `repo discovery failed (0 successful fleetlens lookups …)` | The discovery agent never got an answer from fleetlens, so it proposes nothing | Add repos on the confirm screen (`+name`); run `/rfc doctor` to see why |
+| `Mind1 isn't available in the Axon gateway tool list` | Mind1 is missing from the gateway catalog for this session | Check Mind1 access and exposure in Axon's `/mcp`; ask for a grant, or configure FleetLens |
+| `Axon disabled gateway MCP` | A gateway-wide refusal (e.g. no allowed MCP grants, IP restriction, budget) or disabled server | Check gateway access, network and budget in Axon |
+| `repo discovery failed (0 successful … lookups …)` | The discovery agent did not ground its suggestions in context results | Add repos on the confirm screen (`+name`); run `/rfc doctor` to see why |
 | Run refuses to start: Langfuse keys missing | Tracing is required | Add the keys from the vault |
 | `~/.tcms.conf is missing` / `testing.storage is 'json'` | Kiwi is not set up on this machine | Re-run the install guide for testing. You write `~/.tcms.conf` yourself |
 | `Kiwi … is unreachable` | VPN off, a wrong Kiwi URL or login, or Kiwi itself is down (a 502 or 503) | Check your Kiwi setup: the VPN is on, `kiwi_web` and `kiwi_user` in `TESTING` are right, and `~/.tcms.conf` has your url, username and password. Run `python -m workflows.testing.preflight testing` to see which check fails, then retry |

@@ -45,6 +45,31 @@ def index_info(spec: dict | None, flows: dict, scope: dict) -> dict[str, dict]:
     return out
 
 
+def mind1_index_info(index: dict | None, scope: dict) -> dict[str, dict]:
+    """Use build metadata from the Axon probe. A missing or truncated report does not mean no code index."""
+    index = index or {}
+    catalog = index.get("repositories")
+    commits = ({key.casefold(): value for key, value in catalog.items() if isinstance(key, str)}
+               if isinstance(catalog, dict) and catalog else None)
+    date = str(index.get("indexed_at") or "")[:19].replace("T", " ")
+    stamp = date if re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", date) else None
+    out = {}
+    for rec in scope.get("repos") or []:
+        repo = rec["repo"]
+        commit = commits.get(repo.casefold()) if commits is not None else None
+        # The repository inventory proves membership; it does not prove that Mind1 found any code symbols.
+        info = {"code_index": None, "age_note": "unknown"}
+        if isinstance(commit, str) and stamp:
+            info.update(indexed_at=stamp, age_note=f"index built {stamp[:16]}")
+            snapshot = str(rec.get("commit_date") or "")[:19].replace("T", " ")
+            if snapshot and snapshot > stamp:
+                info["age_note"] += " · older than snapshot — the code wins"
+        if isinstance(commit, str) and commit == rec.get("sha"):
+            info["age_note"] = "index matches the snapshot commit"
+        out[repo] = info
+    return out
+
+
 def entry_prepass(run_dir: Path, tracer: dict, flows: dict) -> Path | None:
     """rg for each hop's route-ish strings in the tracer's snapshots → facts/<tracer>.entry.json."""
     by_flow = {f.get("id"): f for f in flows.get("flows") or []}

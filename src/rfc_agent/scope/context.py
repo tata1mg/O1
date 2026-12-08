@@ -24,11 +24,12 @@ import time
 from pathlib import Path
 
 from .. import observe, stop_cause
+from ..context_backend import FLEETLENS, tool_metadata
 from ..mcp_tools import READONLY_TOOLS
 from ..services_map import load_map, repo_for_service
 from .repos import is_valid_repo_name
 
-SERVER = "fleetlens"  # the context layer's name under MCP.mcpServers; agents see its tools as mcp__fleetlens__*
+SERVER = FLEETLENS.server  # Claude and the legacy Axon path use this O1 config entry.
 MAX_REPOS = 15  # across both tiers
 DISCOVERY_MODEL = "claude-opus-5-5"  # config SCOPE.DISCOVERY_MODEL
 DISCOVERY_TIMEOUT_S = 600  # Sonnet took 85-125 s (20-35 tool calls); Opus is slower per turn
@@ -196,37 +197,42 @@ def _last_services_json(text: str) -> list[dict] | None:
 
 
 def discover(prd_text: str, cfg, spec: dict | None, log_dir: Path | None = None) -> dict:
-    """The discovery agent: whole PRD in, fleetlens read tools only, no built-in tools.
+    """The discovery agent: whole PRD in, context read tools only, no built-in tools.
     → {ok, services: [{service, tier, why}], cost_usd, seconds, tool_calls, lookups, error}.
     `ok` needs at least one successful context lookup: services named without one are guesses."""
     binary = str((cfg.get("AGENT.CLAUDE_BIN") if cfg else None) or "claude")
     model = str((cfg.get("SCOPE.DISCOVERY_MODEL") if cfg else None) or DISCOVERY_MODEL)
     out = {"ok": False, "services": [], "cost_usd": 0.0, "seconds": 0.0, "tool_calls": 0, "lookups": 0, "error": None}
-    if os.environ.get("RFC_AGENT_NO_REAL_CLAUDE") and Path(binary).name == "claude" and not Path(binary).is_file():
-        out["error"] = "test guard: not starting the real claude"
-        return out
-    own_dir = log_dir is None  # a scratch folder, removed below: it holds the token-bearing MCP config
+    on_axon = _on_axon(cfg)
+    if not on_axon:
+        if os.environ.get("RFC_AGENT_NO_REAL_CLAUDE") and Path(binary).name == "claude" and not Path(binary).is_file():
+            out["error"] = "test guard: not starting the real claude"
+            return out
+        if not spec:
+            out["error"] = "FleetLens is not configured"
+            return out
+    own_dir = log_dir is None
     log_dir = log_dir or Path(tempfile.mkdtemp(prefix="rfc-scope-discovery-"))
     log_dir.mkdir(parents=True, exist_ok=True)
-    mcp = log_dir / "scope.discovery.mcp.json"
-    if spec and not _on_axon(cfg):  # the Claude path's MCP config; on Axon the agent's own session has it
-        mcp.write_text(json.dumps({"mcpServers": {SERVER: spec}}, indent=2))
-        mcp.chmod(0o600)  # it carries the token
     body = re.sub(r"\A---\n.*?\n---\n", "", prd_text, count=1, flags=re.DOTALL)
     prompt = DISCOVERY_PROMPT.format(max_repos=MAX_REPOS) + body
-    cmd = [binary, "-p", "--model", model, "--tools", "", "--setting-sources", "",
-           "--strict-mcp-config", "--mcp-config", str(mcp),
-           "--output-format", "stream-json", "--verbose",
-           "--allowedTools", ",".join(f"mcp__{SERVER}__{t}" for t in READONLY_TOOLS[SERVER])]
+    engine = "Axon" if on_axon else "Claude"
     t0 = time.monotonic()
     usage: dict = {}
     calls: dict[str, dict] = {}
     try:
-        if _on_axon(cfg):
+        if on_axon:
             stream_text, _ = _axon_agent(prompt, model, cfg, log_dir, label="discovery", use_context=True,
                                          timeout_s=DISCOVERY_TIMEOUT_S)
-            p = subprocess.CompletedProcess(cmd, 0, stream_text, "")
+            p = subprocess.CompletedProcess([], 0, stream_text, "")
         else:
+            mcp = log_dir / "scope.discovery.mcp.json"
+            # This file carries the FleetLens token; give it a restricted mode before writing.
+            with os.fdopen(os.open(mcp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+                json.dump({"mcpServers": {SERVER: spec}}, f, indent=2)
+            cmd = [binary, "-p", "--model", model, "--tools", "", "--setting-sources", "",
+                   "--strict-mcp-config", "--mcp-config", str(mcp), "--output-format", "stream-json", "--verbose",
+                   "--allowedTools", ",".join(FLEETLENS.tools)]
             p = _run_live(cmd, prompt, log_dir)
         for line in p.stdout.splitlines():
             try:
@@ -237,14 +243,15 @@ def discover(prd_text: str, cfg, spec: dict | None, log_dir: Path | None = None)
                 if not isinstance(blk, dict):
                     continue
                 if blk.get("type") == "tool_use":
-                    calls[blk.get("id")] = {"name": blk.get("name"), "input": blk.get("input")}
+                    name = str(blk.get("name") or "")
+                    calls[blk.get("id")] = {"name": name, "input": blk.get("input"), **tool_metadata(name)}
                 elif blk.get("type") == "tool_result" and blk.get("tool_use_id") in calls:
                     calls[blk["tool_use_id"]].update(output=blk.get("content"), is_error=bool(blk.get("is_error")))
         result = _last_result(p.stdout)
         if result is None:
             raise ValueError(stop_cause.describe_missing_result(p.returncode, p.stderr))
         if result.get("is_error"):
-            raise ValueError(str(result.get("result") or result.get("subtype") or "claude reported an error"))
+            raise ValueError(str(result.get("result") or result.get("subtype") or f"{engine} reported an error"))
         out["cost_usd"] = round(float(result.get("total_cost_usd") or 0), 4)
         usage = result.get("usage") or {}
         services = _last_services_json(str(result.get("result") or ""))
@@ -253,7 +260,8 @@ def discover(prd_text: str, cfg, spec: dict | None, log_dir: Path | None = None)
         if not successful_lookups(calls):
             # an answer with no lookup behind it is the PRD's words guessed into service names (issue #16):
             # every one of eight such guesses was a repo that does not exist. Never shown as discovery.
-            raise ValueError(f"0 successful {SERVER} lookups ({len(calls)} tool call(s)) — the agent could not "
+            kind = "context" if on_axon else SERVER
+            raise ValueError(f"0 successful {kind} lookups ({len(calls)} tool call(s)) — the agent could not "
                              f"use the context layer, so its services would be guesses")
         out["services"] = sorted(services, key=lambda x: x["tier"] == "maybe")[:MAX_REPOS]  # stable: order kept
         out["ok"] = True
@@ -274,22 +282,9 @@ def discover(prd_text: str, cfg, spec: dict | None, log_dir: Path | None = None)
 def successful_lookups(calls: dict) -> int:
     """Context-layer calls that came back without an error. On Axon a call made from a codemode script
     is in the stream as its own tool_use/tool_result pair (PiToClaude), so it counts the same as a direct one."""
-    prefix = f"mcp__{SERVER}__"
     return sum(1 for c in calls.values()
-               if str(c.get("name") or "").startswith(prefix) and "output" in c and not c.get("is_error"))
-
-
-def _has_context(cfg, spec: dict | None) -> bool:
-    """Whether the discovery agent will have a context layer: O1's own config, or — on Axon — the operator's
-    own entry, which the health check and the agent's grants already accept (PR #31 review: an Axon-only
-    setup was reported healthy and then skipped discovery)."""
-    if spec:
-        return True
-    if not _on_axon(cfg):
-        return False
-    from ..axon_agent import context_access
-
-    return context_access(cfg)["mode"] != "off"
+               if tool_metadata(str(c.get("name") or "")).get("context_tool") not in (None, PROBE_TOOL)
+               and "output" in c and not c.get("is_error"))
 
 
 def _on_axon(cfg) -> bool:
@@ -314,7 +309,7 @@ def _last_result(text: str) -> dict | None:
 def _axon_agent(prompt: str, model: str, cfg, log_dir: Path | None, *, label: str, use_context: bool,
                 timeout_s: int) -> tuple[str, dict]:
     """One Scope helper agent on Axon (--engine axon): → (its Claude-shaped stream, the final `result` event).
-    Same prompt, no built-in tools, the fleetlens read tools."""
+    Same prompt, no built-in tools, the resolved backend's read tools."""
     from .. import axon_agent
     from ..investigate import agent as ag  # late: investigate.agent imports this module
     from ..investigate.progress import Progress
@@ -457,7 +452,7 @@ def gather(cfg, spec: dict | None, layer_ok: bool, prd_text: str, repos_root: Pa
     why: dict[str, list[str]] = {r: ["named by you (--repos)"] for r in named}
     sure = set(named)
     order = list(named)
-    disc = discover(prd_text, cfg, spec, log_dir) if (layer_ok and _has_context(cfg, spec)) else None
+    disc = discover(prd_text, cfg, spec, log_dir) if layer_ok and (spec or _on_axon(cfg)) else None
     keep = ("ok", "services", "error", "tool_calls", "lookups", "seconds", "cost_usd")
     meta.update(discovery=({k: disc[k] for k in keep}
                            if disc else None),
