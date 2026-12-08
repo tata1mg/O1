@@ -16,6 +16,9 @@
  *              commands/feedback.md asks, as Pi dialogs, and records them with `python -m rfc_agent.feedback`: this
  *              file only maps answers to that CLI's flags (feedbackArgs), it never scores anything.
  *
+ * Every headless agent is a card: the widget shows them compactly, and `/rfc agents` (or alt+a) opens a fullscreen
+ * view with each agent's whole log, live (agent-cards.js). /rfc messages in the conversation are styled the same way.
+ *
  * The child is detached and writes to files, so it outlives the Axon session; `/rfc attach <run dir>` picks a
  * running (or finished) run up again, including a pause that is still waiting.
  *
@@ -32,9 +35,14 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
+import { AgentViewer, cardsText, createCardStore, messageComponent, statusCost, widgetComponent, widgetLines, styler } from "./agent-cards.js";
+import { plain } from "./quiet-mode.js";
+
 const POLL_MS = 1000;
 const WIDGET = "rfc-agent";
 const MAX_LINES = 6;
+const SHORTCUT = "alt+a";
+const HINT = `${SHORTCUT} · /rfc agents`;
 
 // ---- pure helpers (tested under node) -----------------------------------------------------------------
 
@@ -142,6 +150,27 @@ export function progressText(line) {
   try {
     const t = JSON.parse(line).text;
     return typeof t === "string" && t.trim() ? t.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One agent from logs/status.json → a single widget row: "▶ lead · 18 calls · Grep 'x' in y". */
+export function agentRow(a, width = 110) {
+  const icon = { running: "▶", done: "✓", failed: "✗", error: "✗" }[a?.state] || "·";
+  const bits = [`${icon} ${a?.id ?? "agent"}`];
+  if (a?.state && a.state !== "running") bits.push(a.state);
+  if (a?.tool_calls != null) bits.push(`${a.tool_calls} calls`);
+  if (a?.last) bits.push(String(a.last).replace(/\s+/g, " "));
+  const t = bits.join(" · ");
+  return t.length > width ? t.slice(0, width - 1) + "…" : t;
+}
+
+/** logs/status.json → its object, or null while it is missing or half-written. */
+export function readStatus(file) {
+  try {
+    const st = JSON.parse(fs.readFileSync(file, "utf8"));
+    return st && typeof st === "object" ? st : null;
   } catch {
     return null;
   }
@@ -646,6 +675,21 @@ export function tail(file, n) {
   }
 }
 
+/** A run folder's pid: logs/run.pid ({"pid": …}, written by every launcher) or an older Axon run's bare
+ * logs/axon-rfc.pid; 0 when neither is there. */
+export function runPid(dir) {
+  const logs = path.join(dir, "logs");
+  try {
+    const pid = Number(JSON.parse(fs.readFileSync(path.join(logs, "run.pid"), "utf8"))?.pid);
+    if (pid) return pid;
+  } catch {}
+  try {
+    return Number(fs.readFileSync(path.join(logs, "axon-rfc.pid"), "utf8").trim()) || 0;
+  } catch {
+    return 0;
+  }
+}
+
 export function pidAlive(pid) {
   if (!pid) return false;
   try {
@@ -718,12 +762,24 @@ class Run {
     this.pending = new Map(); // answers path -> waiting info
     this.asking = false;
     this.t0 = Date.now();
+    this.status = null; // logs/status.json, the live per-agent state
+    this.statusKey = "";
+    this.store = createCardStore(runDir); // logs/agents/*.log, one card per headless agent
+    this.states = new Map(); // card name -> last seen state, to notice a failure once
+    this.widgetKey = `${WIDGET}:${runDir}`; // one widget per run, so two followed runs don't replace each other
+    this.widgetUi = null; // the ui the widget component was registered on
+    this.tui = null;
     if (child) {
       child.on("exit", (code) => {
         this.exited = true;
         this.exitCode = code;
       });
     }
+  }
+
+  /** "tui" gets the styled component widget; anything else (rpc, tests) gets plain lines. */
+  get mode() {
+    return this.getCtx()?.mode;
   }
 
   get ui() {
@@ -746,13 +802,43 @@ class Run {
     if (this.lines.length > MAX_LINES) this.lines.shift();
   }
 
+  /** What the widget shows: the stage, the agents' cards (this stage's, plus any still running), the latest updates. */
+  info() {
+    const st = this.status;
+    const stage = st?.stage || this.stage;
+    const cards = this.store.cards.filter((c) => c.state === "running" || c.stage === stage);
+    return {
+      name: this.name,
+      stage,
+      step: st?.step || "",
+      cards,
+      updates: this.lines,
+      elapsedMs: Date.now() - this.t0,
+      cost: statusCost(st),
+      hint: HINT,
+    };
+  }
+
   render() {
     const ui = this.ui;
     if (!ui) return;
-    const mins = Math.floor((Date.now() - this.t0) / 60000);
-    const head = `rfc · ${this.name} · ${this.stage} · ${this.agents} agent(s) started · ${mins} min`;
-    ui.setWidget(WIDGET, [head, ...this.lines.map((l) => "  " + l)]);
-    ui.setStatus(WIDGET, `rfc: ${this.stage}`);
+    const info = this.info();
+    const running = info.cards.filter((c) => c.state === "running").length;
+    const stage = [info.stage, info.step].filter(Boolean).join(" ");
+    if (this.mode === "tui") {
+      // One component, registered once per ui; it reads the live state on every render.
+      if (this.widgetUi !== ui) {
+        this.widgetUi = ui;
+        ui.setWidget(this.widgetKey, (tui, theme) => {
+          this.tui = tui;
+          return widgetComponent(() => this.info(), theme, () => tui?.terminal?.rows || process.stdout.rows || 40);
+        });
+      }
+      this.tui?.requestRender?.();
+    } else {
+      ui.setWidget(this.widgetKey, widgetLines({ ...info, rows: 40 }, 110, styler(null)));
+    }
+    ui.setStatus(this.widgetKey, `rfc: ${stage}${running ? ` · ${running} running` : ""}`);
   }
 
   poll() {
@@ -786,9 +872,27 @@ class Run {
         changed = true;
       }
     }
+    const st = readStatus(path.join(logs, "status.json"));
+    if (st) {
+      const key = JSON.stringify([st.stage, st.step, st.agents]);
+      if (key !== this.statusKey) {
+        this.statusKey = key;
+        this.status = st;
+        changed = true;
+      }
+    }
+    const alive = this.alive();
+    if (this.store.refresh(alive)) changed = true;
+    for (const c of this.store.cards) {
+      if (c.state === "failed" && this.states.get(c.name) !== "failed" && c.mtimeMs >= this.t0 - 2000) {
+        this.ui?.notify(`rfc: agent ${c.label} failed (${c.stage}) — ${HINT} opens its log`, "error");
+        this.push(`agent ${c.label} failed`);
+      }
+      this.states.set(c.name, c.state);
+    }
+    if (this.store.cards.some((c) => c.state === "running")) changed = true; // the clocks tick
     for (const ans of this.pending.keys()) if (fs.existsSync(ans)) this.pending.delete(ans);
     if (changed) this.render();
-    const alive = this.alive();
     // A proposal left by a process that is gone has nobody waiting for its answers.
     if (alive && this.pending.size && !this.asking) this.ask([...this.pending.values()][0]);
     return alive;
@@ -825,8 +929,8 @@ class Run {
     const body = this.closing.length
       ? this.closing.join("\n")
       : `the process ended${this.exitCode != null ? ` with exit ${this.exitCode}` : ""} — see ${path.join(this.dir, "logs", "run.out")}`;
-    ui?.setWidget(WIDGET, undefined);
-    ui?.setStatus(WIDGET, undefined);
+    ui?.setWidget(this.widgetKey, undefined);
+    ui?.setStatus(this.widgetKey, undefined);
     ui?.notify(`rfc ${this.name}: ${ok ? "done" : "stopped"}`, ok ? "info" : "error");
     const tail = ok
       ? "Read out/rfc.readable.md first; out/rfc.md is the full RFC with citations."
@@ -835,6 +939,7 @@ class Run {
       customType: "rfc-agent",
       content: `rfc-agent run ${this.dir}\n${body}\n${tail}`,
       display: true,
+      details: { kind: "finish", ok, runDir: this.dir },
     });
     // Once, like the Claude Code command: a run that ended either way can be rated (stopped and failed have their own questions).
     if (ui && this.offerRating) this.offerRating(this.dir).catch((e) => ui.notify(`rfc: rating failed (${e.message})`, "error"));
@@ -873,12 +978,15 @@ const HELP = [
   "/rfc --run-dir <run> [--from <stage>]                      continue a stopped run (or redo a stage onward)",
   "/rfc status [run dir]                                     a table of the running rfc runs: PRD, engine, status, stage, what each is doing",
   "/rfc attach <run dir>                                     follow a run started elsewhere (or answer its pause)",
+  "/rfc agents [name]                                        open every agent's live log fullscreen (also alt+a)",
   "/rfc feedback [--run-dir <run>] [up|down]                 rate a run (finished, stopped or failed); saved on its Langfuse trace",
   "/rfc doctor                                               check Axon, models and fleetlens",
   "Flags are the rfc CLI's: --jira, --repos, --no-figma, --preset, --ask, --ask-review, --yes, --langfuse-verbose, --engine, --stage-engine.",
 ].join("\n");
 
 export default function make(pi, { project, uv = "uv" } = {}) {
+  const say = (content, kind = "info", extra = {}) => pi.sendMessage({ customType: "rfc-agent", content, display: true, details: { kind, ...extra } });
+
   let latest = null; // the newest context: dialogs must use the live session's UI
   const runs = new Map();
   let timer = null;
@@ -982,7 +1090,56 @@ export default function make(pi, { project, uv = "uv" } = {}) {
       if (!dir) throw new Error("no rfc run is being followed in this session; pass run_dir");
       return { content: [{ type: "text", text: runSnapshot(dir) }], details: undefined };
     },
+    // Collapsed: one line (the full snapshot goes to the model either way); ctrl+o shows it all.
+    renderCall(args) {
+      return plain(`rfc_status${args?.run_dir ? " " + path.basename(String(args.run_dir)) : ""}`);
+    },
+    renderResult(result, options) {
+      const text = (result?.content || []).map((c) => c.text || "").join("\n");
+      if (options?.expanded) return plain(text);
+      const proc = /^process: (.+)$/m.exec(text)?.[1];
+      const stage = /"stage":\s*"([^"]*)"/.exec(text)?.[1];
+      return plain(`  ${[stage, proc].filter(Boolean).join(" · ") || "status"}`);
+    },
   });
+  pi.registerMessageRenderer?.("rfc-agent", (message, options, theme) => messageComponent(message, options, theme));
+
+  /** Open the fullscreen agent view for the followed run (or `dir`); a plain list where there is no custom UI. */
+  const openAgents = async (ctx, dir, select) => {
+    const ui = ctx?.ui;
+    const target = dir || watchedDir();
+    if (!target) {
+      ui?.notify("rfc: no run to show — start one with /rfc --prd …, or /rfc agents <run dir>", "warning");
+      return;
+    }
+    const live = runs.get(target);
+    const store = live?.store || createCardStore(target);
+    // A run this session isn't following (another Axon session's, or one started from the CLI) is alive while
+    // its pid is, so its unfinished agents show as running, not stopped.
+    const alive = () => (runs.get(target) ? runs.get(target).alive() : pidAlive(runPid(target)));
+    store.refresh(alive());
+    if (ctx?.mode !== "tui" || typeof ui?.custom !== "function") {
+      say(`rfc-agent run ${target}\n${cardsText(store.cards)}`, "info");
+      return;
+    }
+    await ui.custom(
+      (tui, theme, kb, done) => new AgentViewer({
+        tui, theme, kb, done, store, alive, select,
+        title: path.basename(target),
+        cost: (c) => readStatus(path.join(target, "logs", "status.json"))?.agents?.find((a) => a.card === c.name)?.cost_usd ?? null,
+      }),
+      { overlay: true, overlayOptions: { anchor: "top-left", width: "100%", maxHeight: "100%", margin: 0 } },
+    );
+  };
+
+  pi.registerShortcut?.(SHORTCUT, {
+    description: "rfc-agent: open every agent's live log fullscreen",
+    handler: async (ctx) => {
+      latest = ctx || latest;
+      await openAgents(latest);
+    },
+  });
+
   pi.on("session_shutdown", () => {
     if (timer) clearInterval(timer);
     timer = null;
@@ -993,7 +1150,7 @@ export default function make(pi, { project, uv = "uv" } = {}) {
   pi.registerCommand("rfc", {
     description: "rfc-agent: generate a tech RFC from a PRD (Scope → Summarize), agents on Axon",
     getArgumentCompletions: (prefix) =>
-      ["--prd ", "status ", "attach ", "doctor", "feedback ", "--run-dir ", "--from ", "--engine ", "--stage-engine ", "--ask", "--ask-review", "--yes"]
+      ["--prd ", "status ", "attach ", "agents", "doctor", "feedback ", "--run-dir ", "--from ", "--engine ", "--stage-engine ", "--ask", "--ask-review", "--yes"]
         .filter((c) => c.startsWith(prefix))
         .map((c) => ({ value: c, label: c.trim() })),
     handler: async (args, ctx) => {
@@ -1005,7 +1162,15 @@ export default function make(pi, { project, uv = "uv" } = {}) {
         return;
       }
       if (!argv.length || argv[0] === "help" || argv[0] === "--help") {
-        pi.sendMessage({ customType: "rfc-agent", content: HELP, display: true });
+        say(HELP, "help");
+        return;
+      }
+
+      if (argv[0] === "agents") {
+        // /rfc agents [run dir | agent name]: a folder opens that run, anything else selects an agent in the followed run.
+        const arg = argv[1];
+        const asDir = arg && fs.existsSync(path.join(path.resolve(ctx.cwd, arg), "logs")) ? path.resolve(ctx.cwd, arg) : null;
+        await openAgents(ctx, asDir, asDir ? undefined : arg);
         return;
       }
 
@@ -1013,7 +1178,7 @@ export default function make(pi, { project, uv = "uv" } = {}) {
         ui.setWorkingMessage?.("rfc: checking Axon…");
         const r = await uvRun(["python", "-m", "rfc_agent.axon_agent", "doctor", "--table"], ctx.cwd);
         ui.setWorkingMessage?.();
-        pi.sendMessage({ customType: "rfc-agent", content: (r.out + r.err).trim(), display: true });
+        say((r.out + r.err).trim(), "doctor");
         return;
       }
 
@@ -1083,7 +1248,7 @@ export default function make(pi, { project, uv = "uv" } = {}) {
         const d = await uvRun(doc, ctx.cwd);
         ui.setWorkingMessage?.();
         if (d.code !== 0) {
-          pi.sendMessage({ customType: "rfc-agent", content: `rfc: not started — Axon preflight failed\n${(d.out + d.err).trim()}`, display: true });
+          say(`rfc: not started — Axon preflight failed\n${(d.out + d.err).trim()}`, "error");
           return;
         }
       }
@@ -1124,12 +1289,9 @@ export default function make(pi, { project, uv = "uv" } = {}) {
         } catch {}
       }
       watch(run);
-      pi.sendMessage({
-        customType: "rfc-agent",
-        content: `rfc-agent started (typically 30–60 min): ${runDir}\nProgress shows above the editor; pauses open as questions here. ` +
-          `It keeps running if you quit Axon — /rfc attach ${runDir} picks it up again.`,
-        display: true,
-      });
+      say(`rfc-agent run ${runDir}\nstarted (typically 30–60 min). Each agent shows as a card above the editor; ` +
+        `${SHORTCUT} or /rfc agents opens them fullscreen, live. Pauses open as questions here.\n` +
+        `It keeps running if you quit Axon — /rfc attach ${runDir} picks it up again.`, "start", { runDir });
     },
   });
 }

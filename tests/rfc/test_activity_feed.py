@@ -57,6 +57,16 @@ def test_progress_writes_the_feed_and_the_sessions(tmp_path):
     assert agent["last"] == "Grep 'refund'" and agent["session_id"] == "s-9"
 
 
+def test_status_cost_adds_up_a_resumed_agents_calls(tmp_path):
+    """Each resumed call reports only what it added; status.json shows the agent's whole cost."""
+    p = Progress(tmp_path, stage="revise")
+    p.agent("lead", state="done", add_cost_usd=1.25)
+    p.agent("lead", state="done", add_cost_usd=0.5)
+    p.agent("R1", state="done", cost_usd=0.75)  # a caller that already sums its attempts
+    agents = {a["id"]: a for a in json.loads((tmp_path / "logs" / "status.json").read_text())["agents"]}
+    assert agents["lead"]["cost_usd"] == 1.75 and agents["R1"]["cost_usd"] == 0.75
+
+
 def test_each_agent_gets_its_own_card_log(tmp_path):
     p = Progress(tmp_path, stage="review")
     p.tick("R1", "start", {"session_id": "s-9", "model": "m", "log": "review.R1.run"})
