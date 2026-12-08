@@ -675,6 +675,21 @@ export function tail(file, n) {
   }
 }
 
+/** A run folder's pid: logs/run.pid ({"pid": …}, written by every launcher) or an older Axon run's bare
+ * logs/axon-rfc.pid; 0 when neither is there. */
+export function runPid(dir) {
+  const logs = path.join(dir, "logs");
+  try {
+    const pid = Number(JSON.parse(fs.readFileSync(path.join(logs, "run.pid"), "utf8"))?.pid);
+    if (pid) return pid;
+  } catch {}
+  try {
+    return Number(fs.readFileSync(path.join(logs, "axon-rfc.pid"), "utf8").trim()) || 0;
+  } catch {
+    return 0;
+  }
+}
+
 export function pidAlive(pid) {
   if (!pid) return false;
   try {
@@ -751,6 +766,7 @@ class Run {
     this.statusKey = "";
     this.store = createCardStore(runDir); // logs/agents/*.log, one card per headless agent
     this.states = new Map(); // card name -> last seen state, to notice a failure once
+    this.widgetKey = `${WIDGET}:${runDir}`; // one widget per run, so two followed runs don't replace each other
     this.widgetUi = null; // the ui the widget component was registered on
     this.tui = null;
     if (child) {
@@ -813,16 +829,16 @@ class Run {
       // One component, registered once per ui; it reads the live state on every render.
       if (this.widgetUi !== ui) {
         this.widgetUi = ui;
-        ui.setWidget(WIDGET, (tui, theme) => {
+        ui.setWidget(this.widgetKey, (tui, theme) => {
           this.tui = tui;
           return widgetComponent(() => this.info(), theme, () => tui?.terminal?.rows || process.stdout.rows || 40);
         });
       }
       this.tui?.requestRender?.();
     } else {
-      ui.setWidget(WIDGET, widgetLines({ ...info, rows: 40 }, 110, styler(null)));
+      ui.setWidget(this.widgetKey, widgetLines({ ...info, rows: 40 }, 110, styler(null)));
     }
-    ui.setStatus(WIDGET, `rfc: ${stage}${running ? ` · ${running} running` : ""}`);
+    ui.setStatus(this.widgetKey, `rfc: ${stage}${running ? ` · ${running} running` : ""}`);
   }
 
   poll() {
@@ -913,8 +929,8 @@ class Run {
     const body = this.closing.length
       ? this.closing.join("\n")
       : `the process ended${this.exitCode != null ? ` with exit ${this.exitCode}` : ""} — see ${path.join(this.dir, "logs", "run.out")}`;
-    ui?.setWidget(WIDGET, undefined);
-    ui?.setStatus(WIDGET, undefined);
+    ui?.setWidget(this.widgetKey, undefined);
+    ui?.setStatus(this.widgetKey, undefined);
     ui?.notify(`rfc ${this.name}: ${ok ? "done" : "stopped"}`, ok ? "info" : "error");
     const tail = ok
       ? "Read out/rfc.readable.md first; out/rfc.md is the full RFC with citations."
@@ -1098,7 +1114,9 @@ export default function make(pi, { project, uv = "uv" } = {}) {
     }
     const live = runs.get(target);
     const store = live?.store || createCardStore(target);
-    const alive = () => (runs.get(target) ? runs.get(target).alive() : false);
+    // A run this session isn't following (another Axon session's, or one started from the CLI) is alive while
+    // its pid is, so its unfinished agents show as running, not stopped.
+    const alive = () => (runs.get(target) ? runs.get(target).alive() : pidAlive(runPid(target)));
     store.refresh(alive());
     if (ctx?.mode !== "tui" || typeof ui?.custom !== "function") {
       say(`rfc-agent run ${target}\n${cardsText(store.cards)}`, "info");

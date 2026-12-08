@@ -31,9 +31,14 @@ class Progress:
             self.state["step"] = step
         self._flush(force=True)
 
-    def agent(self, label: str, **fields) -> None:
+    def agent(self, label: str, *, add_cost_usd: float | None = None, **fields) -> None:
+        """Update one agent's entry. `add_cost_usd` adds one call's cost to the agent's running `cost_usd`, so a
+        retried or resumed agent (whose calls each report only what they added) shows its whole cost."""
         with self._lock:
-            self.state["agents"].setdefault(label, {"id": label}).update(fields)
+            a = self.state["agents"].setdefault(label, {"id": label})
+            a.update(fields)
+            if add_cost_usd is not None:
+                a["cost_usd"] = round((a.get("cost_usd") or 0) + add_cost_usd, 3)
         self._flush(force=fields.get("state") is not None)
 
     def tick(self, label: str, kind: str, data: dict) -> None:  # on_event callback for agent.run

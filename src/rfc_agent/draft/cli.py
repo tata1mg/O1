@@ -111,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
                 "stream": Path(r.stream).name,
             }
         )
-        prog.agent("lead", state="done" if r.ok else "failed", seconds=r.seconds, cost_usd=round(r.cost_usd, 3))
+        prog.agent("lead", state="done" if r.ok else "failed", seconds=r.seconds, add_cost_usd=r.cost_usd)
         return r
 
     rfc_path, cov_path = run_dir / "out" / "rfc.md", run_dir / "out" / "coverage.json"

@@ -190,5 +190,30 @@ check("/rfc agents <run dir> opens the fullscreen view", customCalls === 1);
 await commands.rfc.handler(`agents ${run}`, { ...ctx, mode: "rpc", ui: { ...ui, custom: undefined } });
 check("without a custom UI /rfc agents posts the list as text", messages.some((m) => /✓ T1 \(tracer\)/.test(m.content)), messages);
 
+// ---- log text is shown as text: escape sequences and control bytes never reach the terminal
+const dirty = c.parseCardLog(`12:00:00  💬 hi \x1b[31mred\x1b[0m\x07 a\tb\r\n12:00:01  #1 Read \x1b]0;title\x07x.py`);
+check("parseCardLog strips escape sequences and control bytes", dirty[0].text === "hi red a  b" && dirty[1].target === "x.py", dirty);
+
+// ---- a run this session isn't following is live while its pid is (run.pid from any launcher)
+const other = path.join(scratch, "other");
+fs.mkdirSync(path.join(other, "logs", "agents"), { recursive: true });
+fs.writeFileSync(path.join(other, "logs", "agents", "investigate.T9.run.log"), `${t(20)}  ▶ investigate · T9 started · model m · session s\n${t(10)}  #1 Read a.py\n`);
+const rpc = { ...ctx, mode: "rpc", ui: { ...ui, custom: undefined } };
+const lastMsg = () => messages[messages.length - 1]?.content || "";
+await commands.rfc.handler(`agents ${other}`, rpc);
+check("untracked run with no pid file: unfinished agents are stopped", /T9 \(tracer\) stopped/.test(lastMsg()), lastMsg());
+fs.writeFileSync(path.join(other, "logs", "run.pid"), JSON.stringify({ pid: process.pid }));
+check("runPid reads logs/run.pid", cmd.runPid(other) === process.pid && cmd.runPid(run) === 1);
+await commands.rfc.handler(`agents ${other}`, rpc);
+check("untracked run whose pid is alive: unfinished agents are running", /T9 \(tracer\) running/.test(lastMsg()), lastMsg());
+
+// ---- two followed runs each get their own widget
+const keys = new Set();
+const ui2 = { ...ui, custom: undefined, setWidget: (k) => keys.add(k), setStatus() {} };
+const rpc2 = { ...ctx, mode: "rpc", ui: ui2 };
+await commands.rfc.handler(`attach ${run}`, rpc2);
+await commands.rfc.handler(`attach ${other}`, rpc2);
+check("each followed run has its own widget key", keys.size === 2 && [...keys].some((k) => k.endsWith(run)) && [...keys].some((k) => k.endsWith(other)), [...keys]);
+
 console.log(JSON.stringify({ ok: failures.length === 0, failures }));
 process.exit(0);

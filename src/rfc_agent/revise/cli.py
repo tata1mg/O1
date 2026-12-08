@@ -192,7 +192,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             if r.session_id:
                 lead_session_file.write_text(r.session_id)
-            prog.agent("lead", state="done" if r.ok else "failed", seconds=r.seconds, cost_usd=round(r.cost_usd, 3))
+            prog.agent("lead", state="done" if r.ok else "failed", seconds=r.seconds, add_cost_usd=r.cost_usd)
             rs["fixed"] = "done"
             save()
         fixes_md = (

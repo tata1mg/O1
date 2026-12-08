@@ -69,6 +69,9 @@ export function styler(theme) {
 
 const ANSI = /\x1b\[[0-9;:]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
 export const stripAnsi = (s) => String(s ?? "").replace(ANSI, "");
+const CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
+/** One log line as plain text: escape sequences and other control bytes removed, tabs as two spaces. */
+export const plainText = (s) => stripAnsi(s).replace(/\t/g, "  ").replace(CONTROL, "");
 
 /** Cut plain text to `w` columns, ending in … when something was cut. */
 export function cut(text, w) {
@@ -177,7 +180,9 @@ const TS = /^(\d\d:\d\d:\d\d)  (.*)$/;
 /** logs/agents/*.log text → events: start | tool | text | end | note, each with its clock time. */
 export function parseCardLog(text) {
   const events = [];
-  for (const raw of String(text || "").split("\n")) {
+  for (const line of String(text || "").split("\n")) {
+    // Agent messages and tool targets are shown as text: no byte of theirs reaches the terminal as a control.
+    const raw = plainText(line);
     if (!raw.trim()) continue;
     const m = TS.exec(raw);
     if (!m) {
@@ -262,8 +267,9 @@ export function clockMs(hms, now = Date.now()) {
 
 /**
  * Reads logs/agents/*.log (cached by size and mtime, so polling every second is cheap) into cards.
- * `refresh(alive)` returns the cards, oldest first; a log with no "■" line is `running` while the run's
- * process is alive and `stopped` once it is not.
+ * `refresh(alive)` rebuilds `store.cards` (oldest first) and returns whether the cards changed (a card added, or
+ * one's state or size); a log with no "■" line is `running` while the run's process is alive and `stopped` once
+ * it is not.
  */
 export function createCardStore(runDir) {
   const dir = path.join(runDir, "logs", "agents");
