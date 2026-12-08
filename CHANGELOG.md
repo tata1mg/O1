@@ -3,6 +3,16 @@
 All notable changes to this project. Format follows [Keep a Changelog](https://keepachangelog.com/);
 versions match `.claude-plugin/plugin.json`.
 
+## Unreleased
+
+### Added
+
+- **Agent cards in Axon.** Each headless agent of a `/rfc` run is a card above the editor: state, calls, time,
+  its last action, or the files it wrote when done. `/rfc agents [agent | run folder]` (or `alt+a`) opens every
+  agent's whole log fullscreen: a sidebar of agents, the selected one's tool calls and thoughts, live while it
+  runs, scrollable. A failed agent raises a notice. The `/rfc` messages in the conversation (started, finished,
+  stopped, help, doctor) are styled. Reads the same `logs/agents/*.log` Claude Code's cards use.
+
 ## 0.3.0
 
 Review feedback from running rfc-agent on Axon (#14, #15, #18, #19, #29, #30). test-agent is **0.9.1** (the parameter-error

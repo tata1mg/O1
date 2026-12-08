@@ -78,7 +78,7 @@ class Run:
             r.label,
             state="done" if r.ok else "failed",
             seconds=r.seconds,
-            cost_usd=round(r.cost_usd, 3),
+            add_cost_usd=r.cost_usd,
             tool_calls=r.tool_calls,
         )
 

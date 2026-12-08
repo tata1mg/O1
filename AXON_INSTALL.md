@@ -407,8 +407,16 @@ In Axon:
 Add `--jira <KEY>` if there's a ticket. Every flag the `rfc` command takes works here (`--repos`, `--no-figma`,
 `--ask`, `--ask-review`, `--yes`, …).
 
-- **It runs for 30–60 minutes in the background.** Progress shows above the editor: stage, milestones, agents
-  started.
+- **It runs for 30–60 minutes in the background.** Progress shows above the editor: the stage, a card per agent
+  (state, calls, time, its last action, or the files it wrote once done) and the latest updates.
+- **Watch the agents.** `/rfc agents` (or `alt+a`) opens every agent fullscreen: a sidebar of all agents and the
+  selected agent's log (every call and message; a very long tool target is cut to six lines), live while it runs.
+  `←`/`→` pick an agent, `↑`/`↓`/`PgUp`/`PgDn` scroll, `g`/`G` jump to the top/end, `f` toggles following the
+  tail, `esc` closes. `/rfc agents T2` opens straight on an agent; `/rfc agents <run folder>` opens the agents of
+  any run, finished or still running elsewhere. It reads the same `logs/agents/*.log` Claude Code's cards use.
+- **Quiet tool rows.** In Axon, the read, write, edit, grep, find, ls and codemode tool rows show only
+  their call (and the first line of an error); `ctrl+o` expands one. Bash output is unchanged. Set
+  `RFC_AGENT_QUIET=0` before launching Axon to see full tool output.
 - **It pauses to ask you questions.** First which repos, pages and Figma sections are in scope, later a few
   questions about the requirements. They open as questions in the session. To answer a list, pick rows to tick
   or untick them, then `✔ Done`. Nothing moves until you answer.
