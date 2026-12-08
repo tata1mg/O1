@@ -68,7 +68,12 @@ def test_test_command_end_to_end(tmp_path):
 @pytest.mark.skipif(NODE is None, reason="node not on PATH")
 def test_quiet_mode_collapses_builtin_tool_rows():
     out = subprocess.run(
-        [NODE, str(FIX / "quiet_mode_cases.mjs"), str(axon_agent.RFC_COMMAND_JS.with_name("quiet-mode.js")), str(axon_agent.RFC_COMMAND_JS)],
+        [
+            NODE,
+            str(FIX / "quiet_mode_cases.mjs"),
+            str(axon_agent.RFC_COMMAND_JS.with_name("quiet-mode.js")),
+            str(axon_agent.RFC_COMMAND_JS),
+        ],
         capture_output=True, text=True, timeout=30,
     )
     assert out.returncode == 0, out.stderr
@@ -107,7 +112,13 @@ def test_agent_cards_and_fullscreen_viewer(tmp_path):
     """Cards parsed from logs/agents/*.log, the widget, the fullscreen viewer's keys and scrolling, styled messages."""
     ext = axon_agent.RFC_COMMAND_JS.parent
     out = subprocess.run(
-        [NODE, str(FIX / "agent_cards_cases.mjs"), str(ext / "agent-cards.js"), str(axon_agent.RFC_COMMAND_JS), str(tmp_path)],
+        [
+            NODE,
+            str(FIX / "agent_cards_cases.mjs"),
+            str(ext / "agent-cards.js"),
+            str(axon_agent.RFC_COMMAND_JS),
+            str(tmp_path),
+        ],
         capture_output=True, text=True, timeout=60,
     )
     assert out.returncode == 0, out.stderr
