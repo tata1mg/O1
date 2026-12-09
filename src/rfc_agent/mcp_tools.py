@@ -81,8 +81,8 @@ READONLY_TOOLS: dict[str, tuple[str, ...]] = {
         "list_commits",
         "get_commit",
     ),
-    # the context layer (replaced context-service 2026-10-12). Every tool fleetlens 1.30 ships is a read.
-    "fleetlens": (
+    # Approved read-only operations on Mind1, shared by the HTTP and gateway bindings.
+    "mind1": (
         "get_service_graph",
         "list_services",
         "get_index_info",

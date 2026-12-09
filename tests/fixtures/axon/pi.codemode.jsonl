@@ -4,10 +4,10 @@
 {"type": "message_end", "message": {"role": "user", "content": [{"type": "text", "text": "prompt"}]}}
 {"type": "message_end", "message": {"role": "assistant", "provider": "litellm", "model": "openai/gpt-6.1-terra", "content": [{"type": "toolCall", "id": "cm1", "name": "codemode", "arguments": {"code": "..."}}], "usage": {"input": 100, "output": 10, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 110, "cost": {"input": 0.01, "output": 0.01, "cacheRead": 0, "cacheWrite": 0, "total": 0.02}}, "stopReason": "toolUse"}}
 {"type": "tool_execution_start", "toolCallId": "cm1", "toolName": "codemode", "args": {"code": "..."}}
-{"type": "tool_execution_start", "toolCallId": "cm1/1", "toolName": "mcp__fleetlens__get_service_graph", "args": {"service": "svc_a"}, "parentToolCallId": "cm1"}
-{"type": "tool_execution_start", "toolCallId": "cm1/2", "toolName": "mcp__fleetlens__find_symbol", "args": {"query": "x"}, "parentToolCallId": "cm1"}
-{"type": "tool_execution_end", "toolCallId": "cm1/1", "toolName": "mcp__fleetlens__get_service_graph", "result": {"content": [{"type": "text", "text": "graph"}]}, "isError": false, "durationMs": 5, "parentToolCallId": "cm1"}
-{"type": "tool_execution_end", "toolCallId": "cm1/2", "toolName": "mcp__fleetlens__find_symbol", "result": {"content": [{"type": "text", "text": "not found"}]}, "isError": true, "durationMs": 5, "parentToolCallId": "cm1"}
+{"type": "tool_execution_start", "toolCallId": "cm1/1", "toolName": "mcp__mind1__get_service_graph", "args": {"service": "svc_a"}, "parentToolCallId": "cm1"}
+{"type": "tool_execution_start", "toolCallId": "cm1/2", "toolName": "mcp__mind1__find_symbol", "args": {"query": "x"}, "parentToolCallId": "cm1"}
+{"type": "tool_execution_end", "toolCallId": "cm1/1", "toolName": "mcp__mind1__get_service_graph", "result": {"content": [{"type": "text", "text": "graph"}]}, "isError": false, "durationMs": 5, "parentToolCallId": "cm1"}
+{"type": "tool_execution_end", "toolCallId": "cm1/2", "toolName": "mcp__mind1__find_symbol", "result": {"content": [{"type": "text", "text": "not found"}]}, "isError": true, "durationMs": 5, "parentToolCallId": "cm1"}
 {"type": "tool_execution_end", "toolCallId": "cm1", "toolName": "codemode", "result": {"content": [{"type": "text", "text": "Script completed"}]}, "isError": false, "durationMs": 9}
 {"type": "message_end", "message": {"role": "toolResult", "toolCallId": "cm1", "toolName": "codemode", "content": [{"type": "text", "text": "Script completed"}], "isError": false}}
 {"type": "turn_end"}

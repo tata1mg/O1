@@ -1,6 +1,6 @@
 """Scope's whole flow (`python -m rfc_agent.scope`) with a local PRD file and throwaway git remotes.
 
-Nothing here touches the network or a model: no `fleetlens` is configured, so the context layer reports itself
+Nothing here touches the network or a model: no `mind1` is configured, so the context layer reports itself
 unavailable and the discovery agent never starts.
 """
 
@@ -63,7 +63,7 @@ def test_local_prd_runs_end_to_end_and_writes_every_artifact(tmp_path, cfg, prd)
     assert code == 0
 
     scope = json.loads((run / "scope.json").read_text(encoding="utf-8"))
-    assert scope["context_layer"]["ok"] is False  # no fleetlens configured
+    assert scope["context_layer"]["ok"] is False  # no mind1 configured
     [repo] = scope["repos"]
     assert repo["repo"] == "svc" and repo["source"] == "snapshot" and repo["branch"] == "main"
     assert repo["why"] == ["named by you (--repos)"]
@@ -256,6 +256,7 @@ def test_no_figma_anywhere_asks_the_design_question_before_figma_runs(tmp_path, 
 
 
 def test_a_link_added_at_the_design_question_is_used_and_recorded(tmp_path, cfg, prd, monkeypatch):
+    monkeypatch.setattr(scope_cli.figma, "CACHE", tmp_path / "figma-cache")
     link = "https://www.figma.com/design/uwvYvW3cBm2DNKXgfIUXC5?node-id=0-1"
     monkeypatch.setattr(scope_cli.confirm, "ask_design", lambda *a, **k: link)
     monkeypatch.setattr(scope_cli.figma, "ensure_plugin", lambda: (False, "m", []))

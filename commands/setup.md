@@ -9,7 +9,7 @@ plugin's harness, config and tracing, so testing needs the shared steps below to
 run the checks, fix what you can, and ask the user only for what you can't know or do.
 
 `PROJ="${CLAUDE_PLUGIN_ROOT}"` · `CFG=~/.config/rfc-agent/config.json` — everything the user supplies: team values
-(Atlassian site, fleetlens URL, Bitbucket workspace, service inventory, Langfuse host),
+(Atlassian site, Bitbucket workspace, service inventory, Langfuse host),
 their folders, keys and tokens. Settings resolve: env var > `CFG` > the plugin's `$PROJ/config.harness.json` (the
 harness's own working values; read-only — never edit it, an update replaces the plugin).
 
@@ -48,7 +48,7 @@ If the user already said (the install guide passes it on: "for testing", "for RF
 |---|---|---|
 | 1 Tools · 2 CLI sign-in · 3 Config · 8 Langfuse | CRITICAL | CRITICAL |
 | 4 Folders | CRITICAL | RUNS_ROOT only |
-| 5 Repo access · 6 Atlassian · 7 fleetlens · 9 Figma | as below | skipped |
+| 5 Repo access · 6 Atlassian · 7 Mind1 · 9 Figma | as below | skipped |
 | 10 Testing (Kiwi, Playwright) | skipped | CRITICAL |
 | 11 Android | skipped | OPTIONAL, asked |
 
@@ -94,7 +94,7 @@ rfc-agent config.json to start from?" (only its team values are reusable; their 
   steps ask for every value it still lacks.
 - Yes → ask for its path, copy it to `~/.config/rfc-agent/config.json`, then with a Python edit (rule 5) blank
   every personal value it carries: `REPOS_ROOT`, `RUNS_ROOT`, `LANGFUSE.PUBLIC_KEY` / `SECRET_KEY`,
-  `MCP.mcpServers.fleetlens.headers`, the `bitbucket` server's `args` and `BITBUCKET_USERNAME` /
+  `MCP.mcpServers.mind1.headers`, the `bitbucket` server's `args` and `BITBUCKET_USERNAME` /
   `BITBUCKET_APP_PASSWORD`, `OBS.USER_ID`. The later steps fill them in.
 
 Then `chmod 600 ~/.config/rfc-agent/config.json` (it holds secrets).
@@ -185,30 +185,29 @@ with at.ConnectorSession(d/'probe.jsonl', cwd=d) as s:
 A PRD given as a local markdown file needs none of this, so if the user can't connect now, mark it BLOCKED
 for Confluence/Jira only.
 
-## 7. Context layer (fleetlens) — OPTIONAL, strongly recommended
+## 7. Mind1 code context — OPTIONAL, strongly recommended
 
 Scope uses it to find which repos a PRD touches; Investigate and Review use it to trace endpoints and callers
 across repos. Without it, the user must name the repos themselves (`--repos`). It is set up **only** through
 `CFG` — never with `claude mcp add`.
 
-The URL is a **team value**; the Authorization value is a **secret**. Both go in `CFG` under
-`MCP.mcpServers.fleetlens` (the name must be exactly `fleetlens`), never in the plugin or its repo.
+The direct endpoint is `https://mind1.1mg.com/mcp`. The Authorization value is a **secret**. Set up
+`MCP.mcpServers.mind1` in `CFG` (the name must be exactly `mind1`), never in the plugin or its repo.
 
-**Check:** the resolved `MCP.mcpServers.fleetlens.url` is set and doesn't contain `your-fleetlens-host`,
-and the resolved `headers.Authorization` is non-empty (print only `True/False`, never the value).
-If `CFG` still has a `context-service` entry, tell the user it is no longer read and can be deleted.
+**Check:** the resolved `MCP.mcpServers.mind1.url` is the direct endpoint and the resolved
+`headers.Authorization` is non-empty (print only `True/False`, never the value). If the entry or URL
+is missing or outdated, set `MCP.mcpServers.mind1.url` to the direct endpoint in `CFG` (rule 5).
 
-**If the URL is missing:** ask (AskUserQuestion) for it (not a secret) and write it to `CFG` (rule 5).
-**If the token is missing:** it's in the team vault. Tell the user to copy the rfc-agent fleetlens token from the
+**If the token is missing:** it's in the team vault. Tell the user to copy their Mind1 token from the
 vault, then open `CFG` and tell them to add `"headers": {"Authorization": "Bearer <the token>"}` under
-`MCP.mcpServers.fleetlens`. Ask (AskUserQuestion) "Done?" with options "Done (Recommended)" and "No vault access
-yet". Done → re-check. No access → mark `skipped`: "get vault access, then copy the fleetlens token into config".
+`MCP.mcpServers.mind1`. Ask (AskUserQuestion) "Done?" with options "Done (Recommended)" and "No vault access
+yet". Done → re-check. No access → mark `skipped`: "get vault access, then copy the Mind1 token into config".
 
 **Reachability:** `curl -s -m 5 -o /dev/null -w "%{http_code}" "<url>"` is not `000`. `000` → VPN off.
 
 **Repo-discovery team value — OPTIONAL.** Check:
 `uv run --project "$PROJ" python -c "from rfc_agent.config import get_config as g; c=g(); print('inventory repo:', (c.get('SERVICES_MAP') or {}).get('REPO') or 'none')"`.
-`SERVICES_MAP` (where the repo → service inventory lives) is a team value that helps Scope map fleetlens's
+`SERVICES_MAP` (where the repo → service inventory lives) is a team value that helps Scope map Mind1's
 services to repos. If it is missing or still the example's placeholder, ask whether a teammate can share it; if
 so, open `CFG` and have the user paste it in, else mark
 `skipped`: "Scope proposes fewer repos; add them with --repos".

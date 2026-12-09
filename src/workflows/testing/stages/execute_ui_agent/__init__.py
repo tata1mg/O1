@@ -74,8 +74,8 @@ GRACE_S = 60
 
 def _servers(ctx: RunContext) -> tuple[str, ...]:
     """The MCP servers a case's agent gets: the browser, and — only when asked — read-only code lookup."""
-    # fleetlens is a config-file server, which only the claude-code adapter materialises
-    extra = ("fleetlens",) if bool(ctx.flag("testing.agent_code_context", False)) and \
+    # mind1 is a config-file server, which only the claude-code adapter materialises
+    extra = ("mind1",) if bool(ctx.flag("testing.agent_code_context", False)) and \
         engine_name(ctx) != "axon" else ()
     return (ui_agent.SERVER, *extra)
 
@@ -211,7 +211,7 @@ def build_prompt(case, folder: Path, settings: dict, notes: str, code_context: b
         lines += ["", "An earlier attempt at this case got to its screens this way. It is a route, not a result: "
                       "use it to get there, then judge what the page shows yourself.", "", route.strip()]
     if code_context:
-        lines += ["", "You also have a read-only code lookup (fleetlens). Use it only when you are stuck "
+        lines += ["", "You also have a read-only code lookup (mind1). Use it only when you are stuck "
                       "finding where a feature lives or which route opens it. Never use it to decide what "
                       "the expected result is: that comes from the case alone."]
     if notes.strip():
@@ -236,7 +236,7 @@ def _run_case(stage: Stage, ctx: RunContext, case, folder: Path, label: str, set
     settings = case_settings(case, settings)
     rel = str(folder.relative_to(ctx.run_dir))
     req = EngineRequest(
-        prompt=build_prompt(case, folder, settings, notes, "fleetlens" in servers, route,
+        prompt=build_prompt(case, folder, settings, notes, "mind1" in servers, route,
                             checked_on_write=checks_on_write(ctx)),
         cwd=ctx.run_dir, label=label, trace_path=events_path(ctx.run_dir, label),
         timeout_s=settings["case_timeout_s"] + GRACE_S, skill_path=SKILL_PATH,

@@ -33,12 +33,13 @@ def test_a_small_user_file_gets_every_default(tmp_path):
     cfg = Config(local=loc, harness=h)
     assert cfg.get("REPOS_ROOT") == "~/x"
     assert cfg.get("AGENT.RUN_TIMEOUT") == 2400, "a key the user never wrote comes from the defaults"
+    assert cfg.get("MCP.mcpServers.mind1") is None, "direct access is opt-in"
 
 
 def test_user_values_win_and_dicts_merge_key_by_key(tmp_path):
     user = {"ATLASSIAN": {"SITE": "https://team.atlassian.net"},
             "LANGFUSE": {"HOST": "https://langfuse.team", "SECRET_KEY": "sk"},
-            "MCP": {"mcpServers": {"fleetlens": {"url": "http://fl/mcp", "headers": {"Authorization": "t"}}}},
+            "MCP": {"mcpServers": {"mind1": {"url": "https://custom.example/mcp", "headers": {"Authorization": "t"}}}},
             "AGENT": {"RUN_TIMEOUT": 99}}
     loc, h = _write(tmp_path, user)
     cfg = Config(local=loc, harness=h)
@@ -46,7 +47,18 @@ def test_user_values_win_and_dicts_merge_key_by_key(tmp_path):
     assert cfg.get("LANGFUSE.HOST") == "https://langfuse.team" and cfg.get("LANGFUSE.SECRET_KEY") == "sk"
     assert cfg.get("LANGFUSE.PUBLIC_KEY") == "", "a key you leave out keeps the harness value"
     assert cfg.get("AGENT.RUN_TIMEOUT") == 99 and cfg.get("AGENT.CLAUDE_BIN") == "claude"
-    assert cfg.get("MCP.mcpServers.fleetlens.headers.Authorization") == "t"
+    assert cfg.get("MCP.mcpServers.mind1.headers.Authorization") == "t"
+    assert cfg.get("MCP.mcpServers.mind1.url") == "https://custom.example/mcp"
+
+
+def test_direct_mind1_defaults_to_the_official_endpoint(tmp_path):
+    headers = {"Authorization": "Bearer test-token"}
+    loc, h = _write(tmp_path, {"MCP": {"mcpServers": {"mind1": {"headers": headers}}}})
+    cfg = Config(local=loc, harness=h)
+    dest = cfg.materialize_mcp(("mind1",), tmp_path / "mind1.json")
+    assert json.loads(dest.read_text()) == {"mcpServers": {"mind1": {
+        "type": "http", "url": "https://mind1.1mg.com/mcp", "headers": headers,
+    }}}
 
 
 def test_env_override_wins_and_coerces(tmp_path, monkeypatch):

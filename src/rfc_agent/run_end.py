@@ -69,7 +69,7 @@ _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "context_layer_unavailable",
         re.compile(
-            r"(?:fleetlens|context layer|context service).{0,80}(?:unavailable|not connected|failed|timed? ?out|error)"
+            r"(?:mind1|context layer|context service).{0,80}(?:unavailable|not connected|failed|timed? ?out|error)"
             r"|did not answer after \d+ attempts",
             re.I,
         ),

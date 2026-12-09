@@ -2,11 +2,10 @@
 
 Three layers, merged (later wins):
   1. <plugin>/config.harness.json           ships with the plugin — the harness's working values, read-only
-  2. ~/.config/rfc-agent/config.json        everything you supply: team values (Atlassian site, fleetlens URL,
-                                            …), your folders, keys and tokens
+  2. ~/.config/rfc-agent/config.json        team values (e.g. Atlassian site), your folders, keys and tokens
   3. environment variables (_ENV_MAP)
-Dicts merge key by key, so you only write what differs. Nothing org-specific ships in the plugin, and nothing
-you edit lives inside it (an update replaces it). Example: <plugin>/config.example.json.
+Dicts merge key by key. User settings and secrets stay outside the plugin, which is replaced on update.
+Example: <plugin>/config.example.json.
 """
 
 from __future__ import annotations
@@ -18,6 +17,7 @@ from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]  # src/rfc_agent/config.py -> plugin root
 HARNESS = _REPO_ROOT / "config.harness.json"
+MIND1_MCP_URL = "https://mind1.1mg.com/mcp"
 _CONFIG_DIR = Path("~/.config/rfc-agent").expanduser()
 
 # Top-level sections the code reads. Anything else in config.json is reported once — a typo
@@ -132,6 +132,11 @@ def _load(local: Path, harness: Path = HARNESS) -> dict:
         print(f"  [config] {local}: unknown key(s) {stray} are ignored (typo, or left from an older version)",
               file=sys.stderr)
     _merge(cfg, data)
+    # An explicit direct Mind1 entry opts in; a gateway-only install needs no HTTP connection.
+    mind1 = _dig(cfg, "MCP.mcpServers.mind1")
+    if isinstance(mind1, dict):
+        mind1.setdefault("type", "http")
+        mind1.setdefault("url", MIND1_MCP_URL)
     for dotted, env_var in _ENV_MAP.items():
         if env_var in os.environ:  # presence, not truthiness — "" is a meaningful override
             _set(cfg, dotted, _coerce_like(_dig(cfg, dotted), os.environ[env_var]))

@@ -1,4 +1,4 @@
-"""Scope repo discovery: the Opus discovery agent over fleetlens (two tiers), PRD mentions, fallbacks."""
+"""Scope repo discovery: the Opus discovery agent over mind1 (two tiers), PRD mentions, fallbacks."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ if "stream-json" in sys.argv:  # the discovery agent
     open(os.environ["FAKE_PROMPT"] + ".argv", "w").write(json.dumps(sys.argv[1:]))
     mcp = json.load(open(sys.argv[sys.argv.index("--mcp-config") + 1]))
     use = {"type": "assistant", "message": {"content": [
-        {"type": "tool_use", "id": "t1", "name": "mcp__fleetlens__get_service_graph", "input": {}}]}}
+        {"type": "tool_use", "id": "t1", "name": "mcp__mind1__get_service_graph", "input": {}}]}}
     res = {"type": "user", "message": {"content": [
         {"type": "tool_result", "tool_use_id": "t1", "content": "graph", "is_error": mode == "failedlookups"}]}}
     if mode == "nolookups":  # the #16 run: no tool reachable, services guessed from the PRD
@@ -74,14 +74,14 @@ def test_discovery_agent_is_isolated_and_parsed(tmp_path, monkeypatch):
     argv = json.loads((tmp_path / "prompt.txt.argv").read_text())
     assert argv[argv.index("--tools") + 1] == "" and "--strict-mcp-config" in argv, "no built-ins, no other MCP"
     grants = argv[argv.index("--allowedTools") + 1].split(",")
-    assert grants and all(g.startswith("mcp__fleetlens__") for g in grants)
-    assert "mcp__fleetlens__get_service_graph" in grants
+    assert grants and all(g.startswith("mcp__mind1__") for g in grants)
+    assert "mcp__mind1__get_service_graph" in grants
     mcp = tmp_path / "logs" / "scope.discovery.mcp.json"
-    assert json.loads(mcp.read_text())["mcpServers"] == {"fleetlens": spec}
+    assert json.loads(mcp.read_text())["mcpServers"] == {"mind1": spec}
     assert mcp.stat().st_mode & 0o777 == 0o600, "the file carries the token"
     assert len((tmp_path / "logs" / "scope.discovery.stream.jsonl").read_text().splitlines()) == 4
     card = (tmp_path / "logs" / "agents" / "scope.discovery.log").read_text()
-    assert "▶ scope · discovery started" in card and "#1 mcp__fleetlens__get_service_graph" in card
+    assert "▶ scope · discovery started" in card and "#1 mcp__mind1__get_service_graph" in card
     assert "■ done · 1 calls" in card, "the card ends, so its watcher (and the task card) finishes"
     assert "discovery ▶ started" in (tmp_path / "logs" / "activity.log").read_text()
     prompt = (tmp_path / "prompt.txt.disc").read_text()
@@ -170,7 +170,7 @@ def test_discovery_timeout_kills_the_agent_and_closes_its_card(tmp_path, monkeyp
 
 
 def test_scratch_folder_with_the_token_is_removed(tmp_path, monkeypatch):
-    """No run folder → the MCP config (it carries the fleetlens token) goes in a scratch folder that is deleted."""
+    """No run folder → the MCP config (it carries the mind1 token) goes in a scratch folder that is deleted."""
     import tempfile
 
     cfg = _fake(tmp_path, monkeypatch)
@@ -235,12 +235,12 @@ def test_plus_name_rejects_path_like_names():
 
 @pytest.mark.parametrize("mode, calls", [("nolookups", 0), ("failedlookups", 1)])
 def test_services_named_without_a_successful_lookup_are_not_discovery(tmp_path, monkeypatch, mode, calls):
-    """Issue #16: the agent could reach no fleetlens tool and named eight repos from the PRD's words alone,
+    """Issue #16: the agent could reach no mind1 tool and named eight repos from the PRD's words alone,
     none of which existed. Such an answer is a failed discovery, never a list of candidates."""
     cfg = _fake(tmp_path, monkeypatch, mode)
     d = c.discover(PRD, cfg, {"url": "u"}, log_dir=tmp_path)
     assert not d["ok"] and d["services"] == [] and d["lookups"] == 0 and d["tool_calls"] == calls
-    assert "0 successful fleetlens lookups" in d["error"]
+    assert "0 successful mind1 lookups" in d["error"]
     meta: dict = {}
     got = c.gather(cfg, {"url": "u"}, True, PRD, tmp_path, [], meta=meta, log_dir=tmp_path)
     assert got == [] and "0 successful" in meta["discovery_error"]
@@ -274,7 +274,7 @@ class FakeMcp:
         return {}, "sid"
 
 
-ALL = list(c.READONLY_TOOLS["fleetlens"])
+ALL = list(c.READONLY_TOOLS["mind1"])
 SPEC = {"url": "http://fl.example:9995/mcp", "headers": {"Authorization": "Bearer t"}}
 
 
@@ -365,7 +365,7 @@ def test_http_status_names_the_failure(monkeypatch, raised, want):
 
 
 def test_an_axon_only_setup_still_runs_discovery(tmp_path, monkeypatch):
-    """PR #31 review: no fleetlens in O1's config, the operator's own Axon entry in effect — the health check
+    """PR #31 review: no mind1 in O1's config, the operator's own Axon entry in effect — the health check
     said ok, and discovery was skipped because it was gated on O1's config alone."""
     monkeypatch.setattr(c, "_on_axon", lambda cfg: True)
     ran = []

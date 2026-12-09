@@ -86,13 +86,13 @@ Overridable in config `AGENT.AXON.MODELS` (by tier, or by exact Claude id), or f
 **Decision.** `low|medium|high|xhigh|max` pass through as Pi thinking levels. Pi clamps them to what each model
 supports.
 
-## D-09 fleetlens is registered per session by an extension
+## D-09 mind1 is registered per session by an extension
 
-**Decision.** `rfc-tools.js` calls `pi.registerMcpServer("fleetlens", {url, headers, exposure: "direct"})`
+**Decision.** `rfc-tools.js` calls `pi.registerMcpServer("mind1", {url, headers, exposure: "direct"})`
 from a 0600 per-agent config file. The operator's `~/.axon/pi/mcp.json` is never touched. The read-only tools
 are granted by name through `--tools` and through a new `granted_tools` list the guard honours.
 
-**Why.** Measured: registration works headless, and `direct` exposure keeps the tool names `mcp__fleetlens__*`
+**Why.** Measured: registration works headless, and `direct` exposure keeps the tool names `mcp__mind1__*`
 identical to Claude's, so prompts don't change. Before `granted_tools`, the guard default-denied every MCP call
 ("no policy rule"), which a spike caught.
 
@@ -130,7 +130,7 @@ already rerun cold with a "fallback intro" when a resume fails on Claude, so the
 
 ## D-14 Scope on Axon: discovery and summary move; ~~the Atlassian fetch stays on Claude~~ (fetch: see D-22)
 
-**Decision.** Under `--engine axon`, Scope's repo-discovery agent (fleetlens) and PRD-summary call run on
+**Decision.** Under `--engine axon`, Scope's repo-discovery agent (mind1) and PRD-summary call run on
 Axon. Fetching the PRD and Jira from Confluence still uses the claude.ai Atlassian connector through
 `claude -p`. With no Claude installed, use `--prd <local file>`.
 
@@ -321,18 +321,18 @@ work. **Cost of the choice:** everyone re-adds the server once (documented in CO
 **Verified (2026-11-27).** Live Scope on Claude Code and on Axon against the Share lab report PRD: the PRD (13,612
 chars) and the sub-page call both worked. Not verified live: `getJiraIssue`'s v2 arguments and a non-empty sub-page list.
 
-## D-26 fleetlens works through codemode too; health means usable (issue #16)
+## D-26 mind1 works through codemode too; health means usable (issue #16)
 
-**Problem.** D-09 assumed the agents always see `mcp__fleetlens__*` as direct tools. But a file-configured server
+**Problem.** D-09 assumed the agents always see `mcp__mind1__*` as direct tools. But a file-configured server
 with the same name wins over an extension's registration (Pi `mcp.md`, "Register MCP servers from extensions"),
-the same rule D-22 met for Atlassian. An operator who added fleetlens to Axon for their own use got THEIR entry,
-with Pi's default `codemode` exposure. The agents had no `codemode` tool, so they saw no fleetlens tool at all.
+the same rule D-22 met for Atlassian. An operator who added mind1 to Axon for their own use got THEIR entry,
+with Pi's default `codemode` exposure. The agents had no `codemode` tool, so they saw no mind1 tool at all.
 The health check (only `initialize`) still said ok, and discovery named eight repos from the PRD's words, none
 of which existed.
 
 **Decision.**
 - `axon_agent.context_access()` reads (never writes) the operator's `~/.axon/pi/mcp.json` before each agent
-  starts and decides how the agent will reach fleetlens: `direct` (O1's registration, or their direct entry),
+  starts and decides how the agent will reach mind1: `direct` (O1's registration, or their direct entry),
   `codemode` (their entry with `codemode`, `codemode-deferred` or `deferred` exposure, server-wide or per tool),
   or `off` (disabled, hidden, or an exposure O1 does not know).
 - `codemode`: the stage gets the `codemode` tool in `--tools` and in the guard's `granted_tools` (the guard
@@ -347,26 +347,26 @@ of which existed.
   off?"), `tools/list` has the agents' read tools, and one `get_index_info` call succeeds. On Axon,
   `context_health()` checks the server the agents will really use (their entry when it wins, unless its headers
   need Pi to resolve them) and adds the agent's access to the line.
-- `scope.context.discover()` fails when there was no successful fleetlens lookup: services named without one
+- `scope.context.discover()` fails when there was no successful mind1 lookup: services named without one
   are guesses, and Scope sends the operator to the manual `+repo` path instead. Both engines.
 
 **Measured before building (Axon 1.1.0, Pi 1.6.0).** A codemode script's calls fire the extensions'
 `tool_call` and `tool_result` with a `parentToolCallId`. `--tools` bounds the script: `bash`, `write`, `read`
-and an unlisted fleetlens tool all came back "does not exist" (Pi's `mcp.md:228` reads otherwise; measured
+and an unlisted mind1 tool all came back "does not exist" (Pi's `mcp.md:228` reads otherwise; measured
 wins). A note appended to an inner result appeared only in the script's output.
 
-**Verified (2026-11-25, Axon 1.1.0).** With a `fleetlens` entry (no exposure, so codemode) in
+**Verified (2026-11-25, Axon 1.1.0).** With a `mind1` entry (no exposure, so codemode) in
 `~/.axon/pi/mcp.json`, the issue's own setup: the preflight said `ok · 15/15 tools · get_index_info answered ·
 agent access: through codemode`. Scope discovery on the PDP-enrichment PRD made 22 `codemode` calls, whose scripts
-made 139 fleetlens calls (135 successful), no guard denials. It proposed 5 repos, all real and all among the 7
+made 139 mind1 calls (135 successful), no guard denials. It proposed 5 repos, all real and all among the 7
 the earlier run scoped; the other two (`unified-admin-app`, `dexter`) it listed as "maybe". 214 s, $0.89.
 
 **Limit.** `deferred` gets the codemode route, not `tool_search`. See D-27 for Mind1 through the LiteLLM gateway.
 
 ## D-27 RFC context uses Mind1 through Axon's gateway (issue #24)
 
-**Decision.** `AGENT.AXON.CONTEXT=auto` selects Mind1 when usable, else checks FleetLens; `mind1` never falls
-back. Claude Code keeps its FleetLens config. The resolved Axon binding is shared by all RFC stages using
+**Decision.** `AGENT.AXON.CONTEXT=auto` prefers the Mind1 gateway and checks direct Mind1 as a fallback.
+`mind1` requires the gateway; `mind1-direct` skips it. Claude Code uses the direct connection. The resolved Axon binding is shared by all RFC stages using
 Axon in an invocation and the selected backend and exposures are pinned across resumes. `/test` does not
 check or use the RFC context binding.
 
@@ -381,11 +381,11 @@ get_index_info answered · agent access: codemode`. The opt-in `tests/rfc/test_m
 local scripted gateway registered by an extension. LiteLLM's wire `mind1-get_index_info` is sanitized to
 `mcp__litellm__mind1_get_index_info` by Pi for CLI selection, scripts and event names. Both direct and
 codemode work. An unapproved Mind1 operation and another tool on `litellm` are not callable from the script.
-The fake-launcher test exercises repo discovery with no FleetLens entry and checks the native stream and
+The fake-launcher test exercises repo discovery with no Mind1 entry and checks the native stream and
 aggregated metrics. Translated events retain the actual name, backend and canonical operation.
 
 **Still to measure in a live Axon run.** Scope and Investigate on the same representative PRD, with
-Mind1/codemode vs FleetLens/codemode and FleetLens/direct, including repo/flow coverage and costs. The
+gateway Mind1 vs direct HTTP Mind1 (with codemode and direct tool exposure), including repo/flow coverage and costs. The
 loopback test does not establish live quality parity, cost savings, or compatibility with older Pi versions.
 
 ## Live verification (2026-10-28, Axon 0.2.6 / Pi 1.4.0)
@@ -394,8 +394,8 @@ All runs used copies of the finished Claude run `prd-5672665111` (Upload Report 
 
 | Stage on Axon | Result | Time | Cost (gateway) |
 |---|---|---|---|
-| Scope (local PRD, `--no-figma --yes`) | Discovery made 42 fleetlens calls and found the same 4 repos as the Claude run; the summary found `consumer_web` | 1m51s | $0.12 |
-| Investigate (`--fresh --yes`) | 6 flows, 30 REQs. Plan check sent it back once and the lead resumed its Axon session. 6 parallel tracers, all citation checks clean. 40+ fleetlens calls over MCP | 21m06s | $2.78 |
+| Scope (local PRD, `--no-figma --yes`) | Discovery made 42 mind1 calls and found the same 4 repos as the Claude run; the summary found `consumer_web` | 1m51s | $0.12 |
+| Investigate (`--fresh --yes`) | 6 flows, 30 REQs. Plan check sent it back once and the lead resumed its Axon session. 6 parallel tracers, all citation checks clean. 40+ mind1 calls over MCP | 21m06s | $2.78 |
 | Draft (`--fresh`) | The Claude lead session couldn't be resumed, so it fell back to a fresh lead (D-13); one "not finished" retry. Gate clean: 82 citations, 8 CHANGEs, 6 diagrams | 20m21s | $1.36 |
 | Review (`--fresh`) | 7 reviewers in parallel: 19 blocker, 25 major, 5 minor | 13m41s | $5.65 |
 | Revise (`--fresh`) + Summarize | Round 1: 43/44 resolved, 4 new blockers. Round 2: 3 resolved. 4 left unresolved and published. Gate clean: 117 citations | 23m15s + 1m39s | $7.24 + $0.08 |

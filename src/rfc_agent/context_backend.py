@@ -19,13 +19,13 @@ class Backend:
 
     @property
     def tools(self) -> tuple[str, ...]:
-        return tuple(self.tool(op) for op in READONLY_TOOLS["fleetlens"])
+        return tuple(self.tool(op) for op in READONLY_TOOLS["mind1"])
 
 
-FLEETLENS = Backend("fleetlens", "FleetLens", "fleetlens", "mcp__fleetlens__")
+MIND1_DIRECT = Backend("mind1-direct", "Mind1 direct", "mind1", "mcp__mind1__")
 MIND1 = Backend("mind1", "Mind1 via gateway", "litellm", "mcp__litellm__mind1_")
 
-_TOOL_IDS = {b.tool(op): (b.name, op) for b in (FLEETLENS, MIND1) for op in READONLY_TOOLS["fleetlens"]}
+_TOOL_IDS = {b.tool(op): (b.name, op) for b in (MIND1_DIRECT, MIND1) for op in READONLY_TOOLS["mind1"]}
 
 
 def tool_metadata(name: str) -> dict[str, str]:
@@ -41,8 +41,8 @@ class Binding:
     backend: Backend | None
     why: str
     exposures: dict[str, str] = field(default_factory=dict)
-    fleetlens_registration: dict | None = None
-    fleetlens_http: dict | None = None
+    direct_registration: dict | None = None
+    direct_http: dict | None = None
     index: dict | None = None
     fatal: bool = False
 
@@ -56,8 +56,8 @@ class Binding:
     def prompt_note(self) -> str:
         if self.backend != MIND1:
             return ""
-        suffix = "\n\nContext tools: references to FleetLens in this prompt mean Mind1 via the Axon gateway. "
-        direct = [op for op in READONLY_TOOLS["fleetlens"] if self.exposures[MIND1.tool(op)] == "direct"]
+        suffix = "\n\nUse Mind1 via the Axon gateway, not the `mcp__mind1__` tool names in the prompt below. "
+        direct = [op for op in READONLY_TOOLS["mind1"] if self.exposures[MIND1.tool(op)] == "direct"]
         if direct:
             which = f" ({', '.join(direct)})" if self.codemode else ""
             suffix += f"Call direct tools{which} as `{MIND1.prefix}<operation>`. "

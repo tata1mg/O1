@@ -380,7 +380,7 @@ drops `derive_spec` and `execute_be`, since both read from the store. The harnes
 | `testing.agent_allow` | str | "" | `execute_ui_agent` / `execute_app`: groups this run may touch (`--allow coupons,neucoins`); the agent is told to undo them. `neucoins` on a logged-in run needs `testing.agent_test_account` |
 | `testing.agent_read_only` | bool | `False` | `execute_ui_agent`: tell the agent to change nothing (`execute ui-agent --read-only`); an instruction, not a block |
 | `testing.agent_include_manual` | bool | `False` | `execute_ui_agent` / `execute_app`: also take CONFIRMED cases tagged `exec:manual` with a `surface:web` / `surface:android` tag (`execute ui-agent --include-manual`) |
-| `testing.agent_code_context` | bool | `False` | `execute_ui_agent`: give the agent read-only code lookup (fleetlens), for finding a route only |
+| `testing.agent_code_context` | bool | `False` | `execute_ui_agent` on Claude Code: allow read-only Mind1 lookup for finding a route only |
 | `testing.agent_browser` | str | `""` | `execute_ui_agent`: browser or channel for Playwright MCP; empty = its bundled Chromium |
 | `testing.production_base_url` | str | `""` | The live site's address, so "on prod" needs no typing. Only names the address: running there still needs `--production` |
 | `testing.sessions_dir` | str | `~/.secrets/playwright` | Folder of recorded login sessions (`*.json`) `execute --lookup` offers by name; files go to the browser, never read |

@@ -1,6 +1,6 @@
-"""Per-repo facts Python gives every agent: does the context layer (fleetlens) have a CODE index for it, and is
-that index older than the snapshot (fleetlens `get_index_info.indexed_at` vs. the snapshot's last commit).
-Fleetlens indexes the whole fleet at once, so one date covers every repo. Also the fast preset's rg
+"""Per-repo facts Python gives every agent: does the context layer (mind1) have a CODE index for it, and is
+that index older than the snapshot (mind1 `get_index_info.indexed_at` vs. the snapshot's last commit).
+Mind1 indexes the whole fleet at once, so one date covers every repo. Also the fast preset's rg
 entry-point pre-pass."""
 
 from __future__ import annotations

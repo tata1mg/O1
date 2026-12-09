@@ -23,7 +23,7 @@ from rfc_agent import run, run_end
         ),
         ("jp.example.net did not answer after 3 attempts (VPN off?)", "context_layer_unavailable"),
         ("figma: no response from the plugin after 120s", "figma_no_response"),
-        ("fleetlens unavailable for the context layer", "context_layer_unavailable"),
+        ("mind1 unavailable for the context layer", "context_layer_unavailable"),
         ("ConnectionError: connection refused", "connection_error"),
         ("review: reviewers failed twice", "reviewers_failed"),
         ("something odd happened", "other"),

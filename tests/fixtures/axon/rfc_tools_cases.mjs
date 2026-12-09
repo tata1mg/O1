@@ -38,19 +38,19 @@ check("post ignores garbage", t.postFeedback(hook, "read", {}, false, "/run", ()
 check("post ignores a failing hook", t.postFeedback(hook, "read", {}, false, "/run", () => ({ status: 1, stdout: ctx })) === "", null);
 
 // guard grants
-check("granted exact", g.isGranted("mcp__fleetlens__find_symbol", ["mcp__fleetlens__find_symbol"]), null);
-check("granted prefix", g.isGranted("mcp__fleetlens__x", ["mcp__fleetlens__*"]), null);
-check("not granted", !g.isGranted("mcp__other__x", ["mcp__fleetlens__*"]), null);
+check("granted exact", g.isGranted("mcp__mind1__find_symbol", ["mcp__mind1__find_symbol"]), null);
+check("granted prefix", g.isGranted("mcp__mind1__x", ["mcp__mind1__*"]), null);
+check("not granted", !g.isGranted("mcp__other__x", ["mcp__mind1__*"]), null);
 check("only mcp tools can be granted", !g.isGranted("bash", ["bash"]), null);
-const policy = { cwd: "/run", disabled_tools: [], granted_tools: ["mcp__fleetlens__find_symbol"], readable_roots: [] };
-const v = g.decide({ tool: "mcp__fleetlens__find_symbol", input: {}, policy, call: () => { throw new Error("no"); } });
+const policy = { cwd: "/run", disabled_tools: [], granted_tools: ["mcp__mind1__find_symbol"], readable_roots: [] };
+const v = g.decide({ tool: "mcp__mind1__find_symbol", input: {}, policy, call: () => { throw new Error("no"); } });
 check("a granted MCP tool passes the guard without a policy call", !v.block, v);
-const v2 = g.decide({ tool: "mcp__fleetlens__get_symbol", input: {}, policy, call: () => ({ decision: "ask" }) });
+const v2 = g.decide({ tool: "mcp__mind1__get_symbol", input: {}, policy, call: () => ({ decision: "ask" }) });
 check("an ungranted MCP tool is still default-denied", v2.block, v2);
 
 // codemode (issue #16): grantable by exact name only, and only when the stage granted it
-check("codemode granted by name", g.isGranted("codemode", ["mcp__fleetlens__*", "codemode"]), null);
-check("codemode not granted unless listed", !g.isGranted("codemode", ["mcp__fleetlens__*"]), null);
+check("codemode granted by name", g.isGranted("codemode", ["mcp__mind1__*", "codemode"]), null);
+check("codemode not granted unless listed", !g.isGranted("codemode", ["mcp__mind1__*"]), null);
 check("no wildcard reaches codemode", !g.isGranted("codemode", ["*", "code*"]), null);
 check("granting codemode does not grant bash", !g.isGranted("bash", ["codemode", "bash"]), null);
 const cm = g.decide({ tool: "codemode", input: { code: "x" }, policy: { ...policy, granted_tools: ["codemode"] },
@@ -102,7 +102,7 @@ check("a guard that crashes blocks", gCrash.block && /blocking/.test(gCrash.reas
 const gGone = t.guardDecision(guards, "mcp__playwright__browser_click", {}, "/run", () => ({ error: new Error("ENOENT") }));
 check("a guard that cannot run blocks", gGone.block && /blocking/.test(gGone.reason), gGone);
 let asked = false;
-const gOther = t.guardDecision(guards, "mcp__fleetlens__find_symbol", {}, "/run", () => { asked = true; return { status: 2 }; });
+const gOther = t.guardDecision(guards, "mcp__mind1__find_symbol", {}, "/run", () => { asked = true; return { status: 2 }; });
 check("a tool outside the prefix is not the guard's", !gOther.block && !asked, gOther);
 
 // write checks: the check's output rides on the write's result

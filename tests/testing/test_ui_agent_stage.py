@@ -214,8 +214,8 @@ def test_a_recorded_session_a_visible_window_and_code_lookup_are_opt_in(agent_ct
     args = req.containment.mcp_servers[ui_agent.SERVER]["args"]
     assert args[args.index("--storage-state") + 1] == str(auth) and "--headless" not in args
     assert args[args.index("--browser") + 1] == "chrome"
-    assert req.native_ctx["stage"].mcp_servers == (ui_agent.SERVER, "fleetlens")
-    assert "already logged in" in req.prompt and "fleetlens" in req.prompt
+    assert req.native_ctx["stage"].mcp_servers == (ui_agent.SERVER, "mind1")
+    assert "already logged in" in req.prompt and "mind1" in req.prompt
 
 
 # ---- batches, notes --------------------------------------------------------------------------------------

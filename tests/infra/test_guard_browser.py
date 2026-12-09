@@ -78,7 +78,7 @@ def test_the_hook_denies_with_exit_2_and_a_reason():
 
 def test_the_hook_ignores_every_other_tool():
     assert _hook({"tool_name": "Bash", "tool_input": {"command": "ls"}}, None).returncode == 0
-    assert _hook({"tool_name": "mcp__fleetlens__get_source", "tool_input": {"url": "https://x.example"}},
+    assert _hook({"tool_name": "mcp__mind1__get_source", "tool_input": {"url": "https://x.example"}},
                  None).returncode == 0
 
 

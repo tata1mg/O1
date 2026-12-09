@@ -52,7 +52,7 @@ What already exists and is reused:
 - Verdict file, evidence, a check on both, and recording to Kiwi.
 - Per-case limits, parallel cases, a run-level notes file the agent learns into.
 - Running a Kiwi plan directly, with no RFC run and no earlier testing run: `execute ui-agent --feature <F>` or `--kiwi-plan <id>`.
-- Optional code lookup through the fleetlens MCP server, off by default.
+- Optional code lookup through the mind1 MCP server, off by default.
 - Unit tests and docs.
 
 **Out**
@@ -132,7 +132,7 @@ The agent stage needs only the case text, the environment address and a logged-i
 15b. `store/kiwi.py`: with `testing.kiwi_plan_id` set, resolve the plan by id and take the product from it. *Check:* unit test with the fake RPC: resolved by id, name lookup not called.
 15c. `store/kiwi.py`: in direct mode, a CONFIRMED case with no `extid:` tag gets the id `KIWI-<case id>`; a case with no `exec:` tag is treated as a UI case unless tagged `exec:http`. Recording uses the Kiwi case id directly. *Check:* unit test: an untagged hand-written case is selected, executed by a fake engine, and recorded.
 15d. Pre-run report in `execute --pending`: counts of cases that will run, cases skipped as backend, and cases with no expected result. *Check:* unit test with a fake store.
-15e. Optional code context: `testing.agent_code_context` adds the `fleetlens` MCP server (already on the read-only allowlist in `mcp_tools.py`) to the stage. The skill limits its use to finding where a feature lives or which route opens it, when the agent is stuck; it may never be used to decide what the expected result is. First confirm the stage's MCP list can vary per run (`stage_mcp_servers(stage, ctx)` in the engine). *Check:* unit test: flag off → no fleetlens in the request; flag on → present.
+15e. Optional code context: `testing.agent_code_context` adds the `mind1` MCP server (already on the read-only allowlist in `mcp_tools.py`) to the stage. The skill limits its use to finding where a feature lives or which route opens it, when the agent is stuck; it may never be used to decide what the expected result is. First confirm the stage's MCP list can vary per run (`stage_mcp_servers(stage, ctx)` in the engine). *Check:* unit test: flag off → no mind1 in the request; flag on → present.
 
 **Phase D — command and docs**
 
@@ -155,7 +155,7 @@ The agent stage needs only the case text, the environment address and a logged-i
 - **Risk — cost and time recur on every run.** A script is paid for once; the agent is paid for each execution. No measured figure exists yet. For reference, scripted derivation cost $1.38–3.15 per converted case. Step 19 measures it.
 - **Risk — an acting agent on a live site.** The harness deliberately gives agents read-only tools. This stage is an exception: it reads untrusted page content and can click. Guards: locked to the test address, login done by Python so the agent never sees credentials, no upload or code-run tools, refusal of production addresses.
 - **Risk — direct runs lose what the RFC run supplied.** The RFC-based flow produces a prerequisites list (test accounts, test data, feature flags). Without it the agent only knows what the case says. Cases whose preconditions aren't written into the case will end BLOCKED with cause `test data`. The pre-run report (15d) and the BLOCKED reasons show which cases need their preconditions filled in.
-- **Risk — code context can bias the verdict.** If the agent reads the code to learn what "should" happen, it ends up confirming the implementation instead of the requirement. That is why fleetlens is off by default and limited to navigation help. It also indexes the repositories, which may not match the build deployed on the environment.
+- **Risk — code context can bias the verdict.** If the agent reads the code to learn what "should" happen, it ends up confirming the implementation instead of the requirement. That is why mind1 is off by default and limited to navigation help. It also indexes the repositories, which may not match the build deployed on the environment.
 - **Risk — untagged cases.** Treating untagged cases as UI cases (15c) can send a backend or truly manual case to the browser agent. It will end BLOCKED, which costs one agent session per such case.
 - **Risk — five agents share one test account.** Cases that change shared state (cart, addresses, patients) can interfere when run at the same time. Each agent gets its own browser, but the account is the same. If the pilot shows interference, state-changing cases run one at a time or each batch slot gets its own test account.
 - **Risk — login.** Phase 1 needs a saved session (`--ui-auth`, or the existing login step). If the session expires mid-run, remaining cases are BLOCKED, not FAIL.

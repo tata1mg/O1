@@ -91,7 +91,7 @@ duplicate is left to the lead to merge in Revise, since it fixes them anyway.
 | `facts/T*.md` (tracer evidence) | the tracer(s) covering its flow | all |
 | `facts/ui-*.md` | its flow's blocks | all |
 | `work/understanding.md`, the lead's streams | ❌ never | ❌ never |
-| Code: `_snap/<repo>` (Read / Grep / Glob) + fleetlens callers and endpoints | all in-scope repos (callers can live anywhere) | all in-scope repos |
+| Code: `_snap/<repo>` (Read / Grep / Glob) + mind1 callers and endpoints | all in-scope repos (callers can live anywhere) | all in-scope repos |
 
 ---
 
@@ -199,7 +199,7 @@ Findings get stable ids for Revise and the pause: `R-F1.1`, `R-F1.2`, `R-X.1`, �
 |---|---|
 | Model | Opus 5.5, **high** effort, 1M context |
 | Built-in tools | `Read`, `Grep`, `Glob`, `Write`, `Edit` — no Bash, no Agent, no web |
-| MCP | strict config with only the context layer (fleetlens), read-only tools |
+| MCP | strict config with only the context layer (mind1), read-only tools |
 | Writes | only its own `review/R-*.md` (hook) |
 | Citations | checked at write time (hook) |
 

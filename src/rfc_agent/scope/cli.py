@@ -7,10 +7,10 @@ Repos you have not cloned (e.g. ones the context layer names) are shallow-cloned
 (~/.cache/rfc-agent/repos, override with RFC_AGENT_REPO_CACHE) and only fetched on later runs.
 
 Steps (timed, written to logs/scope.json):
-  1. context layer (fleetlens) health check (parallel with 2)
+  1. context layer (mind1) health check (parallel with 2)
   2. PRD + child-page list + Jira via the claude.ai Atlassian connector (byte-exact, Haiku, no rewriting)
   3. Figma: per PRD link, open the node in the desktop app and wait for one plugin run (or reuse a cache)
-     — scope candidates are computed meanwhile (an Opus agent that explores fleetlens)
+     — scope candidates are computed meanwhile (an Opus agent that explores mind1)
   4. ONE confirm screen: repos (+branch), extra pages, Jira, Figma sections — or, with no design, whether
      to go on without one
   5. in parallel: repo snapshots pinned to the default branch, and the ticked pages/Jira
@@ -35,6 +35,7 @@ from harness.cli_errors import FriendlyParser
 
 from .. import intake, observe
 from ..config import get_config
+from ..context_backend import MIND1_DIRECT
 from ..legacy_names import migrate_run_dir
 from . import atlassian as at
 from . import confirm, conflicts, context, figma, repos
@@ -289,7 +290,7 @@ def main(argv: list[str] | None = None) -> int:
                              backend=b.name if b else None, label=b.label if b else None)
         else:
             layer["ok"], layer["why"] = context.health(spec)
-            layer.update(backend="fleetlens", label="FleetLens")
+            layer.update(backend=MIND1_DIRECT.name, label=MIND1_DIRECT.label)
 
     t_layer = threading.Thread(target=_health, daemon=True)
     t_layer.start()

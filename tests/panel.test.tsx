@@ -42,8 +42,8 @@ describe('logs', () => {
       kind: 'tool', time: '20:56:25', n: '#1', tool: 'Grep', toolKind: 'read', text: "'refund' in _snap/order",
     })
     expect(classify('20:57:57  #24 Write work/reqs.json')).toMatchObject({ toolKind: 'write', text: 'work/reqs.json' })
-    expect(classify('20:58:00  #3 mcp__fleetlens__get_callers symbol=apply_coupon')).toMatchObject({
-      tool: 'fleetlens get_callers', toolKind: 'context', text: 'symbol=apply_coupon',
+    expect(classify('20:58:00  #3 mcp__mind1__get_callers symbol=apply_coupon')).toMatchObject({
+      tool: 'mind1 get_callers', toolKind: 'context', text: 'symbol=apply_coupon',
     })
     expect(classify('20:58:01  #4 mcp__claude_ai_Atlassian__getJiraIssue issueIdOrKey=TASK-1').tool)
       .toBe('claude_ai_Atlassian getJiraIssue')

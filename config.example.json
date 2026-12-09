@@ -18,10 +18,10 @@
   },
   "MCP": {
     "mcpServers": {
-      "_fleetlens_note": "The context layer: team URL + your token. Scope finds the repos a PRD touches with it; Investigate and Review trace endpoints and callers across repos. Keep the name 'fleetlens'. Needs network reachability (VPN if internal).",
-      "fleetlens": {
+      "_mind1_note": "Direct Mind1: used on Claude Code and as an Axon fallback. Requires VPN and your bearer token. Keep the name 'mind1'. Gateway-only Axon users can omit this entry.",
+      "mind1": {
         "type": "http",
-        "url": "http://your-fleetlens-host:9995/mcp",
+        "url": "https://mind1.1mg.com/mcp",
         "headers": {
           "Authorization": "Bearer <your token>"
         }
@@ -48,7 +48,7 @@
     "PATH": "group_vars/services_k8s"
   },
   "SCOPE": {
-    "_DISCOVERY_MODEL_note": "Optional. The model of the agent that explores fleetlens to find the repos a PRD touches (default claude-opus-5-5).",
+    "_DISCOVERY_MODEL_note": "Optional. The model of the agent that explores mind1 to find the repos a PRD touches (default claude-opus-5-5).",
     "DISCOVERY_MODEL": "claude-opus-5-5"
   },
   "_REPOS_EXCLUDE_note": "Team. Repos Scope never offers, comma list (e.g. an evals repo that holds model answers).",
@@ -71,7 +71,7 @@
       "_comment": "Only read when a stage runs on axon. MODELS maps the stages' Claude models to gateway models, by tier (opus[1m], opus, sonnet, haiku) or by exact Claude id; `python -m rfc_agent.axon_agent models` prints the mapping. THRESHOLD_COMPACTION: allow Axon's early compaction (default false — it summarises evidence away). ATLASSIAN_SERVER: the Atlassian MCP server's name in Axon's mcp.json, used by Scope to fetch Confluence/Jira (default atlassian). RECONNECTS: how many times an agent is resumed in its own Pi session after a lost AI Gateway connection outlasts Pi's own retries (default 2).",
       "BIN": "axon",
       "ATLASSIAN_SERVER": "atlassian",
-      "_CONTEXT_note": "RFC context on Axon only: auto prefers gateway-managed Mind1 and can fall back to usable FleetLens. mind1 and fleetlens select a backend explicitly. Claude Code always uses FleetLens.",
+      "_CONTEXT_note": "RFC context on Axon only: auto prefers gateway-managed Mind1 and falls back to usable direct Mind1. mind1 requires the gateway; mind1-direct selects direct HTTP. Claude Code uses direct Mind1.",
       "CONTEXT": "auto",
       "MODELS": {},
       "THRESHOLD_COMPACTION": false,

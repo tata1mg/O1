@@ -28,7 +28,7 @@ is the template; the install guides create your file from it and ask for what is
 | Key | What it is |
 |---|---|
 | `ATLASSIAN.SITE` | Your Atlassian site. Scope fetches Confluence and Jira from it |
-| `MCP.mcpServers.fleetlens.url` | FleetLens URL for Claude Code or as an Axon fallback (see section 5) |
+| `MCP.mcpServers.mind1.url` | Direct Mind1 URL for Claude Code or Axon fallback; defaults to `https://mind1.1mg.com/mcp` when the entry exists |
 | `SERVICES_MAP.REPO` / `PATH` | Where your repo-to-deployed-service inventory lives |
 | `GIT_REPOS_REMOTE` | The team's clone address with `{repo}` where the repo name goes, for example `git@bitbucket.org:<workspace>/{repo}.git` (copy it from any repo's Clone button). Scope clones the repos a PRD touches from it, and the Android setup clones `maestro-automation` from it. Leave empty to take it from the first git checkout in `REPOS_ROOT`. Env `RFC_AGENT_GIT_REPOS_REMOTE` wins |
 | `REPOS_EXCLUDE` | Repos Scope never offers (for example an evals repo holding model answers) |
@@ -41,7 +41,7 @@ is the template; the install guides create your file from it and ask for what is
 | `REPOS_ROOT` | Parent folder of your repo checkouts. A partial set is fine: Scope clones the repos you pick |
 | `RUNS_ROOT` | Where run folders land (default `~/rfc-runs`). Keep it **outside** `REPOS_ROOT`: anything searchable there can be cited as if it were source |
 | `LANGFUSE.PUBLIC_KEY` / `SECRET_KEY` | Your keys, from the team vault |
-| `MCP.mcpServers.fleetlens.headers` | Your fleetlens token (`"Authorization": "Bearer <token>"`) |
+| `MCP.mcpServers.mind1.headers` | Your Mind1 token (`"Authorization": "Bearer <token>"`) |
 | `OBS.USER_ID` | Trace identity. Order: `OBS.USER_ID`, then `git config user.email`, then `$USER`. Set it on CI or shared machines |
 
 ## 3. Engine settings (`AGENT`)
@@ -110,16 +110,24 @@ Secrets for testing stay out of this file: the Kiwi password in `~/.tcms.conf`, 
 
 **RFC context.** `AGENT.AXON.CONTEXT` applies only to Axon stages:
 
-- `auto` (default): prefer Mind1 through Axon's gateway. If unavailable and FleetLens is usable, announce and
-  use FleetLens. A user-level FleetLens entry whose connection settings can only be resolved by Pi is not
-  selected automatically, since checking the O1 entry would not verify the server the agent actually uses.
-- `mind1`: require Mind1; never fall back. Axon's sign-in is enough once your key has Mind1 access.
-- `fleetlens`: use FleetLens on Axon without probing Mind1. Claude Code always uses FleetLens.
+- `auto` (default): prefer Mind1 through Axon's gateway. If the gateway is unavailable and the direct
+  connection verifies successfully, announce and use it. A user-level entry that only Pi can resolve is
+  not selected automatically, since checking the O1 entry would not verify the server the agent uses.
+- `mind1`: require the gateway; never fall back. Axon sign-in is enough once your key has Mind1 access.
+- `mind1-direct`: use direct HTTP on Axon without probing the gateway. Claude Code always uses direct HTTP.
 
-FleetLens is an HTTP MCP entry under `MCP.mcpServers.fleetlens`. It needs network reachability (VPN if internal).
-With no usable context backend in `auto`, Scope can use manually supplied repos (`--repos a,b`). A run pins its
-selected Axon backend and exposure across resumes; start a new run to switch. `/rfc doctor` reports the backend
-and its effective access. The Mind1 probe uses a small gateway model, so it can incur a small charge.
+**Direct setup:** connect to VPN and configure `MCP.mcpServers.mind1` in O1's user config with a bearer
+header from the team vault. The URL defaults to `https://mind1.1mg.com/mcp` if left out of that entry.
+On Axon, a user-level server named `mind1` overrides O1's direct entry; set the same endpoint there if
+you use that override. Gateway-only users can leave these entries out.
+
+**Updating an existing setup:** rename the previous context server entry to `mind1` and update its URL.
+If you explicitly selected the previous direct backend in `AGENT.AXON.CONTEXT`, change it to `mind1-direct`.
+Start a new run rather than resuming a run that used the old direct tool names.
+
+With neither connection usable in `auto`, Scope can use manually supplied repos (`--repos a,b`). A run pins
+its selected Axon connection and exposure across resumes. `/rfc doctor` reports the selected connection and
+effective access. The gateway probe uses a small model, so it can incur a small charge.
 
 **bitbucket** (optional, Scope's fallback). When your service-inventory repo is not checked out and the 7-day
 cache is stale, Scope reads the file through this local stdio server from a `bitbucket-mcp` checkout (workspace is
@@ -145,13 +153,13 @@ Figma always runs the latest version. Scope then asks you to press one shortcut 
 | `unknown key(s) [...] are ignored` | A typo, or a key left from an older version | Fix or delete it |
 | Scope stops: `ATLASSIAN.SITE is not set` | Team values missing | Add them to your `config.json` (ask a teammate), or re-run the install guide |
 | Scope says Atlassian is not connected | No signed-in Atlassian server | Section 5, then re-run |
-| `context layer unavailable: … did not answer` | fleetlens unreachable | VPN on; check `url` in `config.json` |
-| `context layer unavailable: … refused the token (HTTP 401/403)` | The token is wrong or expired | Check `headers` in `config.json` (or in your own Axon `fleetlens` entry, which wins on Axon) |
+| `context layer unavailable: … did not answer` | mind1 unreachable | VPN on; check `url` in `config.json` |
+| `context layer unavailable: … refused the token (HTTP 401/403)` | The token is wrong or expired | Check `headers` in `config.json` (or in your own Axon `mind1` entry, which wins on Axon) |
 | `context layer unavailable: … a get_index_info call failed: <error>` | The server answered but the probe call did not work: the tool, a permission, the server, or authentication | Read the error after the colon; check the server, that it offers `get_index_info`, the URL and the headers |
 | `context layer unavailable: … TLS failed` / `bad URL` | A certificate problem, or a malformed `url` | Fix the URL or the server's certificate; the VPN is not the cause |
-| `fleetlens: your Axon entry for fleetlens could not be checked` (doctor) | Your own Axon entry's headers use `!command`, or a `${VAR}` that isn't set | Set the variable, or check that entry yourself; Scope still runs and fails discovery if it can't reach fleetlens |
-| `context layer unavailable: your Axon entry for fleetlens …` | Your own `fleetlens` in `~/.axon/pi/mcp.json` is disabled, hidden, or has an exposure O1 doesn't support. It replaces O1's on Axon | Use `direct` or `codemode` exposure, or remove the entry |
-| `Mind1 isn't available in the Axon gateway tool list` | Mind1 is missing from the gateway catalog for this session | Check Mind1 access and exposure in Axon's `/mcp`; ask for a grant, or configure FleetLens |
+| `Mind1 direct: your Axon entry for mind1 could not be checked` (doctor) | Your own Axon entry's headers use `!command`, or a `${VAR}` that isn't set | Set the variable, or check that entry yourself; Scope still runs and fails discovery if it can't reach mind1 |
+| `context layer unavailable: your Axon entry for mind1 …` | Your own `mind1` in `~/.axon/pi/mcp.json` is disabled, hidden, or has an exposure O1 doesn't support. It replaces O1's on Axon | Use `direct` or `codemode` exposure, or remove the entry |
+| `Mind1 isn't available in the Axon gateway tool list` | Mind1 is missing from the gateway catalog for this session | Check Mind1 access and exposure in Axon's `/mcp`; ask for a grant, or configure direct Mind1 |
 | `Axon disabled gateway MCP` | A gateway-wide refusal (e.g. no allowed MCP grants, IP restriction, budget) or disabled server | Check gateway access, network and budget in Axon |
 | `repo discovery failed (0 successful … lookups …)` | The discovery agent did not ground its suggestions in context results | Add repos on the confirm screen (`+name`); run `/rfc doctor` to see why |
 | Run refuses to start: Langfuse keys missing | Tracing is required | Add the keys from the vault |

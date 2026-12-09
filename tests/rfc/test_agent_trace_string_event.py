@@ -7,8 +7,8 @@ from rfc_agent import observe
 def test_string_message_event_is_ignored_by_verbose_tracer(monkeypatch):
     monkeypatch.setattr(observe, "_verbose", True)
     trace = observe.AgentTrace(agent=object(), gen=None)
-    trace.event({"type": "system", "subtype": "permission_denied", "tool_name": "mcp__fleetlens__get_source",
-                 "message": "Claude requested permissions to use mcp__fleetlens__get_source, "
+    trace.event({"type": "system", "subtype": "permission_denied", "tool_name": "mcp__mind1__get_source",
+                 "message": "Claude requested permissions to use mcp__mind1__get_source, "
                             "but you haven't granted it yet."})
     assert trace.tools == {}
 
