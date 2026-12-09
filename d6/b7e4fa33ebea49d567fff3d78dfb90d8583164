@@ -1,0 +1,16 @@
+src/rfc_agent/axon_agent.py
+  h_f5606a09710958 59,453-454
+tests/rfc/test_mind1.py
+  h_f5606a09710958 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d6b7e4fa33ebea49d567fff3d78dfb90d8583164",
+  "prompts": {},
+  "humans": {
+    "h_f5606a09710958": {
+      "author": "Prabhashish S.Wasu <prabhashish.wasu@1mg.com>"
+    }
+  }
+}
