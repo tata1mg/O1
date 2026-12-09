@@ -1,0 +1,122 @@
+AXON_INSTALL.md
+  h_f5606a09710958 47,91,197,254,267-270,527,574
+CHANGELOG.md
+  h_f5606a09710958 16-21,169,185,295,314-315
+CLAUDE_INSTALL.md
+  h_f5606a09710958 35-36,128,133,221
+CONFIG.md
+  h_f5606a09710958 31,44,113-117,119-130,156-157,160-162
+PLAN-agentic-web-execution.md
+  h_f5606a09710958 55,135,158
+README.md
+  h_f5606a09710958 202
+commands/doctor.md
+  h_f5606a09710958 38,61
+commands/setup.md
+  h_f5606a09710958 12,51,97,188,194-195,197-199,201,203-204,210
+config.example.json
+  h_f5606a09710958 21-22,24,51,74
+decisions.md
+  h_f5606a09710958 89,91,95,133,324,326,328-329,335,350,355,358,361,368-369,384,388,397-398
+docs/FEEDBACK.md
+  h_f5606a09710958 291
+docs/INVESTIGATE.md
+  h_f5606a09710958 120,124,591-592,595-597
+docs/REVIEW.md
+  h_f5606a09710958 94,202
+docs/SCOPE.md
+  h_f5606a09710958 99-101,103-105,424,488
+docs/harness/ENGINES.md
+  h_f5606a09710958 297,300
+hooks/agents.ts
+  h_f5606a09710958 100
+src/rfc_agent/axon_agent.py
+  h_f5606a09710958 15,59,161-162,253,376,378,380,436,446,451,453,457-461,469,477-478,484,513-515,658,661,678
+src/rfc_agent/axon_ext/agent-cards.js
+  h_f5606a09710958 341
+src/rfc_agent/config.py
+  h_f5606a09710958 5,7-8,20,135-139
+src/rfc_agent/context_backend.py
+  h_f5606a09710958 22,25,28,44-45,59-60
+src/rfc_agent/investigate/agent.py
+  h_f5606a09710958 5
+src/rfc_agent/investigate/cli.py
+  h_f5606a09710958 283,289-290
+src/rfc_agent/investigate/prompts/lead_1a.md
+  h_f5606a09710958 16
+src/rfc_agent/investigate/prompts/tracer.md
+  h_f5606a09710958 11
+src/rfc_agent/investigate/repo_info.py
+  h_f5606a09710958 1-3
+src/rfc_agent/mcp_tools.py
+  h_f5606a09710958 84-85
+src/rfc_agent/mind1.py
+  h_f5606a09710958 59
+src/rfc_agent/review/prompts/cross_reviewer.md
+  h_f5606a09710958 8
+src/rfc_agent/review/prompts/flow_reviewer.md
+  h_f5606a09710958 13
+src/rfc_agent/run_end.py
+  h_f5606a09710958 72
+src/rfc_agent/scope/cli.py
+  h_f5606a09710958 10,13,38,293
+src/rfc_agent/scope/context.py
+  h_f5606a09710958 1,3-4,6,27,32,45,142,153,171,212,230,235
+src/rfc_agent/services_map.py
+  h_f5606a09710958 3
+src/workflows/testing/README.md
+  h_f5606a09710958 383
+src/workflows/testing/flags.py
+  h_f5606a09710958 213
+src/workflows/testing/stages/execute_ui_agent/__init__.py
+  h_f5606a09710958 77-78,214,239
+tests/SCENARIOS.md
+  h_f5606a09710958 170,234
+tests/fixtures/axon/agent_cards_cases.mjs
+  h_f5606a09710958 26,55,114
+tests/fixtures/axon/pi.codemode.jsonl
+  h_f5606a09710958 7-10
+tests/fixtures/axon/pi.sample.jsonl
+  h_f5606a09710958 9-10
+tests/fixtures/axon/rfc_tools_cases.mjs
+  h_f5606a09710958 41-43,45-46,48,52-53,105
+tests/harness/test_engine_axon.py
+  h_f5606a09710958 52-54,64,67,70
+tests/infra/test_config.py
+  h_f5606a09710958 36,42,50-61
+tests/infra/test_guard_browser.py
+  h_f5606a09710958 81
+tests/infra/test_security.py
+  h_f5606a09710958 29
+tests/panel.test.tsx
+  h_f5606a09710958 45-46
+tests/rfc/test_agent_trace_string_event.py
+  h_f5606a09710958 10-11
+tests/rfc/test_axon_agent.py
+  h_f5606a09710958 18,31,35,146,157,294,318,326,328,330,504,509,515,522,557,563,574,577,587,592,595,604,635,639,641,650,660-661,687
+tests/rfc/test_mind1.py
+  h_f5606a09710958 12,82,87-90,95,102-114,123,138,216,233,237
+tests/rfc/test_repo_info.py
+  h_f5606a09710958 1
+tests/rfc/test_run_end.py
+  h_f5606a09710958 26
+tests/rfc/test_run_metrics.py
+  h_f5606a09710958 89-91
+tests/rfc/test_scope_discovery.py
+  h_f5606a09710958 1,23,77-78,80,84,173,238,243,277,368
+tests/rfc/test_scope_main.py
+  h_f5606a09710958 3,66,259
+tests/testing/test_ui_agent_stage.py
+  h_f5606a09710958 217-218
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4567178ae199f1d16c92f7f21c3292435af3f439",
+  "prompts": {},
+  "humans": {
+    "h_f5606a09710958": {
+      "author": "Prabhashish S.Wasu <prabhashish.wasu@1mg.com>"
+    }
+  }
+}
