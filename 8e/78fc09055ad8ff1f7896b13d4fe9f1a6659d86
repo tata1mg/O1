@@ -1,0 +1,22 @@
+.claude-plugin/plugin.json
+  h_f5606a09710958 4
+package.json
+  h_f5606a09710958 4
+plugins/test-agent/.claude-plugin/plugin.json
+  h_f5606a09710958 4
+pyproject.toml
+  h_f5606a09710958 3
+uv.lock
+  h_f5606a09710958 442
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8e78fc09055ad8ff1f7896b13d4fe9f1a6659d86",
+  "prompts": {},
+  "humans": {
+    "h_f5606a09710958": {
+      "author": "Prabhashish S.Wasu <prabhashish.wasu@1mg.com>"
+    }
+  }
+}
