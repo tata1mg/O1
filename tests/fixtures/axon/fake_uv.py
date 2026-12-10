@@ -7,7 +7,7 @@
                                             $FAKE_UV_FEEDBACK_LOG and prints a one-line result (+ a table line
                                             for --preview, like the real CLI)
   … python -c …                             prints $FAKE_UV_RUNS_ROOT (the RUNS_ROOT lookup)
-  … rfc <args>                              plays a short pipeline: Scope selection, Investigate pause 1, Review
+  … rfc <args>                              plays a short pipeline: Scope selection, Investigate pause 1 + approach, Review
                                             triage, done. Each pause writes a proposal, prints the WAITING line and
                                             waits for the answers, which it copies to <run>/got-<name>.json.
 """
@@ -92,6 +92,14 @@ def main() -> int:
         {"n": 2, "kind": "question", "key": "Q1", "label": "Who owns cart?", "note": "", "include": False,
          "question": {"question": "Who owns cart?", "blocks": "F1", "suggested_answer": "cart team"}},
     ]})
+    pause(run, "investigate-approach", "[investigate] WAITING FOR APPROACH", {
+        "header": "── Investigate · Approach ── pick the approach", "recommended": "A2", "items": [
+            {"n": 1, "kind": "approach", "key": "A1", "label": "Client flag", "note": "direct · viable",
+             "include": False, "card": {"shape": "direct", "verdict": "viable", "idea": "client decides"}},
+            {"n": 2, "kind": "approach", "key": "A2", "label": "Service owns it", "note": "restructure · viable",
+             "include": True, "card": {"shape": "restructure", "verdict": "viable", "idea": "svc decides",
+                                       "merit": {"ownership": "svc"}, "cost": {"repos": ["svc_a"]}}},
+        ]})
     print("  [rfc] ── Review ──", file=err, flush=True)
     pause(run, "investigate-pause3", "[investigate] WAITING FOR PAUSE 3", {"header": "2 findings", "items": [
         {"n": 1, "kind": "finding", "key": "R-F1.2", "label": "BLOCKER wrong table", "note": "", "include": True},

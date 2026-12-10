@@ -129,7 +129,13 @@ The full target shape, with the reasoning behind each section, is in [RFC_SHAPE.
   operational simplicity → the PRD's constraints
 ```
 
-Always 2–3 overall approaches. Smaller choices *inside* the recommended design (e.g. which field
+When Investigate's approach pause approved an approach (`work/decision.json`), §3 and its Recommendation are
+**generated** by Python from `work/approaches.json`, `work/comparison.json` and the decision, like the coverage
+table; the lead writes the heading only and designs the approved approach only, applying the fixes the comparison
+lists for it and the human's notes. The gate then flags every file a CHANGE block modifies that is not a checked
+touch point of that approach (a flag for review, not a must-fix: tests and config can join a change).
+
+Otherwise: always 2–3 overall approaches. Smaller choices *inside* the recommended design (e.g. which field
 discriminates the new behaviour) are stated where they apply, in the flow's Change steps, with a one-line
 reason.
 

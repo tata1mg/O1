@@ -78,6 +78,15 @@ def test_a_run_waiting_on_a_question_is_paused_for_user_input(tmp_path):
     assert status.run_row(d, now=NOW, alive=lambda pid: True)["status"] == "in progress"
 
 
+def test_the_approach_pause_is_named(tmp_path):
+    d = _run(tmp_path, "run", 111)
+    (d / "logs" / "run.out").write_text(
+        "  [rfc] ── Investigate ──\n"
+        f"  [investigate] WAITING FOR APPROACH: proposal at /r/p.json — answers expected at {tmp_path / 'a.json'}\n")
+    row = status.run_row(d, now=NOW, alive=lambda pid: True)
+    assert row["status"] == "paused for user input" and row["doing"] == "waiting for you: the approach choice"
+
+
 @pytest.mark.parametrize(
     ("attempt", "expected"),
     [({"exit": 0}, "done"), ({"exit": 1, "stop_kind": "failure", "failure_cause": "connection_error"}, "failed"),

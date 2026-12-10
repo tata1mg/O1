@@ -21,6 +21,103 @@ HEADINGS = {
 }
 
 
+def ask_approach(
+    run_dir: Path,
+    header: str,
+    options: list[dict],
+    recommended: str,
+    *,
+    file_mode: bool,
+    accept_defaults: bool,
+    timeout_s: int = 3600,
+) -> dict:
+    """The approach pause: the human approves one candidate approach (the recommended one is preselected).
+
+    options: [{"id", "label", "note", "card": {...}}]. File mode writes confirm/investigate-approach.proposal.json
+    and waits for confirm/investigate-approach.answers.json: {"selected": [n], "feedback": "free text"}
+    (or {"approach": "A2", ...}). Returns {"approach", "feedback", "chosen_by": "human" | "default"}; recorded on
+    the trace as `operator:approach`."""
+    ans = _ask_approach(run_dir, header, options, recommended, file_mode=file_mode, accept_defaults=accept_defaults,
+                        timeout_s=timeout_s)  # fmt: skip
+    observe.operator("approach", {"recommended": recommended, **ans})
+    return ans
+
+
+def _ask_approach(run_dir, header, options, recommended, *, file_mode, accept_defaults, timeout_s) -> dict:
+    ids = [o["id"] for o in options]
+    default = recommended if recommended in ids else (ids[0] if ids else "")
+    lines = [
+        f"   {'★' if o['id'] == default else ' '} {i:>2}. {o['id']} {o['label']}"
+        + (f"  — {o['note']}" if o.get("note") else "")
+        for i, o in enumerate(options, 1)
+    ]
+    listing = "\n".join(lines)
+    if accept_defaults or not options:
+        print(f"\n{header}\n{listing}\n  → {default} (default)\n", file=sys.stderr)
+        return {"approach": default, "feedback": "", "chosen_by": "default"}
+    if file_mode or not sys.stdin.isatty():
+        base = run_dir / "confirm"
+        base.mkdir(parents=True, exist_ok=True)
+        prop, ans = base / "investigate-approach.proposal.json", base / "investigate-approach.answers.json"
+        ans.unlink(missing_ok=True)
+        tmp = prop.with_suffix(".tmp")
+        tmp.write_text(
+            json.dumps(
+                {
+                    "header": header,
+                    "recommended": default,
+                    "items": [
+                        {"n": i, "kind": "approach", "key": o["id"], "label": o["label"], "note": o.get("note", ""),
+                         "include": o["id"] == default, "card": o.get("card", {})}  # fmt: skip
+                        for i, o in enumerate(options, 1)
+                    ],
+                },
+                indent=2,
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        tmp.replace(prop)
+        print(
+            f"  [investigate] WAITING FOR APPROACH: proposal at {prop} — answers expected at {ans}",
+            file=sys.stderr,
+            flush=True,
+        )
+        t0 = time.monotonic()
+        while not ans.exists():
+            if time.monotonic() - t0 > timeout_s:
+                raise SystemExit(f"investigate: no answer for the approach pause within {timeout_s // 60} min")
+            time.sleep(1)
+        time.sleep(0.3)
+        data = json.loads(ans.read_text(encoding="utf-8"))
+        pick = data.get("approach") if data.get("approach") in ids else None
+        sel = [int(x) for x in data.get("selected") or [] if str(x).isdigit() and 1 <= int(x) <= len(ids)]
+        if not pick and sel:
+            pick = ids[sel[0] - 1]
+        return {
+            "approach": pick or default,
+            "feedback": str(data.get("feedback") or "").strip(),
+            "chosen_by": "human" if pick else "default",
+        }
+    # terminal
+    pick, feedback = default, ""
+    while True:
+        print(f"\n{header}\n{listing}\n\n  chosen: {pick}\n  a number picks · f <text> = notes for the RFC · "
+              "Enter accepts · q aborts", file=sys.stderr)  # fmt: skip
+        a = input("  > ").strip()
+        if a.lower() == "q":
+            raise SystemExit("investigate: aborted by operator")
+        if not a:
+            break
+        if a.startswith("f "):
+            feedback = a[2:].strip()
+        elif a.isdigit() and 1 <= int(a) <= len(ids):
+            pick = ids[int(a) - 1]
+        else:
+            print("  ! pick a number from the list", file=sys.stderr)
+    return {"approach": pick, "feedback": feedback, "chosen_by": "human"}
+
+
 def _render(items: list[confirm.Item]) -> str:
     out, last = [], None
     for i, it in enumerate(items, 1):

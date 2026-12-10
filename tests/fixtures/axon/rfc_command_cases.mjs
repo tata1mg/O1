@@ -29,6 +29,8 @@ const w = m.parseWaiting("  [investigate] WAITING FOR PAUSE 3: proposal at /r/co
 check("parseWaiting triage", w && w.kind === "triage" && w.n === 3 && w.answers === "/r/confirm/p3.answers.json", w);
 const s = m.parseWaiting("  [scope] WAITING FOR SELECTION: proposal at /r/confirm/proposal.json — answers expected at /r/confirm/answers.json");
 check("parseWaiting scope", s && s.kind === "scope" && s.proposal === "/r/confirm/proposal.json", s);
+const ap = m.parseWaiting("  [investigate] WAITING FOR APPROACH: proposal at /r/confirm/investigate-approach.proposal.json — answers expected at /r/confirm/investigate-approach.answers.json");
+check("parseWaiting approach", ap && ap.kind === "approach" && ap.answers === "/r/confirm/investigate-approach.answers.json", ap);
 const dz = m.parseWaiting("  [scope] WAITING FOR DESIGN: proposal at /r/confirm/design.proposal.json — answers expected at /r/confirm/design.answers.json");
 check("parseWaiting design", dz && dz.kind === "design" && dz.answers === "/r/confirm/design.answers.json", dz);
 const fl = m.parseWaiting("  [scope] WAITING FOR FIGMA LINKS: proposal at /r/confirm/figma-links.proposal.json — answers expected at /r/confirm/figma-links.answers.json");
@@ -118,12 +120,20 @@ const ui = {
     }
     if (/miss a repo/.test(title)) return options[1]; // "Add more repos / set a branch"
     if (/Who owns cart/.test(title)) return "cart team";
+    if (/Which approach/.test(title)) {
+      if (!asked.some((x) => x.options.includes("Show the comparison first") && x.picked)) {
+        asked[asked.length - 1].picked = true;
+        return "Show the comparison first"; // details once, then the non-recommended A1
+      }
+      return options.find((o) => o.startsWith("A1"));
+    }
     if (/Rate this run/.test(title)) return "Later"; // the end-of-run offer; feedback_command_cases.mjs covers rating
     return options[0]; // Done / Plan looks right
   },
   async input(title) {
     if (/To ADD a repo/.test(title)) return "svc_new, svc_a=feature/x";
     if (/Notes on findings/.test(title)) return "R-F1.2: disagree, svc_a never edits";
+    if (/Notes for the RFC on A1/.test(title)) return "keep the endpoint";
     return "";
   },
   notify: (msg, type) => notes.push({ msg, type }),
@@ -178,6 +188,9 @@ check("scope answers", JSON.stringify(read("got-scope.json")) ===
   JSON.stringify({ selected: [1], add_repos: ["svc_new"], branches: { svc_a: "feature/x" } }), read("got-scope.json"));
 check("pause 1 answers", JSON.stringify(read("got-investigate-pause1.json")) ===
   JSON.stringify({ selected: [1, 2], feedback: "", answers: { Q1: "cart team" } }), read("got-investigate-pause1.json"));
+check("approach answers", JSON.stringify(read("got-investigate-approach.json")) ===
+  JSON.stringify({ selected: [1], feedback: "keep the endpoint" }), read("got-investigate-approach.json"));
+check("approach details shown", notes.some((x) => /A2 Service owns it \(restructure, viable\)/.test(x.msg) && /ownership: svc/.test(x.msg)), notes);
 check("triage answers", JSON.stringify(read("got-investigate-pause3.json")) ===
   JSON.stringify({ selected: [1], notes: { "R-F1.2": "disagree, svc_a never edits" }, feedback: "" }),
   read("got-investigate-pause3.json"));

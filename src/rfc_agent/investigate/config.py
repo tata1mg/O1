@@ -9,7 +9,7 @@ PRESETS: dict[str, dict] = {
         "TRACER_SPLIT": "flow",
         "MAX_TRACERS": 6,
         "SCREENS_PER_READER": 50,
-        "ENTRY_PREPASS": False,
+        "ENTRY_PREPASS": True,  # rg finds each hop's entry point once, so tracers don't each search for it
         "TRACER_EFFORT": "medium",
         "TRACER_CALL_BUDGET": 80,
     },

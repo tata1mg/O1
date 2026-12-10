@@ -470,6 +470,7 @@ def test_investigate_end_to_end_trace_shape(traced, tmp_path, monkeypatch):
         t1.FAKE_CLAUDE.replace("%REQS%", repr(t1._reqs()))
         .replace("%FLOWS%", repr(flows))
         .replace("%FACTS%", repr(t1.FACTS + "- svc/app/patient.py:99 off by a lot\n"))
+        .replace("%APPROACHES%", repr(t1._approaches()))
     )
     fake.chmod(0o755)
     cfg = Cfg(**{"AGENT.CLAUDE_BIN": str(fake)})
@@ -487,6 +488,8 @@ def test_investigate_end_to_end_trace_shape(traced, tmp_path, monkeypatch):
                                             "data_type": "BOOLEAN"}
     assert c.one("gate:T1").level == "ERROR" and c.one("gate:T1:after-fix").level != "ERROR"  # the fix round
     assert c.one("gate:understanding").updates["output"] == "PASS"
+    assert c.one("gate:comparison").updates["output"] == "PASS"
+    assert c.one("agent:lead:1d").parent is stage
     assert stage.updates["output"] == {"exit": 0} and all(o.ended for o in c.all)
 
 

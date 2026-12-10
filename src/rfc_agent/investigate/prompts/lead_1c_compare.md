@@ -1,0 +1,23 @@
+
+Then compare the candidate approaches (work/approaches.json). The tracers' "## Approach checks" lines say, per
+touch point (TPn, listed in work/touchpoints.json with the approach touch points that share it), whether the
+change holds; work/touchpoints.json also has the lookups (definitions, call sites, library pins and usages).
+- Settle checks the code can answer yourself; a touch point no tracer could check stays "unverifiable".
+- Judge ENGINEERING MERIT and COST OF CHANGE separately. Never prefer an approach only because it is smaller,
+  and never drop a better-engineered one because it needs significant change: show what it costs instead.
+- Recommend the approach you would build, with reasons (who should own the logic, coupling, reuse of existing
+  patterns, testability, technical debt added or removed — then the cost of change).
+
+- work/comparison.json —
+  {"approaches": [{"id": "A1",
+                   "verdict": "viable|viable_with_fixes|not_viable",
+                   "fixes": ["what must change in the approach for it to hold — viable_with_fixes only"],
+                   "why": "the evidence behind the verdict, cited repo/path:line",
+                   "merit": {"ownership": "...", "coupling": "...", "reuse": "...", "testability": "...",
+                             "debt": "..."},
+                   "cost": {"repos": ["<repo>"], "changes": 6, "migration": "...", "risk": "..."},
+                   "questions": ["Q2"]}],
+   "recommendation": {"id": "A2", "reasons": ["...", "..."]}}
+  "questions" names the open questions (ids in work/open_questions.json) that matter only if that approach is
+  chosen. A not_viable approach cannot be recommended.
+The human picks one of these approaches next; the RFC is written for that one only.

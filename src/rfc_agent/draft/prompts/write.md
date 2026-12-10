@@ -1,6 +1,6 @@
 Now write the RFC. You have everything: work/reqs.json, work/flows.json, facts/, work/understanding.md,
-work/open_questions.json{{ANSWERS}}. Read code yourself only to settle a doubt (about {{CODE_READS}} reads at
-most). Do not start new investigations: a gap is an open question.
+work/open_questions.json{{ANSWERS}}{{APPROVED}}. Read code yourself only to settle a doubt (about {{CODE_READS}}
+reads at most). Do not start new investigations: a gap is an open question.
 
 Write out/rfc.md — plain words, numbered steps, tables; every sentence tells the reader what to build or why.
 Aim for {{SIZE_TARGET_KB}} KB.
@@ -9,10 +9,7 @@ Aim for {{SIZE_TARGET_KB}} KB.
   the one number that matters)
   ## 1. Context & problem — why now; no solutioning
   ## 2. Requirements coverage — heading only; the table is generated from out/coverage.json
-  ## 3. Options — 2–3 genuinely different overall approaches as a table (Option · Idea · Pros · Cons),
-     then "## Recommendation: <option>" with ≤ 4 reasons (scalability → loose coupling → fit with existing
-     code → operational simplicity → the PRD's constraints). Smaller choices inside the design are stated where
-     they apply, with a one-line reason.
+  {{OPTIONS}}
   ## 4. Design — one subsection per flow, numbered "### 4.<n> <flow id> <name>":
      a Mermaid sequenceDiagram (participants = the repos/services on the flow) ·
      **Current state** (≤ 5 bullets, each ending with its citation repo/path:line) ·

@@ -24,7 +24,7 @@ PID_FILE = "run.pid"
 # `uv run … rfc --prd …`, the venv's `rfc --run-dir …`, or `python -m rfc_agent.run`: not just "rfc" in a path
 _RFC_COMMAND = re.compile(r"(\brfc\s+.*--(prd|run-dir)\b|\brfc_agent\.run\b)")
 _WAITING = re.compile(
-    r"WAITING FOR (SELECTION|DESIGN|FIGMA LINKS|CONFLICTS|PAUSE (\d))[^:]*: "
+    r"WAITING FOR (SELECTION|DESIGN|FIGMA LINKS|CONFLICTS|APPROACH|PAUSE (\d))[^:]*: "
     r"proposal at (.+?) — answers expected at (.+?)\s*$"
 )
 _BANNER = re.compile(r"\[rfc\] ── (.+?) ──")
@@ -32,6 +32,7 @@ _FOLDER_TIME = re.compile(r"(\d{8})-(\d{6})$")
 _WAIT_WORDS = {
     "SELECTION": "the Scope selection", "DESIGN": "the design question",
     "FIGMA LINKS": "the Figma links question", "CONFLICTS": "the instruction-conflicts question",
+    "APPROACH": "the approach choice",
 }  # fmt: skip
 HEADERS = ("Run (folder · PRD)", "Engine", "Status", "Stage", "Doing now", "Elapsed", "Started")
 

@@ -7,6 +7,18 @@ versions match `.claude-plugin/plugin.json`.
 
 ### Added
 
+- **Approaches, approved before drafting.** Investigate's lead proposes up to three genuinely different
+  approaches — the most direct one and the best-engineered one even when it needs significant change — each with
+  the touch points it changes. Tracers check every touch point against the code, the lead compares them on
+  engineering merit and cost of change separately and recommends one, and a new **approach pause** asks the
+  human to approve one (`WAITING FOR APPROACH`, under Claude Code and Axon's `/rfc`; `--yes` takes the
+  recommendation). Draft writes that approach only: §3 Options is generated, and the gate flags changed files
+  that weren't checked. Reviewers review the approved approach instead of reopening the choice.
+- **Shared tracer work done once.** Unique touch points across the approaches are listed once
+  (`work/touchpoints.json`), each owned by one tracer; their definitions, signatures, call sites and library
+  pins are looked up in Python before the tracers start, so no tracer searches for them. A hop two tracers'
+  flows share is traced by one of them. The rg entry-point prepass is now on for the balanced preset too.
+
 - **Agent cards in Axon.** Each headless agent of a `/rfc` run is a card above the editor: state, calls, time,
   its last action, or the files it wrote when done. `/rfc agents [agent | run folder]` (or `alt+a`) opens every
   agent's whole log fullscreen: a sidebar of agents, the selected one's tool calls and thoughts, live while it

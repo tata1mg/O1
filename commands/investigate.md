@@ -28,21 +28,23 @@ no `cd`, `PROJ=` or other assignment in front of it.
 
 ## 2. Relay progress
 
-Don't poll on a timer — the background shell only notifies you when the stage exits, and pauses 1 and 2 happen
-mid-run. Right after the launch (same turn), start a **Monitor** (`timeout_ms` 1800000, description `investigate events`):
+Don't poll on a timer — the background shell only notifies you when the stage exits, and pauses 1, the approach
+pause and pause 2 happen mid-run. Right after the launch (same turn), start a **Monitor** (`timeout_ms` 1800000, description `investigate events`):
 
 ```
 cd "$RUN/logs" && touch investigate.out progress.jsonl && tail -n +1 -F investigate.out progress.jsonl | grep --line-buffered -E 'WAITING FOR|Langfuse observability|"text"|^investigate:'
 ```
 
-Each event is a `progress.jsonl` milestone or a line that needs you. On a `WAITING FOR PAUSE` line, go to
-section 3 and ask first — nothing else in that turn. If the Monitor expires while the stage still runs, re-arm it
+Each event is a `progress.jsonl` milestone or a line that needs you. On a `WAITING FOR PAUSE` or
+`WAITING FOR APPROACH` line, go to section 3 and ask first — nothing else in that turn. If the Monitor expires while the stage still runs, re-arm it
 with `tail -n 0 -F` and read the last ~20 lines of `investigate.out` yourself in the same turn. Stop it (TaskStop) when
 the stage exits.
 
 Post each new milestone's `text` as one short line — group several that arrived together into one message. Don't post when
 nothing is new. Don't quote agents' reasoning. Examples of what arrives: `Plan: 4 flows, 3 tracers (…)`,
-`T1 done (6m12s, $0.92) · checks clean`, `T3: 2 must-fix item(s) → sent back once`, `1c done: …`.
+`T1 done (6m12s, $0.92) · checks clean`, `T3: 2 must-fix item(s) → sent back once`, `1c done: …`,
+`Approaches: A1 … (direct) · A2 … (restructure)`, `Touch points: 7 unique (9 across the approaches) …`,
+`Compared: A1 viable · A2★ viable with fixes → work/approaches.md`, `Approved: A2 …`.
 
 If the user asks what an agent is doing, read `$RUN/logs/status.json` (current state per agent) or the last
 few `tool_use` lines of `$RUN/logs/investigate.<agent>.run.stream.jsonl`, and answer in one or two lines.
@@ -79,8 +81,34 @@ Write `$RUN/confirm/investigate-pause<n>.answers.json` with the Write tool:
 `selected` = the `n` of every retry item to act on and every question answered; `answers` holds the
 answer text by question id (a "Leave open" question is not selected and has no answer).
 
+### The approach pause
+
+A milestone of kind `approach_pause` (and a `WAITING FOR APPROACH` line) means Investigate wants the human to
+approve the approach the RFC is written for. Read `$RUN/confirm/investigate-approach.proposal.json`:
+`{"header", "recommended", "items": [{n, kind: "approach", key, label, note, include, card}]}` — `card` holds
+`shape` (direct / restructure), `idea`, `verdict`, `fixes`, `why`, `merit` and `cost`. `$RUN/work/approaches.md`
+has the full comparison, with every touch point and how it was checked.
+
+Show the header, then one short block per approach: id (★ on the recommended one), name, shape, verdict, the
+merit and cost in a line each, and any fixes. Don't rank them yourself, and don't hide an approach because it is
+bigger: the point of this pause is that the human weighs engineering merit against cost. Then ask with
+AskUserQuestion:
+
+- **Approach** (single-select, header `Approach`): one option per approach, label `A2 — <name>`, the
+  recommended one first with "(Recommended)" after its label; description = shape · verdict · cost.
+- **Notes** (single-select, header `Notes`): "No notes" / "Add notes for the RFC" — on the second, take their
+  notes from "Other" free text (e.g. "keep the existing endpoint").
+
+Write `$RUN/confirm/investigate-approach.answers.json` with the Write tool:
+
+```json
+{"selected": [2], "feedback": "keep the existing endpoint"}
+```
+
+`selected` = the `n` of the chosen approach (exactly one). The RFC is then written for that approach only.
+
 ## 4. Finish
 
 When the process exits, read `$RUN/logs/investigate.json` and report: time, cost, agents (with any `unverified`
-or `untraced` status), rate-limit events, and the files to read next: `$RUN/work/flows.md`,
-`$RUN/work/understanding.md`, `$RUN/work/open_questions.json`.
+or `untraced` status), rate-limit events, the approved approach (`approach`), and the files to read next:
+`$RUN/work/flows.md`, `$RUN/work/approaches.md`, `$RUN/work/understanding.md`, `$RUN/work/open_questions.json`.

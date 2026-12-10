@@ -8,6 +8,10 @@ Flow {{FLOW_ID}} {{FLOW_NAME}}: {{SECTION}} of out/rfc.md, the API contract endp
 {{UNTRACED}}
 SOURCES
 - out/rfc.md · work/reqs.json (each REQ quotes the PRD) · raw/prd.md · work/flows.json
+- work/decision.json, if present: the approach the human approved before the RFC was written. Review the design
+  of THAT approach — don't argue for another option. Raise a BLOCKER only if the approved approach itself breaks
+  something (with evidence). work/touchpoints.json and the tracers' "## Approach checks" say what was already
+  checked: spend your calls on what wasn't.
 - {{TRACER_FILES}} — what the tracers found in the code; {{UI_FILES}} — the screens (your flow's blocks)
 - the code: Read / Grep on _snap/<repo> for every repo in scope ({{REPOS}}); callers and endpoints across repos
   via the context layer (mcp__fleetlens__get_callers, get_endpoint_call_graph, list_interfaces — an index

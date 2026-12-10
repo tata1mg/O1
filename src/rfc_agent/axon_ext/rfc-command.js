@@ -102,14 +102,15 @@ export function needsAtlassian(argv, cwd, exists = fs.existsSync) {
   return !!prd && !exists(path.resolve(cwd, prd));
 }
 
-const WAITING = /WAITING FOR (SELECTION|DESIGN|FIGMA LINKS|CONFLICTS|PAUSE (\d))[^:]*: proposal at (.+?) — answers expected at (.+?)\s*$/;
+const WAITING = /WAITING FOR (SELECTION|DESIGN|FIGMA LINKS|CONFLICTS|APPROACH|PAUSE (\d))[^:]*: proposal at (.+?) — answers expected at (.+?)\s*$/;
 
-/** A `WAITING FOR …` line → {kind: "scope"|"design"|"figma"|"conflicts"|"investigate"|"triage", n, proposal, answers}, else null. */
+/** A `WAITING FOR …` line → {kind: "scope"|"design"|"figma"|"conflicts"|"approach"|"investigate"|"triage", n, proposal, answers}, else null. */
 export function parseWaiting(line) {
   const m = WAITING.exec(line);
   if (!m) return null;
   const n = m[2] ? Number(m[2]) : 0;
-  const kind = m[1] === "DESIGN" ? "design" : m[1] === "FIGMA LINKS" ? "figma" : m[1] === "CONFLICTS" ? "conflicts" : !m[2] ? "scope" : n === 3 ? "triage" : "investigate";
+  const kind = m[1] === "DESIGN" ? "design" : m[1] === "FIGMA LINKS" ? "figma" : m[1] === "CONFLICTS" ? "conflicts"
+    : m[1] === "APPROACH" ? "approach" : !m[2] ? "scope" : n === 3 ? "triage" : "investigate";
   return { kind, n, proposal: m[3], answers: m[4] };
 }
 
@@ -400,6 +401,33 @@ async function askInvestigate(ui, prop, n) {
     }
   }
   return { selected: [...selected].sort((a, b) => a - b), feedback, answers };
+}
+
+/** Investigate's approach pause: approve one candidate approach (the recommended one first), with optional notes. */
+export async function askApproach(ui, prop) {
+  const items = (prop.items || []).filter((it) => it.kind === "approach");
+  if (!items.length) return { selected: [], feedback: "" };
+  const rec = items.find((it) => it.key === prop.recommended) || items[0];
+  const ordered = [rec, ...items.filter((it) => it !== rec)];
+  const label = (it) => `${it.key}${it === rec ? " ★ recommended" : ""} — ${it.label}${it.note ? ` (${it.note})` : ""}`;
+  const DETAILS = "Show the comparison first";
+  const header = String(prop.header || "").trim();
+  let pick;
+  for (;;) {
+    pick = await ui.select(`${header}\n\nWhich approach should the RFC be written for?`, [...ordered.map(label), DETAILS]);
+    if (pick !== DETAILS) break;
+    for (const it of ordered) {
+      const c = it.card || {};
+      const merit = Object.entries(c.merit || {}).map(([k, v]) => `${k}: ${v}`).join("; ");
+      const cost = Object.entries(c.cost || {}).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`).join("; ");
+      ui.notify(`${it.key} ${it.label} (${c.shape || "?"}, ${String(c.verdict || "?").replace(/_/g, " ")})\n${c.idea || ""}`
+        + `${merit ? `\nmerit — ${merit}` : ""}${cost ? `\ncost — ${cost}` : ""}`
+        + `${(c.fixes || []).length ? `\nfixes — ${c.fixes.join("; ")}` : ""}`, "info");
+    }
+  }
+  const hit = ordered.find((it) => label(it) === pick) || rec;
+  const feedback = ((await ui.input(`Notes for the RFC on ${hit.key} (optional, e.g. "keep the existing endpoint")`, "")) || "").trim();
+  return { selected: [hit.n], feedback };
 }
 
 async function askTriage(ui, prop) {
@@ -718,7 +746,7 @@ export function runSnapshot(dir, { outLines = 30, activityLines = 15 } = {}) {
   const waiting = out.map(parseWaiting).filter((w) => w && !fs.existsSync(w.answers));
   if (waiting.length && alive) {
     const w = waiting[waiting.length - 1];
-    parts.push(`waiting: ${w.kind === "scope" ? "Scope selection" : w.kind === "design" ? "the design question" : w.kind === "figma" ? "the Figma links question" : w.kind === "conflicts" ? "the instruction conflicts" : `pause ${w.n}`} — the /rfc dialog asks it; proposal at ${w.proposal}`);
+    parts.push(`waiting: ${w.kind === "scope" ? "Scope selection" : w.kind === "design" ? "the design question" : w.kind === "figma" ? "the Figma links question" : w.kind === "conflicts" ? "the instruction conflicts" : w.kind === "approach" ? "the approach choice" : `pause ${w.n}`} — the /rfc dialog asks it; proposal at ${w.proposal}`);
   }
   try {
     parts.push(`status.json:\n${fs.readFileSync(path.join(logs, "status.json"), "utf8").trim()}`);
@@ -904,12 +932,13 @@ class Run {
     this.asking = true;
     try {
       const prop = JSON.parse(fs.readFileSync(w.proposal, "utf8"));
-      const label = w.kind === "scope" ? "Scope selection" : w.kind === "design" ? "the design question" : w.kind === "figma" ? "the Figma links question" : w.kind === "conflicts" ? "the instruction conflicts" : `pause ${w.n}`;
+      const label = w.kind === "scope" ? "Scope selection" : w.kind === "design" ? "the design question" : w.kind === "figma" ? "the Figma links question" : w.kind === "conflicts" ? "the instruction conflicts" : w.kind === "approach" ? "the approach choice" : `pause ${w.n}`;
       ui.notify(`rfc ${this.name}: ${label} is waiting for you`, "info");
       const data = w.kind === "scope" ? await askScope(ui, prop)
         : w.kind === "design" ? await askDesign(ui, prop)
         : w.kind === "figma" ? await askFigmaLinks(ui, prop)
         : w.kind === "conflicts" ? await askConflicts(ui, prop)
+        : w.kind === "approach" ? await askApproach(ui, prop)
         : w.kind === "triage" ? await askTriage(ui, prop)
         : await askInvestigate(ui, prop, w.n);
       if (!fs.existsSync(w.answers)) writeAnswers(w.answers, data);

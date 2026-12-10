@@ -71,6 +71,7 @@ def w(rel, text):
     p = os.path.join(cwd, rel); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, "w").write(text)
 print(json.dumps({"type": "system", "subtype": "init", "session_id": sid, "mcp_servers": []}))
 if "Now write the RFC" in prompt:
+    open(os.path.join(cwd, "prompt.txt"), "w").write(prompt)
     w("out/rfc.md", %RFC%)
     w("out/coverage.json", json.dumps({"REQ-1": {"status": "covered", "sections": ["4.1"]}}))
 elif "The gate found these problems" in prompt:
@@ -127,6 +128,68 @@ def test_draft_end_to_end_with_fake_claude(tmp_path, monkeypatch):
     assert again["cost_usd"] == 0.04
     assert again["agent_seconds"] == summary["agent_seconds"]
     assert [r["step"] for r in again["runs"]] == ["write", "gate-fix"]
+
+
+RFC_APPROVED = """# RFC: Patients
+## 1. Context & problem
+x
+## 2. Requirements coverage
+## 3. Options
+the lead's own table, which is replaced
+## 4. Design
+### 4.1 F1 Create patient
+## 6. Implementation plan
+### CHANGE-1 svc: gate
+- repo: svc
+- files: app/patient.py:1 (modify) · app/other.py:3 (modify)
+## 8. Open questions
+"""
+
+
+def test_draft_writes_the_approved_approach_and_generates_section_3(tmp_path, monkeypatch):
+    run = tmp_path / "run"
+    for d in ("work", "logs", "raw"):
+        (run / d).mkdir(parents=True)
+    snap = run / "_snap" / "svc" / "app"
+    snap.mkdir(parents=True)
+    (snap / "patient.py").write_text("def create(p):\n    return p\n")
+    (snap / "other.py").write_text("a\nb\nc\n")
+    (run / "work" / "reqs.json").write_text(json.dumps(REQS))
+    (run / "work" / "understanding.md").write_text("## Approved approach\n")
+    (run / "logs" / "lead.session").write_text("s")
+    (run / "scope.json").write_text(json.dumps({"repos": [{"repo": "svc", "path": str(run / "_snap" / "svc")}]}))
+    tp = {"id": "A2-TP1", "repo": "svc", "path": "app/patient.py", "symbol": "create", "change": "x"}
+    (run / "work" / "approaches.json").write_text(json.dumps({"approaches": [
+        {"id": "A1", "name": "Client flag", "shape": "direct", "idea": "client", "touch_points": []},
+        {"id": "A2", "name": "Service owns it", "shape": "restructure", "idea": "svc", "touch_points": [tp]}]}))
+    (run / "work" / "comparison.json").write_text(json.dumps({
+        "approaches": [{"id": "A1", "verdict": "viable", "merit": {"ownership": "client"}, "cost": {"changes": 1}},
+                       {"id": "A2", "verdict": "viable", "merit": {"ownership": "svc"}, "cost": {"changes": 4}}],
+        "recommendation": {"id": "A2", "reasons": ["svc owns the rule"]}}))
+    (run / "work" / "decision.json").write_text(json.dumps(
+        {"approach": "A2", "name": "Service owns it", "recommended": "A2", "chosen_by": "human", "feedback": ""}))
+    fake = tmp_path / "claude"
+    fake.write_text(FAKE.replace("%RFC%", repr(RFC_APPROVED)))
+    fake.chmod(0o755)
+
+    class Cfg:
+        def get(self, k, d=None):
+            return {"AGENT.CLAUDE_BIN": str(fake)}.get(k, d)
+
+    monkeypatch.setenv("FAKE_LOG", str(tmp_path / "calls.log"))
+    monkeypatch.setattr("rfc_agent.draft.cli.get_config", lambda: Cfg())
+    from rfc_agent.draft import cli
+
+    assert cli.main(["--run-dir", str(run)]) == 0
+    prompt = (run / "prompt.txt").read_text()
+    assert "design A2 only" in prompt and "work/decision.json" in prompt
+    rfc = (run / "out" / "rfc.md").read_text()
+    assert "the lead's own table" not in rfc and "## Recommendation: A2 Service owns it" in rfc
+    assert "| A1 Client flag (direct) |" in rfc and "1. svc owns the rule" in rfc
+    check = json.loads((run / "out" / "check.json").read_text())
+    flags = "\n".join(check["flags"])
+    assert "app/other.py, which is not a checked touch point" in flags and "app/patient.py" not in flags
+    assert "missing '## Recommendation" not in json.dumps(check)
 
 
 def test_draft_needs_investigate(tmp_path):

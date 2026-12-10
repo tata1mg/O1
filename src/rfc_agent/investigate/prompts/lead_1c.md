@@ -16,5 +16,5 @@ Write:
   Coverage notes · Corrections to the plan. Cite code as repo/path:line.
 - work/open_questions.json — {"questions": [{"id": "Q1", "question": "...", "blocks": ["REQ-3"],
   "suggested_answer": "... or null", "why_open": "..."}]}
-
-Do not design yet. Reply: done.
+{{COMPARE}}
+Reply: done.

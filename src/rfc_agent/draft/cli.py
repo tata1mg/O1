@@ -22,6 +22,7 @@ from harness.cli_errors import FriendlyParser
 from .. import observe
 from ..config import get_config
 from ..investigate import agent as ag
+from ..investigate import approaches as ap
 from ..investigate.cli import _code_reads, _mmss, _read
 from ..investigate.config import resolve as resolve_investigate
 from ..investigate.plan import load_json
@@ -32,6 +33,33 @@ from . import coverage, gate, mermaid_check
 PROMPT = Path(__file__).with_name("prompts") / "write.md"
 WRITES = ("out/rfc.md", "out/coverage.json")
 DEFAULTS = {"TIMEOUT_S": 1200, "SIZE_TARGET_KB": "25–40", "CODE_READS": 20}
+APPROVED_FILES = (
+    ", work/decision.json — the approach the human approved, work/approaches.json + work/comparison.json — the "
+    "candidates and how they compared, work/touchpoints.json — each touch point and how it was checked"
+)
+OPTIONS_APPROVED = (
+    "## 3. Options — heading only: the options table and \"## Recommendation\" are generated from\n"
+    "     work/approaches.json and work/decision.json. The human approved {approach}: design {approach} only — don't\n"
+    "     reopen the choice or design another option. Its touch points were checked (work/touchpoints.json and the\n"
+    "     tracers' \"## Approach checks\"); apply the fixes work/comparison.json lists for it, and the human's\n"
+    "     notes in work/decision.json. A file it needs that is not one of its touch points is unchecked: say why it\n"
+    "     is needed.\n"
+    "     Smaller choices inside the design are stated where they apply, with a one-line reason."
+)
+OPTIONS_FREE = (
+    "## 3. Options — 2–3 genuinely different overall approaches as a table (Option · Idea · Pros · Cons),\n"
+    "     then \"## Recommendation: <option>\" with ≤ 4 reasons (scalability → loose coupling → fit with existing\n"
+    "     code → operational simplicity → the PRD's constraints). Smaller choices inside the design are stated where\n"
+    "     they apply, with a one-line reason.{approach}"
+)
+
+
+def _approved_paths(work: Path, decision: dict | None, approaches: dict | None) -> set[str] | None:
+    """repo/path of every touch point the approved approach was checked on (None: no approach was approved)."""
+    if not decision:
+        return None
+    extra = (_read(work / "extra_touchpoints.json") or {}).get("touch_points") or []
+    return ap.approved_paths(approaches or {}, decision["approach"], extra)
 
 
 def settings(cfg) -> dict:
@@ -88,8 +116,8 @@ def main(argv: list[str] | None = None) -> int:
             prog.milestone("fallback", "the lead's session could not be resumed — starting a fresh lead")
             r = ag.run(
                 spec,
-                "First read work/reqs.json, work/flows.json, facts/, work/understanding.md and "
-                "work/open_questions.json.\n\n" + prompt,
+                "First read work/reqs.json, work/flows.json, facts/, work/understanding.md, "
+                "work/open_questions.json" + (" and work/decision.json" if decision else "") + ".\n\n" + prompt,
                 run_dir,
                 cfg,
                 on_event=prog.tick,
@@ -114,6 +142,7 @@ def main(argv: list[str] | None = None) -> int:
         prog.agent("lead", state="done" if r.ok else "failed", seconds=r.seconds, add_cost_usd=r.cost_usd)
         return r
 
+    decision, approaches, comparison = ap.approved(run_dir)  # an approach approved at Investigate's approach pause
     rfc_path, cov_path = run_dir / "out" / "rfc.md", run_dir / "out" / "coverage.json"
     if args.check_only and not rfc_path.exists():
         print(f"draft: {rfc_path} is missing — run Draft without --check-only first", file=sys.stderr)
@@ -127,6 +156,9 @@ def main(argv: list[str] | None = None) -> int:
         prompt = (
             PROMPT.read_text(encoding="utf-8")
             .replace("{{ANSWERS}}", answers)
+            .replace("{{APPROVED}}", APPROVED_FILES if decision else "")
+            .replace("{{OPTIONS}}", (OPTIONS_APPROVED if decision else OPTIONS_FREE).format(
+                approach=(decision or {}).get("approach", "")))
             .replace("{{CODE_READS}}", str(s["CODE_READS"]))
             .replace("{{SIZE_TARGET_KB}}", str(s["SIZE_TARGET_KB"]))
         )
@@ -158,6 +190,8 @@ def main(argv: list[str] | None = None) -> int:
         cov, _ = load_json(cov_path)
         rfc = rfc_path.read_text(encoding="utf-8")
         rfc = coverage.insert_table(rfc, coverage.render_table(cov or {}, reqs))
+        if decision:
+            rfc = ap.insert_options(rfc, ap.render_options(decision, approaches or {}, comparison or {}))
         rfc = coverage.insert_references(rfc, coverage.references(scope))
         rfc_path.write_text(rfc, encoding="utf-8")
         return cov or {}
@@ -173,6 +207,7 @@ def main(argv: list[str] | None = None) -> int:
             flows,
             scope,
             str(s.get("SIZE_TARGET_KB", "25–40")),
+            approved=_approved_paths(work, decision, approaches),
         )
 
     def content_hash() -> str:

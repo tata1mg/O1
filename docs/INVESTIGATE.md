@@ -30,15 +30,16 @@ end-to-end run with a fake `claude`).
 5. [Pause 1 — missing snapshots and plan problems](#pause-1--missing-snapshots-and-plan-problems)
 6. [1b — Trace (tracers and UI readers)](#1b--trace-tracers-and-ui-readers)
 7. [1c — Integrate (lead)](#1c--integrate-lead)
-8. [Pause 2 — open questions](#pause-2--open-questions)
-9. [How many agents](#how-many-agents)
-10. [Presets](#presets)
-11. [Configuration](#configuration)
-12. [Models, tools and containment](#models-tools-and-containment)
-13. [Output](#output)
-14. [Progress in Claude Code](#progress-in-claude-code)
-15. [Failure handling and edge cases](#failure-handling-and-edge-cases)
-16. [Handoff to Draft](#handoff-to-draft)
+8. [Approaches — propose, check, compare, approve](#approaches--propose-check-compare-approve)
+9. [Pause 2 — open questions](#pause-2--open-questions)
+10. [How many agents](#how-many-agents)
+11. [Presets](#presets)
+12. [Configuration](#configuration)
+13. [Models, tools and containment](#models-tools-and-containment)
+14. [Output](#output)
+15. [Progress in Claude Code](#progress-in-claude-code)
+16. [Failure handling and edge cases](#failure-handling-and-edge-cases)
+17. [Handoff to Draft](#handoff-to-draft)
 
 ---
 
@@ -56,9 +57,10 @@ separate `claude -p` processes in parallel, then **resumes** the lead's session 
 keeps its context across the fan-out. Python orchestrates, rather than the lead's `Agent` tool, because it
 guarantees parallelism, per-agent timeouts, retrying one failed tracer, and cost per agent.
 
-**Human pauses:** at most two, both **before any writing**, both skipped when there is nothing to ask. Both
-use Scope's confirm mechanism (selection questions under the Claude Code command, the numbered list in a
-terminal, files in between).
+**Human pauses:** at most three, all **before any writing**. Pause 1 and Pause 2 are skipped when there is
+nothing to ask; the **approach pause** always asks (an unattended `--yes` run takes the recommendation). All use
+Scope's confirm mechanism (selection questions under the Claude Code command, dialogs under Axon's `/rfc`, the
+numbered list in a terminal, files in between).
 
 ---
 
@@ -302,7 +304,7 @@ prompt  = the tracer prompt (the same for every tracer)
             flows covered, each with: trigger, hops (+ anchor, confidence), verify, ignore, REQs
             repos it may read (+ snapshot paths)
             index age per repo (index build date vs. snapshot's last commit)
-            [fast] facts/<tracer>.entry.json — rg pre-pass: where each hop's route and entry function are
+            facts/<tracer>.entry.json — rg pre-pass: where each hop's route and entry function are
 tools   = Read, Grep, Glob on _snap/<its repos> · context layer (read tools) · Write facts/<tracer>.md only
 ```
 
@@ -510,9 +512,35 @@ resolves from code itself or turns into open questions. Then the same citation c
 
 ---
 
+## Approaches — propose, check, compare, approve
+
+The RFC is written for one approach, and the human picks it **before** anything is drafted, from candidates
+whose changes were already checked against the code. Prompts:
+[lead_1a.md](../src/rfc_agent/investigate/prompts/lead_1a.md) (step 4),
+[tracer.md](../src/rfc_agent/investigate/prompts/tracer.md) (step 8),
+[lead_1c_compare.md](../src/rfc_agent/investigate/prompts/lead_1c_compare.md),
+[lead_1d.md](../src/rfc_agent/investigate/prompts/lead_1d.md); code:
+[approaches.py](../src/rfc_agent/investigate/approaches.py).
+
+| Step | Who | What |
+|---|---|---|
+| **1a** | Lead | Writes `work/approaches.json`: 1–3 genuinely different approaches — the most **direct** one, and the best-**engineered** one even when it needs significant change (size never filters). Each lists its **touch points** (repo, path, symbol, change) and what it **relies on** (library calls as the approach would write them). Checked with the plan (≤ 3, ids, every in-scope touch point read by a tracer); one fix round. |
+| **Prepass** | Python, no model | Builds **one list of unique touch points** (`work/touchpoints.json`): a function two approaches touch is one entry. Each gets **one owning tracer** (the one whose flows mention it; ties spread the load). For each it looks up the definition, signature, call sites (tests listed apart) and, per library call, the pinned version and how the repo calls it today → `facts/<tracer>.touchpoints.md`. Hops two tracers' flows share (same repo and context-layer anchor) are traced by one of them; the other's brief says so. |
+| **1b** | Tracers | Each checks the touch points it owns, once, from the lookups (no searching again), and writes `## Approach checks`: `- TPn holds / breaks / partly / unverifiable — why (cite)`. A missing line is must-fix. |
+| **1c** | Lead | Also writes `work/comparison.json`: per approach a verdict (viable / viable with fixes / not viable), the fixes, **engineering merit** (ownership, coupling, reuse, testability, debt) and **cost of change** (repos, changes, migration, risk) judged separately, the questions that matter only for it, and a recommendation with reasons. Checked (one fix round); Python renders `work/approaches.md`. |
+| **Approach pause** | Human | Picks one approach (not-viable ones aren't offered; the recommended one is preselected) and may add notes → `work/decision.json` (`approach`, `recommended`, `chosen_by`, `feedback`). |
+| **1d** | Lead | Narrows `understanding.md` (a new "Approved approach" section first) and `open_questions.json` to the approved approach. Touch points it gained after the tracers ran (`work/extra_touchpoints.json`) are checked by one targeted tracer, `TX1`. |
+
+Under `--confirm-file` the pause writes `confirm/investigate-approach.proposal.json` and prints
+`[investigate] WAITING FOR APPROACH: proposal at … — answers expected at …`; the answer is
+`{"selected": [n], "feedback": "…"}`. A run whose plan was made before this existed resumes without approaches.
+
+---
+
 ## Pause 2 — open questions
 
-**When:** `--ask` (`INVESTIGATE.ASK`) is on and there are open questions. Otherwise skipped. Repos the tracers
+**When:** `--ask` (`INVESTIGATE.ASK`) is on and there are open questions — after 1d, so only the approved
+approach's questions are asked. Otherwise skipped. Repos the tracers
 saw called (Out-of-scope calls) are **not** offered here: Scope's repos are final, and 1c records them as
 untraced dependencies.
 
@@ -552,7 +580,7 @@ Python enforces; the rest are applied by Python directly.
 | `TRACER_SPLIT` (guidance) | `flow` — one tracer per flow; split only flows crossing > 4 repos | `hop` — split every flow by repo |
 | `MAX_TRACERS` (hard) | 6 | 12 |
 | `SCREENS_PER_READER` | 50 | 15 |
-| `ENTRY_PREPASS` | off | on — before tracers start, Python runs `rg` over the snapshots for each hop's route string and entry function and writes `facts/<tracer>.entry.json`: file:line starting points per hop |
+| `ENTRY_PREPASS` | on | on — before tracers start, Python runs `rg` over the snapshots for each hop's route string and entry function and writes `facts/<tracer>.entry.json`: file:line starting points per hop |
 | `TRACER_EFFORT` | medium | low |
 | `TRACER_CALL_BUDGET` (hook nudge) | 80 | 40 |
 | `LEAD_EFFORT` | high | high |

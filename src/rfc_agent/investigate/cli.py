@@ -6,7 +6,13 @@
 1a  lead plans (reqs.json, flows.json + tracer plan) → Python checks (one fix) → renders flows.md, briefs
 P1  pause if a scope repo has no snapshot, or the plan is still invalid (Scope's repos are final: no adding)
 1b  tracers + UI readers in parallel; each checked as it exits (one fix round for must-fix items)
-1c  lead resumed: integrate → understanding.md, open_questions.json; citation check (one fix)
+    (with candidate approaches: each unique touch point is looked up first, without a model, and checked by its
+    one owning tracer; a hop two tracers share is traced by one of them)
+1c  lead resumed: integrate → understanding.md, open_questions.json; compare the approaches → comparison.json,
+    rendered as work/approaches.md (checked, one fix)
+PA  the approach pause: the human approves one approach (--yes takes the recommendation) → work/decision.json
+1d  lead resumed: narrow understanding.md and open questions to the approved approach; a touch point it gained
+    is checked by one targeted tracer (TX1)
 P2  pause if --ask and there are open questions
 Rerunning the same command resumes: finished steps and agents are kept.
 """
@@ -29,11 +35,13 @@ from ..legacy_names import migrate_run_dir
 from ..scope import confirm
 from ..scope import repos as scope_repos
 from . import agent as ag
+from . import approaches as ap
 from . import checks, pauses, plan, repo_info, ui
 from .config import resolve
 from .progress import Progress
 
 LEAD_TOOLS = ("Read", "Grep", "Glob", "Write", "Edit")
+PLAN_FILES = ("work/reqs.json", "work/flows.json", "work/approaches.json")
 TRACER_TOOLS = ("Read", "Grep", "Glob", "Write", "Edit")
 UI_TOOLS = ("Read", "Write", "Edit")
 
@@ -50,6 +58,8 @@ class Run:
         self.agents: dict[str, dict] = self.state.get("agents", {})
         self.t0 = time.monotonic()
         self._lock = threading.RLock()
+        reg = _read(self.work / "touchpoints.json") or {}
+        self.registry: list[dict] = reg.get("touch_points") or []  # rebuilt in 1b; kept for a resumed 1c
 
     # ---- bookkeeping ----
     def save(self) -> None:
@@ -121,29 +131,29 @@ class Run:
         reqs, _ = plan.load_json(self.work / "reqs.json")
         flows, _ = plan.load_json(self.work / "flows.json")
         if self.state.get("1a") == "done" and reqs and flows:
-            errs = plan.check(reqs, flows, self.scope, int(self.s["MAX_TRACERS"]))
-            return reqs, flows, errs
+            return reqs, flows, self._plan_errors(reqs, flows)
         self.p.step("1a")
         self.p.milestone("start", "1a: the lead is planning (requirements, flows, tracer plan)")
-        r = self.run_lead(self._prompt_1a(), ("work/reqs.json", "work/flows.json"), "1a")
+        self.state["approaches"] = True  # a plan made now carries candidate approaches (older runs resume without)
+        r = self.run_lead(self._prompt_1a(), PLAN_FILES, "1a")
         if not r.ok:
             raise SystemExit(f"investigate: the lead failed in 1a: {r.error}")
         self.state["1a_code_reads"] = _code_reads(Path(r.stream))
         reqs, e1 = plan.load_json(self.work / "reqs.json")
         flows, e2 = plan.load_json(self.work / "flows.json")
-        errs = [e for e in (e1, e2) if e] or plan.check(reqs, flows, self.scope, int(self.s["MAX_TRACERS"]))
+        errs = [e for e in (e1, e2) if e] or self._plan_errors(reqs, flows)
         observe.gate("plan", errs, kind="investigate_plan", stage="investigate")
         if errs:
             self.p.milestone("plan_fix", f"plan check: {len(errs)} problem(s) — sent back to the lead once")
             self.run_lead(
-                "Your plan has these problems. Fix them in work/reqs.json / work/flows.json and "
-                "reply done:\n- " + "\n- ".join(errs),
-                ("work/reqs.json", "work/flows.json"),
+                "Your plan has these problems. Fix them in work/reqs.json / work/flows.json / "
+                "work/approaches.json and reply done:\n- " + "\n- ".join(errs),
+                PLAN_FILES,
                 "1a-plan-fix",
             )
             reqs, e1 = plan.load_json(self.work / "reqs.json")
             flows, e2 = plan.load_json(self.work / "flows.json")
-            errs = [e for e in (e1, e2) if e] or plan.check(reqs, flows, self.scope, int(self.s["MAX_TRACERS"]))
+            errs = [e for e in (e1, e2) if e] or self._plan_errors(reqs, flows)
             observe.gate("plan", errs, kind="investigate_plan", round_label="after-fix", stage="investigate")
         self.state["1a"] = "done"
         self.save()
@@ -162,7 +172,30 @@ class Run:
                 + " · ".join(f"{t.get('id')} {','.join(t.get('flows') or [])}" for t in flows.get("tracers") or [])
                 + f") · {len(reqs.get('requirements') or [])} REQs ({reqs.get('granularity')}){over}",
             )
+            if self.approaches:
+                self.p.milestone(
+                    "approaches",
+                    "Approaches: "
+                    + " · ".join(f"{a.get('id')} {a.get('name')} ({a.get('shape')})"
+                                 for a in self.approaches.get("approaches") or []),
+                )
         return reqs or {}, flows or {}, errs
+
+    @property
+    def with_approaches(self) -> bool:
+        """Whether this run carries candidate approaches: every plan made by this version does; a run whose plan
+        was made before (resumed) goes on without them."""
+        return bool(self.state.get("approaches")) or (self.work / "approaches.json").exists()
+
+    @property
+    def approaches(self) -> dict | None:
+        return plan.load_json(self.work / "approaches.json")[0] if self.with_approaches else None
+
+    def _plan_errors(self, reqs: dict | None, flows: dict | None) -> list[str]:
+        errs = plan.check(reqs or {}, flows or {}, self.scope, int(self.s["MAX_TRACERS"]))
+        if self.with_approaches:  # both at once: the lead gets one fix round for all of it
+            errs += ap.check(self.approaches, flows or {}, self.scope)
+        return errs
 
     def _prompt_1a(self) -> str:
         files = ["- raw/prd.md — the PRD"]
@@ -243,13 +276,13 @@ class Run:
                 "Feedback on your plan from the human:\n"
                 + note
                 + ("\nStill-open problems:\n- " + "\n- ".join(errs) if errs else "")
-                + "\nRevise work/reqs.json and work/flows.json, then reply done.",
-                ("work/reqs.json", "work/flows.json"),
+                + "\nRevise work/reqs.json, work/flows.json and work/approaches.json, then reply done.",
+                PLAN_FILES,
                 "pause1-feedback",
             )
             reqs, _ = plan.load_json(self.work / "reqs.json")
             flows, _ = plan.load_json(self.work / "flows.json")
-            errs = plan.check(reqs or {}, flows or {}, self.scope, int(self.s["MAX_TRACERS"]))
+            errs = self._plan_errors(reqs, flows)
             if errs:
                 raise SystemExit("investigate: the plan is still invalid:\n- " + "\n- ".join(errs))
             self._render(reqs, flows)
@@ -298,12 +331,27 @@ class Run:
         ui_note = f"{len(readers)} reader(s) · {sum(len(r['frames']) for r in readers)} screens" if readers else ""
         self._render(reqs, flows, ui_note)
         scope_repos = plan.scope_repos(self.scope)
+        # one owner per unique touch point and per shared hop; the mechanical lookups done once, without a model
+        self.registry = ap.prepass(self.dir, self.approaches, flows, self.scope) if self.approaches else []
+        shared = ap.hop_owners(flows)
+        if self.registry or shared:
+            owned = sum(1 for r in self.registry if r.get("owner"))
+            uses = sum(len(r["used_by"]) for r in self.registry)
+            self.p.milestone(
+                "touchpoints",
+                f"Touch points: {len(self.registry)} unique ({uses} across the approaches), {owned} owned by a tracer"
+                + (f", {len(self.registry) - owned} not checkable" if owned < len(self.registry) else "")
+                + (f" · {len(shared)} shared hop(s), each traced once" if shared else ""),
+            )
         jobs = []
         for t in tracers:
             entry = repo_info.entry_prepass(self.dir, t, flows) if self.s["ENTRY_PREPASS"] else None
             brief = plan.render_brief(
                 t, flows, reqs, self.scope, idx, str(entry.relative_to(self.dir)) if entry else None
             )
+            extra = ap.brief_section(t, self.registry, shared, flows)
+            if extra:
+                brief = brief.rstrip("\n") + "\n" + "\n".join(extra) + "\n"
             bp = self.work / "briefs" / f"{t['id']}.md"
             bp.parent.mkdir(exist_ok=True)
             bp.write_text(brief, encoding="utf-8")
@@ -345,6 +393,7 @@ class Run:
                 if (self.facts / f"{jid}.entry.json").exists()
                 else ""
             )
+            owns = any(r.get("owner") == jid for r in self.registry)
             prompt = plan.prompt(
                 "tracer.md",
                 BRIEF=brief,
@@ -352,8 +401,16 @@ class Run:
                 CALL_BUDGET=str(spec.call_budget),
                 FACTS_FILE=facts,
                 TEMPLATE=(plan.PROMPTS / "facts_template.md").read_text(),
+                APPROACH_CHECKS=ap.TRACER_METHOD.format(lookups=f"facts/{jid}.touchpoints.md") if owns else "",
+                APPROACH_OUTPUT=ap.TRACER_OUTPUT if owns else "",
             )
-            check = lambda: checks.check_tracer(j, flows, scope_repos, self.dir)  # noqa: E731
+
+            def check(j=j):
+                res = checks.check_tracer(j, flows, scope_repos, self.dir)
+                if owns and (self.dir / facts).exists():
+                    text = (self.dir / facts).read_text(errors="replace")
+                    res["must_fix"] += ap.check_tracer(jid, text, self.registry)
+                return res
         else:
             spec = ag.AgentSpec(
                 jid,
@@ -428,7 +485,7 @@ class Run:
     def step_1c(self, extra_note: str = "") -> None:
         self.p.step("1c")
         self.p.milestone("1c_start", "1c: the lead is integrating the facts")
-        facts = sorted(p.name for p in self.facts.glob("T*.md"))
+        facts = sorted(p.name for p in self.facts.glob("T*.md") if not p.name.endswith(".touchpoints.md"))
         uifacts = sorted(p.name for p in self.facts.glob("UI*.md"))
         checksf = sorted(p.name for p in self.facts.glob("*.check.json"))
         untraced = [
@@ -455,8 +512,11 @@ class Run:
                 else ""
             )
             + extra_note,
+            COMPARE=plan.prompt("lead_1c_compare.md") if self.approaches else "",
         )
-        allow = ("work/understanding.md", "work/open_questions.json")
+        allow = ("work/understanding.md", "work/open_questions.json") + (
+            ("work/comparison.json",) if self.approaches else ()
+        )
         r = self.run_lead(prompt, allow, "1c")
         if not r.ok:
             raise SystemExit(f"investigate: the lead failed in 1c: {r.error}")
@@ -469,6 +529,8 @@ class Run:
                 allow,
                 "1c-fix",
             )
+        if self.approaches:
+            self._compare(allow)
         q = (_read(self.work / "open_questions.json") or {}).get("questions") or []
         text = (
             (self.work / "understanding.md").read_text(encoding="utf-8")
@@ -479,6 +541,164 @@ class Run:
         self.p.milestone("1c_done", f"1c done: {cons} cross-flow constraint(s), {len(q)} open question(s)")
         self.state["1c"] = "done"
         self.save()
+
+    def _compare(self, allow: tuple[str, ...]) -> None:
+        """Check the lead's comparison (one fix round), then render work/approaches.md for the approach pause."""
+        approaches = self.approaches or {}
+
+        def errs() -> list[str]:
+            return ap.check_comparison(
+                plan.load_json(self.work / "comparison.json")[0], approaches, _read(self.work / "open_questions.json")
+            )
+
+        bad = errs()
+        observe.gate("comparison", bad, kind="investigate_comparison", stage="investigate")
+        if bad:
+            self.p.milestone("check", f"comparison.json: {len(bad)} problem(s) → back to the lead once")
+            fix = "Fix these in work/comparison.json, then reply done:\n- " + "\n- ".join(bad)
+            self.run_lead(fix, allow, "1c-compare-fix")
+            bad = errs()
+            observe.gate("comparison", bad, kind="investigate_comparison", round_label="after-fix", stage="investigate")
+            if bad:
+                raise SystemExit("investigate: the approach comparison is still invalid:\n- " + "\n- ".join(bad))
+        comparison = plan.load_json(self.work / "comparison.json")[0] or {}
+        results = ap.check_results(self.dir, self.registry)
+        (self.work / "approaches.md").write_text(
+            ap.render_comparison(approaches, comparison, self.registry, results), encoding="utf-8"
+        )
+        rows = {c.get("id"): c for c in comparison.get("approaches") or []}
+        rec = (comparison.get("recommendation") or {}).get("id")
+        verdicts = [
+            f"{a.get('id')}{'★' if a.get('id') == rec else ''} "
+            + str((rows.get(a.get("id")) or {}).get("verdict", "?")).replace("_", " ")
+            for a in approaches.get("approaches") or []
+        ]
+        self.p.milestone("comparison", "Compared: " + " · ".join(verdicts) + " → work/approaches.md")
+
+    # ---- the approach pause ----
+    def pause_approach(self) -> None:
+        if not self.approaches or self.state.get("approach_pause") == "done":
+            return
+        approaches = self.approaches or {}
+        comparison = plan.load_json(self.work / "comparison.json")[0] or {}
+        rows = {c.get("id"): c for c in comparison.get("approaches") or []}
+        rec = comparison.get("recommendation") or {}
+        options = [
+            {
+                "id": a.get("id"),
+                "label": str(a.get("name") or ""),
+                "note": ap.summary_line(a, rows.get(a.get("id")) or {}),
+                "card": {
+                    "shape": a.get("shape"),
+                    "idea": a.get("idea"),
+                    **{k: (rows.get(a.get("id")) or {}).get(k) for k in ("verdict", "fixes", "why", "merit", "cost")},
+                },
+            }
+            for a in approaches.get("approaches") or []
+            if (rows.get(a.get("id")) or {}).get("verdict") != "not_viable"
+        ]
+        offered = {o["id"] for o in options}
+        dropped = [a.get("id") for a in approaches.get("approaches") or [] if a.get("id") not in offered]
+        header = (
+            "── Investigate · Approach ── pick the approach the RFC is written for (work/approaches.md)\n"
+            f"  Recommended: {rec.get('id')} — " + "; ".join(rec.get("reasons") or [])
+            + (f"\n  Not viable (not offered): {', '.join(dropped)}" if dropped else "")
+        )
+        self.p.step("approach")
+        self.p.milestone(
+            "approach_pause", f"Approach: {len(options)} to choose from, {rec.get('id')} recommended — waiting for you"
+        )
+        t = time.monotonic()
+        ans = pauses.ask_approach(
+            self.dir, header, options, str(rec.get("id") or ""), file_mode=self.args.confirm_file,
+            accept_defaults=self.args.yes,
+        )
+        self.state["approach_wait_s"] = round(time.monotonic() - t, 1)
+        chosen = next((a for a in approaches.get("approaches") or [] if a.get("id") == ans["approach"]), {})
+        decision = {
+            "approach": ans["approach"],
+            "name": chosen.get("name"),
+            "shape": chosen.get("shape"),
+            "recommended": rec.get("id"),
+            "chosen_by": ans["chosen_by"],
+            "feedback": ans["feedback"],
+        }
+        (self.work / "decision.json").write_text(json.dumps(decision, indent=2), encoding="utf-8")
+        self.p.milestone(
+            "approach_done",
+            f"Approved: {ans['approach']} {chosen.get('name', '')}"
+            + (
+                " (the recommendation)"
+                if ans["approach"] == rec.get("id")
+                else f" (over the recommended {rec.get('id')})"
+            )
+            + (" · with notes" if ans["feedback"] else ""),
+        )
+        self.state["approach_pause"] = "done"
+        self.state["1d"] = None
+        self.save()
+
+    # ---- 1d: narrow to the approved approach ----
+    def step_1d(self, reqs: dict, flows: dict) -> None:
+        decision = _read(self.work / "decision.json") or {}
+        if not self.approaches or not decision.get("approach") or self.state.get("1d") == "done":
+            return
+        self.p.step("1d")
+        self.p.milestone("1d_start", f"1d: the lead is narrowing the notes to {decision['approach']}")
+        allow = ("work/understanding.md", "work/open_questions.json", "work/extra_touchpoints.json")
+        fb = f"\nThe human's notes: {decision['feedback']}" if decision.get("feedback") else ""
+        r = self.run_lead(plan.prompt("lead_1d.md", APPROACH=str(decision["approach"]), FEEDBACK=fb), allow, "1d")
+        if not r.ok:
+            raise SystemExit(f"investigate: the lead failed in 1d: {r.error}")
+        extra = [
+            tp for tp in ((_read(self.work / "extra_touchpoints.json") or {}).get("touch_points") or [])
+            if isinstance(tp, dict) and tp.get("repo") and (tp.get("path") or tp.get("symbol"))
+        ]
+        if extra:
+            self._check_extra(extra, decision["approach"], flows, reqs, allow)
+        self.state["1d"] = "done"
+        self.save()
+        self.p.milestone("1d_done", f"1d done: notes narrowed to {decision['approach']}"
+                         + (f" · {len(extra)} new touch point(s) checked" if extra else ""))
+
+    def _check_extra(self, extra: list[dict], aid: str, flows: dict, reqs: dict, allow: tuple[str, ...]) -> None:
+        """Touch points the approved approach gained after the tracers ran: one targeted tracer checks them."""
+        in_scope = plan.scope_repos(self.scope)
+        checkable = [tp for tp in extra if (in_scope.get(tp["repo"]) or {}).get("path")]
+        if not checkable:
+            return
+        start = len(self.registry) + 1
+        recs = []
+        for i, tp in enumerate(checkable):
+            tid = f"{aid}-X{i + 1}"
+            rec = {"key": f"TP{start + i}", "repo": tp["repo"], "path": str(tp.get("path") or "").lstrip("/"),
+                   "symbol": str(tp.get("symbol") or ""), "used_by": [tid],
+                   "changes": {tid: str(tp.get("change") or "")}, "owner": "TX1"}  # fmt: skip
+            rec["lookup"] = ap.lookup(rec, self.dir / "_snap" / rec["repo"])
+            recs.append(rec)
+        self.registry += recs
+        reg = _read(self.work / "touchpoints.json") or {}
+        reg["touch_points"] = self.registry
+        (self.work / "touchpoints.json").write_text(json.dumps(reg, indent=2), encoding="utf-8")
+        (self.facts / "TX1.touchpoints.md").write_text(ap.render_lookups(recs, []), encoding="utf-8")
+        repos = sorted({r["repo"] for r in recs})
+        tracer = {"id": "TX1", "flows": [], "repos": repos, "why": f"check touch points {aid} gained after approval"}
+        brief = "\n".join(
+            ["# Brief for tracer TX1", "", f"Why this tracer: {tracer['why']}", "", "## Repos you may read"]
+            + [f"- **{r}** — _snap/{r}" for r in repos]
+            + ap.brief_section(tracer, self.registry, {}, flows)
+            + ["", "There are no flows to trace: write only the '## Approach checks' block."]
+        )
+        (self.work / "briefs").mkdir(exist_ok=True)
+        (self.work / "briefs" / "TX1.md").write_text(brief + "\n", encoding="utf-8")
+        self.p.milestone("extra", f"TX1: checking {len(recs)} touch point(s) the approved approach gained")
+        self._run_job(("tracer", tracer, brief), flows, reqs, in_scope)
+        self.run_lead(
+            "Tracer TX1 checked the new touch points (facts/TX1.md, '## Approach checks'). Fold the results into the "
+            "\"Approved approach\" section of work/understanding.md, then reply done.",
+            allow,
+            "1d-extra",
+        )
 
     # ---- pause 2 ----
     def pause_2(self, reqs: dict, flows: dict) -> None:
@@ -533,7 +753,8 @@ class Run:
             "cost_usd": round(cost, 3),
             "rate_limit_events": throttled,
             "agents": self.agents,
-            "pause_wait_s": {k: self.state.get(k) for k in ("pause1_wait_s", "pause2_wait_s")},
+            "pause_wait_s": {k: self.state.get(k) for k in ("pause1_wait_s", "approach_wait_s", "pause2_wait_s")},
+            "approach": (_read(self.work / "decision.json") or {}).get("approach"),
             "lead_code_reads_1a": self.state.get("1a_code_reads"),
         }
         (self.dir / "logs" / "investigate.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
@@ -625,6 +846,8 @@ def main(argv: list[str] | None = None) -> int:
         run.step_1b(reqs, flows)
     if run.state.get("1c") != "done":
         run.step_1c()
+    run.pause_approach()
+    run.step_1d(reqs, flows)
     run.pause_2(reqs, flows)
     run.finish()
     return 0

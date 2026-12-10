@@ -146,6 +146,7 @@ one."* It is drawn in the terminal; nothing is served or opened in a browser.
 | `WAITING FOR CONFLICTS` (Scope) | The instructions contradict the PRD: ask each conflict — the `WAITING FOR CONFLICTS` bullet in `${CLAUDE_PLUGIN_ROOT}/commands/scope.md` (proposal `$RUN/confirm/conflicts.proposal.json` → answers `$RUN/confirm/conflicts.answers.json`) |
 | `WAITING FOR SELECTION` (Scope) | Scope's selection: follow sections 3–4 of `${CLAUDE_PLUGIN_ROOT}/commands/scope.md` (proposal `$RUN/confirm/proposal.json` → answers `$RUN/confirm/answers.json`) |
 | `WAITING FOR PAUSE 1` / `WAITING FOR PAUSE 2` (Investigate) | Follow section 3 of `${CLAUDE_PLUGIN_ROOT}/commands/investigate.md` (`$RUN/confirm/investigate-pause<n>.proposal.json` → `.answers.json`) |
+| `WAITING FOR APPROACH` (Investigate) | Approve the approach the RFC is written for: "The approach pause" in section 3 of `${CLAUDE_PLUGIN_ROOT}/commands/investigate.md` (`$RUN/confirm/investigate-approach.proposal.json` → `.answers.json`) |
 | `WAITING FOR PAUSE 3` (Review, only with `--ask-review`) | Follow section 3 of `${CLAUDE_PLUGIN_ROOT}/commands/review.md` (triage) |
 | `Langfuse tracing is required but the Langfuse keys are missing` (exit 2) | Nothing ran. Relay the message: add `LANGFUSE.PUBLIC_KEY`/`SECRET_KEY` to the config (`/rfc-agent:setup` does it) |
 | `[rfc] STOPPED at …` | Report the stage and the lines just before it (the cause), and that `/rfc-agent:rfc --run-dir <that folder>` continues it |

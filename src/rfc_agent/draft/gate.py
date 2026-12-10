@@ -259,6 +259,25 @@ def size_and_tldr(rfc: str, target: str = "25–40") -> list[str]:
     return out
 
 
+def unchecked_touch_points(rfc: str, repos: dict[str, dict], approved: set[str]) -> list[str]:
+    """Files CHANGE blocks modify that the approved approach was not checked on (a flag for review, not a must-fix:
+    tests and config can legitimately join a change)."""
+    out = []
+    for cid, body in _change_blocks(rfc).items():
+        rm = re.search(r"repo\W+`?([\w.-]+)`?", body, re.IGNORECASE)
+        block_repo = rm.group(1) if rm else None
+        for path, kind in _FILE_RE.findall(body):
+            if kind.lower() != "modify":
+                continue
+            repo, rel = block_repo, path
+            first = path.split("/", 1)[0]
+            if first in repos and "/" in path:
+                repo, rel = first, path.split("/", 1)[1]
+            if f"{repo}/{rel}" not in approved:
+                out.append(f"{cid}: modifies {repo}/{rel}, which is not a checked touch point of the approved approach")
+    return out
+
+
 # ---- all ----------------------------------------------------------------------------------------------
 
 
@@ -271,6 +290,7 @@ def run_all(
     flows: dict,
     scope: dict,
     size_target: str = "25–40",
+    approved: set[str] | None = None,
 ) -> dict:
     from ..draft import coverage
 
@@ -286,6 +306,8 @@ def run_all(
     merm, n_diag = mermaid(rfc)
     must["mermaid"] = merm
     flags = id_refs(rfc, reqs) + uncited_current_state(rfc) + size_and_tldr(rfc, size_target)
+    if approved is not None:
+        flags += unchecked_touch_points(rfc, repos, approved)
     unverifiable = sorted(r for r, v in repos.items() if not v.get("path") and re.search(rf"\b{re.escape(r)}/", rfc))
     if unverifiable:
         flags.append(f"citations into repos without a snapshot can't be checked: {', '.join(unverifiable)}")
