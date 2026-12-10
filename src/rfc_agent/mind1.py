@@ -56,7 +56,7 @@ def _binding(inventory: dict, stdout: str, stderr: str, returncode: int) -> Bind
         return Binding(None, "Mind1: gateway MCP exposure is hidden in Axon")
     if not seen:
         return Binding(None, "Mind1 isn't available in the Axon gateway tool list — check Mind1 grants, exposure "
-                       "and connectivity, or configure FleetLens")
+                       "and connectivity, or configure direct Mind1")
     if len(exposed) != len(MIND1.tools):
         missing = ", ".join(name.removeprefix(MIND1.prefix) for name in MIND1.tools if name not in exposed)
         return Binding(None, f"Mind1: {len(exposed)}/{len(MIND1.tools)} required tools usable; "

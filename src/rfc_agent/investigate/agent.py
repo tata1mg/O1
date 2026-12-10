@@ -2,7 +2,7 @@
 
 Lean on purpose — not rfc_agent.engine.run_claude, which carries the old stages' machinery. What it does:
 - built-in tools limited with --tools (no Bash, no Agent, no web);
-- MCP: strict config with ONLY the context layer (fleetlens), read-only tools granted one by one;
+- MCP: strict config with ONLY the context layer (mind1), read-only tools granted one by one;
 - --setting-sources project: the operator's own hooks / CLAUDE.md never leak into an agent;
 - the Investigate hook (writes confined to the agent's own files; one "wrap up" at the call budget);
 - stream-json captured to logs/investigate.<label>.stream.jsonl; session id, cost, tool calls, time returned;

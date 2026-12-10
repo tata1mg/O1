@@ -1,6 +1,6 @@
 """Repo <-> deployed-service mapping from the devops Ansible inventory (research verdict 2026-08-15).
 
-The org catalog (the context layer, now fleetlens) keys everything by SERVICE name while this pipeline works in
+The org catalog (the context layer, now mind1) keys everything by SERVICE name while this pipeline works in
 REPO (checkout-dir) names. Verified live 2026-08-15: steering queried a web repo by its checkout name
 -> null while the catalog indexes that repo's deployments under two service names. The devops inventory
 is the org's own authoritative repo->service map (~200 entries; one repo may deploy several variants),

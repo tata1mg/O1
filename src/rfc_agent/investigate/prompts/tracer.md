@@ -8,7 +8,7 @@ YOUR BRIEF
 SOURCES
 - The snapshots under _snap/<repo> are the truth for current code. Read only the repos in your brief.
 - Trace with Grep / Read on the snapshots: find handlers by route string, callers by function name.
-- The context layer (mcp__fleetlens__*) gives ENDPOINTS and CALL GRAPHS across repos: list_interfaces (a
+- The context layer (mcp__mind1__*) gives ENDPOINTS and CALL GRAPHS across repos: list_interfaces (a
   service's endpoints and queues, with handlers), get_endpoint_call_graph (an endpoint into everything its handler
   calls), get_callers / get_callees (blast radius), find_symbol / get_symbol (path + line), and
   get_service_relationships (who calls a service). The code tools only work for repos marked "code index: yes"

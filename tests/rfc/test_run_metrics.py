@@ -86,9 +86,9 @@ def _run(tmp_path: Path) -> Path:
             "message": {
                 "usage": usage,
                 "content": [
-                    _tool("t1", "mcp__fleetlens__find_symbol"),
-                    _tool("t2", "mcp__fleetlens__get_source"),
-                    _tool("t3", "mcp__fleetlens__get_callers"),
+                    _tool("t1", "mcp__mind1__find_symbol"),
+                    _tool("t2", "mcp__mind1__get_source"),
+                    _tool("t3", "mcp__mind1__get_callers"),
                     _tool("t4", "Read"),
                 ],
             },

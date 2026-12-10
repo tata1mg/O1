@@ -117,11 +117,11 @@ Everything comes from Scope's run folder. Investigate never fetches PRDs or asks
 | `raw/figma_index.md` | 1a (screen names → where flows start), UI readers |
 | `_inputs/figma/<key>-<node>/*.png` + `.json` | UI readers; lead spot checks |
 | `scope.json` → `repos[]` (`path`, `source`, `branch`, `sha`) | Everyone: which snapshot to read, which repos are `context-index-only` |
-| Context layer (MCP, `fleetlens`) | The map (services, interfaces, relationships) in 1a; endpoints and call graphs in 1b |
+| Context layer (MCP, `mind1`) | The map (services, interfaces, relationships) in 1a; endpoints and call graphs in 1b |
 
 ### What the context layer provides
 
-The context layer is **fleetlens** (config `MCP.mcpServers.fleetlens`): one index over the whole fleet of
+The context layer is **Mind1** (direct config: `MCP.mcpServers.mind1`): one index over the whole fleet of
 services, their interfaces, code symbols and the relationships between them.
 
 | Tool | What it gives |
@@ -588,13 +588,13 @@ The resolved values are recorded in `work/investigate.config.json`, so a run is 
 
 | Agent | Model | Built-in tools | MCP | Writes |
 |---|---|---|---|---|
-| Lead | Opus 5.5, 1M context | `Read`, `Grep`, `Glob`, `Write`, `Edit` | fleetlens (read tools) | `work/` only |
-| Tracer | Sonnet 5.5 | `Read`, `Grep`, `Glob`, `Write` | fleetlens (read tools) | its own `facts/<tracer>.md` only |
+| Lead | Opus 5.5, 1M context | `Read`, `Grep`, `Glob`, `Write`, `Edit` | mind1 (read tools) | `work/` only |
+| Tracer | Sonnet 5.5 | `Read`, `Grep`, `Glob`, `Write` | mind1 (read tools) | its own `facts/<tracer>.md` only |
 | UI reader | Opus 5.5 | `Read`, `Write` | none | its own `facts/ui*.md` only |
 
-- **MCP config is strict and contains only the context layer, fleetlens** (HTTP + headers from config). No
-  inherited claude.ai connectors, which would add a large tool manifest to every agent.
-- **Read-only fleetlens grants** per tool (the list is `READONLY_TOOLS["fleetlens"]` in
+- **Only Mind1 tools are available to context-enabled agents.** Claude Code takes direct HTTP settings from
+  config and doesn’t inherit claude.ai connectors; Axon prefers the managed gateway.
+- **Read-only Mind1 grants** per tool (the list is `READONLY_TOOLS["mind1"]` in
   `src/rfc_agent/mcp_tools.py`), never the whole server. The code tools stay granted for repos that have a
   code index; briefs say which repos do.
 - **Write guard:** `hooks/guard_writes.py` — writes only inside the agent's allowed paths; `_snap/` and your

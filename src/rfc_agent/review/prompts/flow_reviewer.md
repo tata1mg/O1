@@ -10,7 +10,7 @@ SOURCES
 - out/rfc.md · work/reqs.json (each REQ quotes the PRD) · raw/prd.md · work/flows.json
 - {{TRACER_FILES}} — what the tracers found in the code; {{UI_FILES}} — the screens (your flow's blocks)
 - the code: Read / Grep on _snap/<repo> for every repo in scope ({{REPOS}}); callers and endpoints across repos
-  via the context layer (mcp__fleetlens__get_callers, get_endpoint_call_graph, list_interfaces — an index
+  via the context layer (mcp__mind1__get_callers, get_endpoint_call_graph, list_interfaces — an index
   snapshot; the code wins)
 
 CHECK

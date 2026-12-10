@@ -26,7 +26,7 @@ _WRITE_VERBS = (
 
 
 def test_grants_are_per_tool_never_whole_server():
-    grants = allowed_tools(("bitbucket", "fleetlens"))
+    grants = allowed_tools(("bitbucket", "mind1"))
     assert grants, "expected explicit grants"
     for g in grants:
         assert g.count("__") == 2, f"{g} is a whole-server grant — must be mcp__<server>__<tool>"

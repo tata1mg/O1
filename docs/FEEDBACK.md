@@ -288,7 +288,7 @@ Flat fields, each read from a file the run already wrote; a missing file drops t
 | `tokens_input`, `tokens_output`, `tokens_cache_read`, `tokens_cache_write`, `tokens_total`, `cache_hit_ratio` | the `result` event of each agent stream (Scope's Atlassian connector writes none, so it is not counted) |
 | `agent_runs`, `agent_turns`, `models` | the agent streams |
 | `compactions`, `peak_context_tokens` | the agent streams (compaction events; the largest input + cache of any message) |
-| `context_calls`, `context_errors`, `context_empty` | `mcp__fleetlens__*` calls in the agent streams; empty means the result was `[]`, `{}` or blank |
+| `context_calls`, `context_errors`, `context_empty` | approved Mind1 calls (direct `mcp__mind1__*` or gateway `mcp__litellm__mind1_*`); empty means `[]`, `{}` or blank |
 | `repos_proposed`, `repos_preticked`, `repos_kept`, `pages_proposed`, `pages_preticked`, `pages_kept` | `confirm/proposal.json` (what Scope offered, and what it pre-ticked) against `scope.json` (what the person kept). Only when Scope asked |
 | `figma_sections_kept` | `scope.json` |
 | `readable_chars`, `readable_ratio` | `out/rfc.readable.md` against `out/rfc.md` (Summarize) |

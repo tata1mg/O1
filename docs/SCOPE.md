@@ -96,12 +96,13 @@ Exit code 0 on success, 1 on a stop (the reason is printed as `STOP: …`).
 
 ### 1. Context layer health check
 
-Sends an MCP `initialize` to the configured `fleetlens` URL, up to 3 times, 2 s apart. It runs while the
-Atlassian connector starts, so it costs no extra time.
+Checks Mind1 while the Atlassian connector starts. Axon normally probes its managed gateway. For direct
+HTTP, O1 initializes the MCP connection at `https://mind1.1mg.com/mcp`, checks the advertised read tools,
+and verifies a successful `get_index_info` call.
 
-- **Considers:** only whether the service answers. Any answer counts as alive.
-- **If it is down:** Scope does **not** stop. The confirm screen shows `context layer: UNAVAILABLE — <reason>`
-  and you add repos yourself (`+name`). If no repos end up selected, Scope stops.
+If the direct connection is unavailable on Claude Code, or neither connection is usable in Axon `auto` mode,
+you can supply repos yourself (`--repos` or `+name`). If no repos end up selected, Scope stops. Setting
+`AGENT.AXON.CONTEXT` to `mind1` explicitly requires the gateway.
 
 ### 2. Atlassian fetch (PRD, child-page list, Jira)
 
@@ -420,7 +421,7 @@ From `~/.config/rfc-agent/config.json` (see [config.example.json](../config.exam
 | `REPOS_ROOT` | Where your checkouts are | `~/Documents` |
 | `RUNS_ROOT` | Where run folders go | `~/rfc-runs` |
 | `REPOS_EXCLUDE` | Repos never proposed (comma list) | none |
-| `MCP.mcpServers.fleetlens` | Context layer URL and headers (keep the name `fleetlens`) | — (without it, no context-layer proposals) |
+| `MCP.mcpServers.mind1` | Direct Mind1 HTTP settings (keep the name `mind1`) | — (not needed for the Axon gateway) |
 | `STEERING.REPO_ALIASES` | Manual service → repo names; wins over the inventory | `{}` |
 | `SERVICES_MAP.REPO` / `PATH` | Where the repo → service inventory lives (an Ansible `group_vars` file) | none |
 | `SCOPE.DISCOVERY_MODEL` | The model of the discovery agent | `claude-opus-5-5` |
@@ -484,7 +485,7 @@ Fixed limits (in code): connector turn 180 s · git step 120 s · `ls-remote` 20
 - **Short Confluence links** (`/wiki/x/…`) are not resolved.
 - **The Figma keypress cannot be automated** (Figma does not allow starting plugins from outside).
 - **Opening Figma automatically is macOS-only.**
-- **Frontend repos depend on the agent.** It is asked for them, but fleetlens ranks frontend services low; add a
+- **Frontend repos depend on the agent.** It is asked for them, but mind1 ranks frontend services low; add a
   missing one with `+name`.
 - The discovery agent is the slowest and most expensive part of Scope (hidden behind the Figma step when the PRD
   has links).

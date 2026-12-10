@@ -97,7 +97,7 @@ export type Line = {
   time: string
   /** For a tool line: `#3`. */
   n: string
-  /** For a tool line: the tool, MCP prefix shortened (`fleetlens get_callers`). */
+  /** For a tool line: the tool, MCP prefix shortened (`mind1 get_callers`). */
   tool: string
   toolKind: ToolKind
   /** The rest: the target, the message, the status text. */

@@ -167,7 +167,7 @@ _Langfuse tracing for the new pipeline (rfc_agent.observe): config, the no-keys 
 
 ### test_repo_info.py (2)
 
-_Investigate's per-repo index facts from the context layer (fleetlens): code index yes/no, index age._
+_Investigate's per-repo index facts from the context layer (mind1): code index yes/no, index age._
 
 - code index and age against each snapshot
 - no layer or no build date means unknown
@@ -231,7 +231,7 @@ _Scope: parsing, confirm input, git snapshots against a throwaway remote, receiv
 
 ### test_scope_discovery.py (8)
 
-_Scope repo discovery: the Opus discovery agent over fleetlens (two tiers), PRD mentions, fallbacks._
+_Scope repo discovery: the Opus discovery agent over mind1 (two tiers), PRD mentions, fallbacks._
 
 - discovery agent is isolated and parsed
 - discovery model from config

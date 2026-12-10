@@ -23,7 +23,7 @@ write("investigate.T1.run", [
   `${t(58)}  #1 Grep 'x|y' in _snap/api`,
   `${t(57)}  💬 first line`,
   "   second line of the thought",
-  `${t(55)}  #2 mcp__fleetlens__list_interfaces service_id=service:a`,
+  `${t(55)}  #2 mcp__mind1__list_interfaces service_id=service:a`,
   `${t(50)}  #3 Write facts/T1.md`,
   `${t(49)}  #4 Edit facts/T1.md`,
   `${t(48)}  💬 all traced`,
@@ -52,7 +52,7 @@ check("roleOf", c.roleOf("T3") === "tracer" && c.roleOf("lead") === "lead" && c.
 check("roleOf reviewers (anchored)", c.roleOf("R-F1") === "flow reviewer" && c.roleOf("flow.A") === "flow reviewer" &&
   c.roleOf("R-X") === "cross reviewer" && c.roleOf("cross") === "cross reviewer" &&
   c.roleOf("workflow", "draft") === "draft" && c.roleOf("x-cross", "draft") === "draft");
-check("toolName shortens mcp tools", c.toolName("mcp__fleetlens__list_interfaces") === "fleetlens·list_interfaces" && c.toolName("Grep") === "Grep");
+check("toolName shortens mcp tools", c.toolName("mcp__mind1__list_interfaces") === "mind1·list_interfaces" && c.toolName("Grep") === "Grep");
 
 // ---- the card store
 const store = c.createCardStore(run);
@@ -111,7 +111,7 @@ v.close();
 v = viewer("T1");
 out = v.render(120).map(c.stripAnsi);
 check("viewer select by label", v.card().name === "investigate.T1.run");
-check("viewer: detail header shows tool counts and files written", out.some((l) => /wrote facts\/T1\.md/.test(l)) && out.some((l) => /fleetlens·list_interfaces 1/.test(l)), out);
+check("viewer: detail header shows tool counts and files written", out.some((l) => /wrote facts\/T1\.md/.test(l)) && out.some((l) => /mind1·list_interfaces 1/.test(l)), out);
 check("viewer: the whole log is there, thoughts included", out.some((l) => /#1\s+Grep\s+'x\|y'/.test(l)) && out.some((l) => /▎ first line/.test(l)) &&
   out.some((l) => /second line of the thought/.test(l)) && out.some((l) => /✓ done · 4 calls/.test(l)), out);
 v.handleInput("\x1b[C");

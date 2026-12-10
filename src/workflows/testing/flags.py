@@ -210,7 +210,7 @@ NAMES = (
        "cases tagged exec:manual with a surface:web / surface:android tag. The agent needs no "
        "source code, so a case a script could not be written for may still be one a browser can verify."),
     _f("agent_code_context", bool, False,
-       "execute_ui_agent: give the agent the fleetlens MCP server (read-only code lookup), to find where a "
+       "execute_ui_agent: give the agent the mind1 MCP server (read-only code lookup), to find where a "
        "feature lives or which route opens it when it is stuck. Never to decide what the expected result is."),
     _f("agent_browser", str, "",
        "execute_ui_agent: the browser or channel Playwright MCP drives (chrome, msedge, firefox, webkit). "

@@ -13,6 +13,12 @@ versions match `.claude-plugin/plugin.json`.
   runs, scrollable. A failed agent raises a notice. The `/rfc` messages in the conversation (started, finished,
   stopped, help, doctor) are styled. Reads the same `logs/agents/*.log` Claude Code's cards use.
 
+### Changed
+
+- **Mind1 code context.** Direct connections now use `MCP.mcpServers.mind1` at
+  `https://mind1.1mg.com/mcp`. Axon still prefers its managed Mind1 gateway; `mind1-direct` explicitly
+  selects HTTP. See [CONFIG.md](CONFIG.md#5-connections) for upgrading a direct connection.
+
 ## 0.3.0
 
 Review feedback from running rfc-agent on Axon (#14, #15, #18, #19, #29, #30). test-agent is **0.9.1** (the parameter-error
@@ -160,7 +166,7 @@ execution stages). Its version is in `plugins/test-agent/.claude-plugin/plugin.j
 
 - **Scope finds repos with one Opus agent, in two tiers.** The Haiku PRD summary and the surface table
   (`SCOPE.SURFACES`, `SCOPE.SUMMARY_MODEL`) are gone. One agent (`claude-opus-5-5`, `SCOPE.DISCOVERY_MODEL`)
-  explores fleetlens and returns "changes" repos (proposed ticked) and "maybe" repos (proposed unticked, with a
+  explores mind1 and returns "changes" repos (proposed ticked) and "maybe" repos (proposed unticked, with a
   reason), backend and frontend, up to 15. Same on Claude Code and Axon.
 - **Langfuse Python SDK v5, ready for the Langfuse v4 platform.** `langfuse>=5,<6` (5.2.0 locked). A trace's
   input and output are now its root observation's own (`set_trace_io` / `set_current_trace_io` are gone in v5).
@@ -176,7 +182,7 @@ execution stages). Its version is in `plugins/test-agent/.claude-plugin/plugin.j
   interactions are now skipped.
 - **Axon: a recovered retry no longer fails the agent.** A failed model attempt that Pi retried successfully
   kept its error; now only exhausted retries and aborts fail.
-- **Scope: the fleetlens token is no longer left on disk.** Without a run folder, the discovery agent's MCP
+- **Scope: the mind1 token is no longer left on disk.** Without a run folder, the discovery agent's MCP
   config went to `$TMPDIR` and stayed there; it now goes in a scratch folder that is deleted.
 - **Scope: a failing progress callback kills the discovery agent** instead of leaving it running.
 - **Scope: an error Claude reports with exit 0 (e.g. a usage limit) keeps its reason** on the agent card
@@ -286,7 +292,7 @@ execution stages). Its version is in `plugins/test-agent/.claude-plugin/plugin.j
 - **One malformed `scope.json` no longer drops the run's numbers.**
 - **`make smoke` uses a new folder each time.**
 - **Verbose tracing no longer crashes** on a `permission_denied` event whose message is plain text.
-- **The fleetlens tools `get_source`, `get_engineering_guidance` and `discover_libraries` are allowed.** Agents were
+- **The mind1 tools `get_source`, `get_engineering_guidance` and `discover_libraries` are allowed.** Agents were
   refused them before.
 
 ### Security
@@ -305,8 +311,8 @@ First public release.
   deterministic Python gate checks the output before the next stage starts. See [docs/HLD.md](docs/HLD.md).
 - **Install and setup by asking Claude.** Say "Set up rfc-agent by following INSTALL.md". `/rfc-agent:setup`
   checks every prerequisite and `/rfc-agent:doctor` diagnoses a broken install. No Homebrew is needed.
-- **Context layer.** [fleetlens](https://github.com/tata1mg/fleetlens) is used as the MCP context layer to find
-  the repos a PRD touches and to trace endpoints and callers across them.
+- **Context layer.** The source-code index is used over MCP to find the repos a PRD touches and to trace
+  endpoints and callers across them.
 - **Figma designs** are read through the desktop app and the rfc-agent snapshot plugin.
 - **Tracing and feedback in Langfuse.** Every run is traced, with secrets scrubbed client-side before export.
   `/rfc-agent:rfc` ends by asking for a 👍/👎 and `/rfc-agent:feedback` rates any run later. See

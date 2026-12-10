@@ -12,7 +12,7 @@ Pi's own stream is kept beside it as `<...>.pi.jsonl` for evidence.
 
 Parity with the Claude invocation, piece by piece:
 - built-in tools: `--tools` with the Pi spellings of spec.builtin_tools (no bash, no web);
-- context layer: Axon's gateway-managed Mind1 or FleetLens (registered per session if necessary), with
+- context layer: Mind1 via Axon's gateway or direct HTTP (registered per session if necessary), with
   exact read-only grants and codemode only when the resolved exposure needs it;
 - the Investigate hook: the SAME hook.py, run by rfc-tools.js on tool_call (write allow-list) and tool_result
   (citation check + call budget, appended to the result the model reads);
@@ -56,7 +56,7 @@ from harness.engines.pi import (
 )
 from harness.engines.pi_translate import BAD_STOP_REASONS, session_usage_cost
 
-from .context_backend import FLEETLENS, MIND1, Binding, tool_metadata
+from .context_backend import MIND1, MIND1_DIRECT, Binding, tool_metadata
 
 ENGINES = ("claude-code", "axon")
 DEFAULT_ENGINE = "claude-code"
@@ -158,8 +158,8 @@ def gateway_model(model: str | None, cfg) -> str | None:
 def context_choice(cfg) -> str:
     section = (cfg.get("AGENT.AXON", {}) if cfg else {}) or {}
     choice = section.get("CONTEXT", "auto")
-    if choice not in ("auto", "mind1", "fleetlens"):
-        raise ValueError("AGENT.AXON.CONTEXT must be auto, mind1 or fleetlens")
+    if choice not in ("auto", MIND1.name, MIND1_DIRECT.name):
+        raise ValueError("AGENT.AXON.CONTEXT must be auto, mind1 or mind1-direct")
     return choice
 
 
@@ -250,7 +250,7 @@ class PiToClaude:
         """A tool a codemode script called. Pi's json stream has it only as tool_execution_start/end with a
         parentToolCallId (no message of its own: the model saw the script's output, not this call). Written
         out as its own tool_use / tool_result pair, marked with the parent, so every reader that counts
-        `mcp__fleetlens__*` calls — the discovery check, run_metrics, the trace — sees it as on Claude."""
+        `mcp__mind1__*` calls — the discovery check, run_metrics, the trace — sees it as on Claude."""
         name = str(ev.get("toolName") or "")
         parent = ev.get("parentToolCallId")
         if ev.get("type") == "tool_execution_start":
@@ -373,11 +373,11 @@ def _tool_exposures(entry: dict, tools) -> dict[str, str]:
 
 
 def context_access(cfg) -> dict:
-    """How the stage's agents will reach the context layer (fleetlens) on Axon, before one is started.
+    """How the stage's agents will reach the direct Mind1 MCP on Axon, before one is started.
 
-    O1 registers fleetlens for each session with `direct` exposure (rfc-tools.js), but Pi lets a
+    O1 registers mind1 for each session with `direct` exposure (rfc-tools.js), but Pi lets a
     file-configured server of the same name win over an extension's registration (mcp.md "Register MCP
-    servers from extensions"). So an operator who added fleetlens to Axon for their own use gets THEIR entry,
+    servers from extensions"). So an operator who added mind1 to Axon for their own use gets THEIR entry,
     with its exposure — `codemode` when unset — and its URL and token (issue #16).
 
     `tools` and `exposures` list only visible, approved operations; `exposures` also retains their individual modes.
@@ -433,7 +433,7 @@ def context_health(
     if access["mode"] == "off":
         return False, access["note"]
     if access["spec"] is None:
-        why = f"your Axon entry for fleetlens could not be checked: {access['unverified']}"
+        why = f"your Axon entry for mind1 could not be checked: {access['unverified']}"
         return (False, why) if strict else (True, f"not verified ({why}) · agent access: {access['note']}")
     ok, why = health(access["spec"])
     return ok, f"{why} · agent access: {access['note'] or 'direct'}" if ok else why
@@ -443,22 +443,22 @@ _BINDINGS: dict[Path, Binding] = {}
 _BINDINGS_LOCK = threading.Lock()
 
 
-def _fleetlens_binding(cfg, *, auto: bool = False, strict: bool = False) -> Binding:
+def _direct_mind1_binding(cfg, *, auto: bool = False, strict: bool = False) -> Binding:
     from .scope.context import spec_of
 
     access = context_access(cfg)
     if access["mode"] == "off":
-        return Binding(None, f"{FLEETLENS.label}: {access['note']}")
+        return Binding(None, f"{MIND1_DIRECT.label}: {access['note']}")
     if auto and access["spec"] is None:
-        return Binding(None, "FleetLens: cannot verify the Axon entry for automatic fallback — it overrides O1's "
-                             "config but requires Pi to resolve its connection settings")
+        return Binding(None, f"{MIND1_DIRECT.label}: cannot verify the Axon entry for automatic fallback — "
+                             "it overrides O1's config but requires Pi to resolve its connection settings")
     ok, why = context_health(cfg, access=access, strict=strict)
     if not ok:
-        return Binding(None, f"{FLEETLENS.label}: {why}")
-    return Binding(FLEETLENS, f"{FLEETLENS.label} · {why}",
-                   exposures={FLEETLENS.tool(op): mode for op, mode in access["exposures"].items()},
-                   fleetlens_http=access["spec"],
-                   fleetlens_registration=spec_of(cfg) if access["source"] == "o1" else None)
+        return Binding(None, f"{MIND1_DIRECT.label}: {why}")
+    return Binding(MIND1_DIRECT, f"{MIND1_DIRECT.label} · {why}",
+                   exposures={MIND1_DIRECT.tool(op): mode for op, mode in access["exposures"].items()},
+                   direct_http=access["spec"],
+                   direct_registration=spec_of(cfg) if access["source"] == "o1" else None)
 
 
 def _mind1_binding(cfg) -> Binding:
@@ -466,7 +466,7 @@ def _mind1_binding(cfg) -> Binding:
 
     if _user_mcp_entry(MIND1.server) is not None:
         return Binding(None, "Mind1: your Axon mcp.json shadows the managed 'litellm' server — remove that "
-                             "entry or select fleetlens explicitly", fatal=True)
+                             "entry or select mind1-direct explicitly", fatal=True)
     s = settings(cfg)
     if os.environ.get("RFC_AGENT_NO_REAL_CLAUDE") and Path(s["bin"]).name == "axon" and not Path(s["bin"]).is_file():
         return Binding(None, "Mind1: test guard — not launching Axon")
@@ -474,14 +474,14 @@ def _mind1_binding(cfg) -> Binding:
 
 
 def _select_context(cfg, choice: str, *, strict: bool = False) -> Binding:
-    if choice == FLEETLENS.name:
-        return _fleetlens_binding(cfg, strict=strict)
+    if choice == MIND1_DIRECT.name:
+        return _direct_mind1_binding(cfg, strict=strict)
     mind1 = _mind1_binding(cfg)
     if mind1.backend or mind1.fatal:
         return mind1
     if choice == MIND1.name:
         return replace(mind1, fatal=True)
-    fallback = _fleetlens_binding(cfg, auto=True)
+    fallback = _direct_mind1_binding(cfg, auto=True)
     if fallback.backend:
         return replace(fallback, why=f"{fallback.why} (fallback: {mind1.why})")
     return Binding(None, f"{mind1.why}; {fallback.why}")
@@ -510,8 +510,9 @@ def resolve_context(cfg, run_dir: Path | None = None, *, strict: bool = False) -
             saved = None
         except (ValueError, OSError):
             return Binding(None, "cannot read the saved Axon context selection; start a new run", fatal=True)
-        if saved is not None and (not isinstance(saved, dict) or saved.get("backend") not in ("mind1", "fleetlens")):
-            return Binding(None, "invalid saved Axon context selection; start a new run", fatal=True)
+        if saved is not None and (not isinstance(saved, dict)
+                                  or saved.get("backend") not in (MIND1.name, MIND1_DIRECT.name)):
+            return Binding(None, "unsupported saved Axon context selection; start a new run", fatal=True)
         if saved and choice not in ("auto", saved["backend"]):
             return Binding(None, f"this run selected {saved['backend']}; restart with a new run to select {choice}",
                            fatal=True)
@@ -654,10 +655,10 @@ def _run_once(spec, prompt: str, run_dir: Path, cfg, *, resume: str | None = Non
         return res
     backend = binding.backend
     if backend == MIND1:
-        # Pre-#24 Pi sessions have FleetLens instructions. Send those through the caller's cold-rerun path.
+        # Sessions created before gateway support need the caller's cold-rerun path.
         marker = logs / "mind1-sessions" / Path(session_id).name
         if resume and not marker.is_file():
-            res.error = "axon: saved lead was not started with Mind1 — restart the agent with the current tools"
+            res.error = "axon: saved lead was not started with gateway Mind1 — restart the agent with the current tools"
             stream_path.write_text("", encoding="utf-8")
             return res
         if not resume:
@@ -674,7 +675,7 @@ def _run_once(spec, prompt: str, run_dir: Path, cfg, *, resume: str | None = Non
             prompt += CODEMODE_NOTE.format(server=backend.server)
     tools_cfg = write_tools_config(
         logs / f"{base}.rfc-tools.json",
-        mcp={FLEETLENS.server: binding.fleetlens_registration} if binding.fleetlens_registration else {},
+        mcp={MIND1_DIRECT.server: binding.direct_registration} if binding.direct_registration else {},
         hook_cmd=[sys.executable, str(ag.HOOK)],
         threshold_compaction=s["threshold_compaction"],
     )

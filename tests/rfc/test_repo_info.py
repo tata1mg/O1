@@ -1,4 +1,4 @@
-"""Investigate's per-repo index facts from the context layer (fleetlens): code index yes/no, index age."""
+"""Investigate's per-repo index facts from the context layer (mind1): code index yes/no, index age."""
 
 import json
 

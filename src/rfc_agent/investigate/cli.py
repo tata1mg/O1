@@ -280,14 +280,14 @@ class Run:
     def step_1b(self, reqs: dict, flows: dict) -> None:
         self.p.step("1b")
         from ..axon_agent import engine_for, resolve_context
-        from ..context_backend import FLEETLENS
+        from ..context_backend import MIND1_DIRECT
 
         if engine_for("investigate", self.cfg) == "axon":
             binding = resolve_context(self.cfg, self.dir)
             if binding.fatal:
                 raise SystemExit(f"context layer unavailable: {binding.why}")
-            if binding.backend == FLEETLENS:
-                idx = repo_info.index_info(binding.fleetlens_http, flows, self.scope)
+            if binding.backend == MIND1_DIRECT:
+                idx = repo_info.index_info(binding.direct_http, flows, self.scope)
             else:
                 idx = repo_info.mind1_index_info(binding.index, self.scope)
         else:

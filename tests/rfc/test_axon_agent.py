@@ -15,7 +15,7 @@ from rfc_agent.investigate import agent as ag
 
 FIX = Path(__file__).parents[1] / "fixtures" / "axon"
 FAKE = FIX / "fake_axon.py"
-FLEETLENS = {"type": "http", "url": "https://fleetlens.example/mcp", "headers": {"Authorization": "Bearer t"}}
+MIND1_DIRECT = {"type": "http", "url": "https://mind1.example/mcp", "headers": {"Authorization": "Bearer t"}}
 
 
 class Cfg:
@@ -28,11 +28,11 @@ class Cfg:
 
 @pytest.fixture(autouse=True)
 def _clean_engine_env(monkeypatch, tmp_path):
-    # never the developer's own Axon mcp.json: a fleetlens entry there would change which tools agents get
+    # never the developer's own Axon mcp.json: a mind1 entry there would change which tools agents get
     monkeypatch.setenv("PI_CODING_AGENT_DIR", str(tmp_path / "no-axon-home"))
     from rfc_agent.scope import context
 
-    monkeypatch.setattr(context, "health", lambda spec: (bool(spec), "test FleetLens"))
+    monkeypatch.setattr(context, "health", lambda spec: (bool(spec), "test Mind1"))
     # setenv first so monkeypatch records the original state and restores it, even after apply_engine_args
     # (which writes os.environ directly, as the CLIs do) — otherwise an engine choice leaks into later tests
     for var in (ax.ENGINE_ENV, ax.STAGE_ENGINES_ENV):
@@ -143,7 +143,7 @@ def test_model_overrides_by_tier_and_by_exact_id():
 
 
 def _convert(fixture: str, cwd: Path) -> tuple[ax.PiToClaude, list[dict]]:
-    shim = ax.PiToClaude(session_id="sid", model="m", cwd=cwd, mcp=["fleetlens"])
+    shim = ax.PiToClaude(session_id="sid", model="m", cwd=cwd, mcp=["mind1"])
     out: list[dict] = []
     for line in (FIX / fixture).read_text().splitlines():
         out += shim.feed(json.loads(line.replace("__SID__", "sid")))
@@ -154,7 +154,7 @@ def test_pi_stream_becomes_claude_stream_json(tmp_path):
     shim, out = _convert("pi.sample.jsonl", tmp_path)
     assert out[0]["type"] == "system" and out[0]["subtype"] == "init" and out[0]["session_id"] == "sid"
     uses = [b for ev in out if ev["type"] == "assistant" for b in ev["message"]["content"] if b["type"] == "tool_use"]
-    assert [u["name"] for u in uses] == ["Read", "mcp__fleetlens__find_symbol", "Write"]
+    assert [u["name"] for u in uses] == ["Read", "mcp__mind1__find_symbol", "Write"]
     assert uses[0]["input"] == {"file_path": str(tmp_path / "_snap/repo/a.py")}  # what _code_reads counts
     results = [b for ev in out if ev["type"] == "user" for b in ev["message"]["content"]]
     assert [r["tool_use_id"] for r in results] == ["c1", "c2", "c3"]
@@ -291,7 +291,7 @@ def test_agent_run_on_axon_end_to_end(tmp_path, monkeypatch):
     run = tmp_path / "run"
     run.mkdir()
     cfg = Cfg(**{"AGENT.ENGINE": "axon", "AGENT.AXON": {"BIN": str(exe)},
-                 "MCP": {"mcpServers": {"fleetlens": FLEETLENS}}})
+                 "MCP": {"mcpServers": {"mind1": MIND1_DIRECT}}})
     ticks: list[tuple] = []
     res = ag.run(_spec(), "the prompt", run, cfg, on_event=lambda *a: ticks.append(a), stage="draft", step="write")
 
@@ -315,7 +315,7 @@ def test_agent_run_on_axon_end_to_end(tmp_path, monkeypatch):
     assert argv[argv.index("--thinking") + 1] == "high"
     tools = argv[argv.index("--tools") + 1].split(",")
     assert tools[:5] == ["read", "grep", "find", "write", "ls"]
-    assert "mcp__fleetlens__find_symbol" in tools and "bash" not in tools
+    assert "mcp__mind1__find_symbol" in tools and "bash" not in tools
     assert argv[argv.index("--session-id") + 1] == res.session_id
 
     env = dumped["env"]
@@ -323,11 +323,11 @@ def test_agent_run_on_axon_end_to_end(tmp_path, monkeypatch):
     assert env["INVESTIGATE_WRITE_ALLOW"] == "out/*" and env["INVESTIGATE_CALL_BUDGET"] == "30"
     policy = json.loads(env["HARNESS_POLICY_JSON"])
     assert policy["writable_roots"] == [str(run.resolve())]
-    assert "mcp__fleetlens__find_symbol" in policy["granted_tools"]
+    assert "mcp__mind1__find_symbol" in policy["granted_tools"]
     tools_cfg = Path(env["RFC_TOOLS_CONFIG"])
-    assert stat.S_IMODE(tools_cfg.stat().st_mode) == 0o600  # it carries the fleetlens token
+    assert stat.S_IMODE(tools_cfg.stat().st_mode) == 0o600  # it carries the mind1 token
     body = json.loads(tools_cfg.read_text())
-    assert body["mcp"]["fleetlens"] == {"url": FLEETLENS["url"], "headers": FLEETLENS["headers"]}
+    assert body["mcp"]["mind1"] == {"url": MIND1_DIRECT["url"], "headers": MIND1_DIRECT["headers"]}
     assert body["hook"]["cmd"][1].endswith("investigate/hook.py")
     assert body["threshold_compaction"] is False
 
@@ -501,25 +501,25 @@ def test_the_default_engine_never_touches_axon(tmp_path, monkeypatch):
 
 
 def _axon_home(tmp_path, monkeypatch, entry: dict | None) -> Path:
-    """An Axon user dir whose mcp.json has (or lacks) the operator's own fleetlens entry."""
+    """An Axon user dir whose mcp.json has (or lacks) the operator's own mind1 entry."""
     home = tmp_path / "axon-home"
     home.mkdir(exist_ok=True)
     servers = {"atlassian": {"url": "https://mcp.atlassian.com/v1/mcp"}}
     if entry is not None:
-        servers["fleetlens"] = entry
+        servers["mind1"] = entry
     (home / "mcp.json").write_text(json.dumps({"mcpServers": servers}))
     monkeypatch.setenv("PI_CODING_AGENT_DIR", str(home))
     return home
 
 
-_O1 = Cfg(**{"MCP": {"mcpServers": {"fleetlens": FLEETLENS}}})
+_O1 = Cfg(**{"MCP": {"mcpServers": {"mind1": MIND1_DIRECT}}})
 _THEIRS = {"url": "https://theirs.example/mcp", "headers": {"Authorization": "Bearer theirs"}}
 
 
 def test_without_an_axon_entry_o1s_own_registration_is_used_direct(tmp_path, monkeypatch):
     _axon_home(tmp_path, monkeypatch, None)
     a = ax.context_access(_O1)
-    assert a["mode"] == "direct" and a["source"] == "o1" and a["spec"] == FLEETLENS
+    assert a["mode"] == "direct" and a["source"] == "o1" and a["spec"] == MIND1_DIRECT
     assert ax.context_access(Cfg())["mode"] == "off"  # nothing configured anywhere
 
 
@@ -554,13 +554,13 @@ def test_env_headers_are_resolved_like_pi_does(tmp_path, monkeypatch):
     assert a["spec"] is None and "${FL_TOKEN}" in a["unverified"]
 
 
-@pytest.mark.parametrize("headers", [{"Authorization": "!pass show fleetlens"}, {"Authorization": "Bearer ${NOPE_X}"}])
+@pytest.mark.parametrize("headers", [{"Authorization": "!pass show mind1"}, {"Authorization": "Bearer ${NOPE_X}"}])
 def test_headers_python_cannot_know_are_never_checked_against_o1s_server(tmp_path, monkeypatch, headers):
     """PR #31 review: checking O1's server in place of the one the agent will use vouches for the wrong one."""
     monkeypatch.delenv("NOPE_X", raising=False)
     _axon_home(tmp_path, monkeypatch, {"url": "https://theirs.example/mcp", "headers": headers})
     checked = []
-    probe = dict(health=lambda s: (checked.append(s) or True, "ok"), spec_of=lambda cfg: FLEETLENS)
+    probe = dict(health=lambda s: (checked.append(s) or True, "ok"), spec_of=lambda cfg: MIND1_DIRECT)
     ok, why = ax.context_health(_O1, **probe, strict=True)  # doctor: a problem to look at
     assert not ok and "could not be checked" in why and checked == []
     ok, why = ax.context_health(_O1, **probe)  # Scope: goes on, says so; the zero-lookup check still guards it
@@ -571,10 +571,10 @@ def test_context_health_checks_the_server_the_agent_will_use(tmp_path, monkeypat
     _axon_home(tmp_path, monkeypatch, dict(_THEIRS))
     seen = []
     ok, why = ax.context_health(_O1, health=lambda s: (seen.append(s["url"]) or True, "ok · 15/15 tools"),
-                                spec_of=lambda cfg: FLEETLENS)
+                                spec_of=lambda cfg: MIND1_DIRECT)
     assert ok and seen == ["https://theirs.example/mcp"] and "agent access: through codemode" in why
     _axon_home(tmp_path, monkeypatch, {**_THEIRS, "exposure": "hidden"})
-    ok, why = ax.context_health(_O1, health=lambda s: (True, "ok"), spec_of=lambda cfg: FLEETLENS)
+    ok, why = ax.context_health(_O1, health=lambda s: (True, "ok"), spec_of=lambda cfg: MIND1_DIRECT)
     assert not ok and "hides every tool" in why  # reachable is not usable
 
 
@@ -584,15 +584,15 @@ def test_a_codemode_entry_grants_the_script_runner_and_says_how(tmp_path, monkey
     run = tmp_path / "run"
     run.mkdir()
     cfg = Cfg(**{"AGENT.ENGINE": "axon", "AGENT.AXON": {"BIN": str(exe)},
-                 "MCP": {"mcpServers": {"fleetlens": FLEETLENS}}})
+                 "MCP": {"mcpServers": {"mind1": MIND1_DIRECT}}})
     res = ag.run(_spec(), "the prompt", run, cfg, stage="scope", step="run")
     assert res.ok, res.error
     dumped = json.loads((tmp_path / "argv.json").read_text())
     tools = dumped["argv"][dumped["argv"].index("--tools") + 1].split(",")
-    assert "codemode" in tools and "mcp__fleetlens__find_symbol" in tools and "bash" not in tools
+    assert "codemode" in tools and "mcp__mind1__find_symbol" in tools and "bash" not in tools
     policy = json.loads(dumped["env"]["HARNESS_POLICY_JSON"])
     assert "codemode" in policy["granted_tools"]
-    assert dumped["prompt"].startswith("the prompt") and "tools.mcp__fleetlens__" in dumped["prompt"]
+    assert dumped["prompt"].startswith("the prompt") and "tools.mcp__mind1__" in dumped["prompt"]
 
 
 def test_a_direct_setup_is_unchanged(tmp_path, monkeypatch):
@@ -601,7 +601,7 @@ def test_a_direct_setup_is_unchanged(tmp_path, monkeypatch):
     run = tmp_path / "run"
     run.mkdir()
     cfg = Cfg(**{"AGENT.ENGINE": "axon", "AGENT.AXON": {"BIN": str(exe)},
-                 "MCP": {"mcpServers": {"fleetlens": FLEETLENS}}})
+                 "MCP": {"mcpServers": {"mind1": MIND1_DIRECT}}})
     assert ag.run(_spec(), "the prompt", run, cfg, stage="scope", step="run").ok
     dumped = json.loads((tmp_path / "argv.json").read_text())
     assert "codemode" not in dumped["argv"][dumped["argv"].index("--tools") + 1].split(",")
@@ -632,13 +632,13 @@ def test_the_grant_follows_the_exposed_tools(tmp_path, monkeypatch):
     run = tmp_path / "run"
     run.mkdir()
     cfg = Cfg(**{"AGENT.ENGINE": "axon", "AGENT.AXON": {"BIN": str(exe)},
-                 "MCP": {"mcpServers": {"fleetlens": FLEETLENS}}})
+                 "MCP": {"mcpServers": {"mind1": MIND1_DIRECT}}})
     ag.run(_spec(), "the prompt", run, cfg, stage="scope", step="run")
     dumped = json.loads((tmp_path / "argv.json").read_text())
     tools = dumped["argv"][dumped["argv"].index("--tools") + 1].split(",")
-    assert [t for t in tools if t.startswith("mcp__")] == ["mcp__fleetlens__find_symbol"]
+    assert [t for t in tools if t.startswith("mcp__")] == ["mcp__mind1__find_symbol"]
     assert "codemode" not in tools
-    assert json.loads(dumped["env"]["HARNESS_POLICY_JSON"])["granted_tools"] == ["mcp__fleetlens__find_symbol"]
+    assert json.loads(dumped["env"]["HARNESS_POLICY_JSON"])["granted_tools"] == ["mcp__mind1__find_symbol"]
 
 
 def test_an_unusable_entry_grants_no_context_tools(tmp_path, monkeypatch):
@@ -647,7 +647,7 @@ def test_an_unusable_entry_grants_no_context_tools(tmp_path, monkeypatch):
     run = tmp_path / "run"
     run.mkdir()
     cfg = Cfg(**{"AGENT.ENGINE": "axon", "AGENT.AXON": {"BIN": str(exe)},
-                 "MCP": {"mcpServers": {"fleetlens": FLEETLENS}}})
+                 "MCP": {"mcpServers": {"mind1": MIND1_DIRECT}}})
     ag.run(_spec(), "the prompt", run, cfg, stage="scope", step="run")
     dumped = json.loads((tmp_path / "argv.json").read_text())
     tools = dumped["argv"][dumped["argv"].index("--tools") + 1].split(",")
@@ -657,8 +657,8 @@ def test_an_unusable_entry_grants_no_context_tools(tmp_path, monkeypatch):
 def test_calls_a_codemode_script_made_become_their_own_tool_calls(tmp_path):
     shim, out = _convert("pi.codemode.jsonl", tmp_path)
     uses = [b for ev in out if ev["type"] == "assistant" for b in ev["message"]["content"] if b["type"] == "tool_use"]
-    assert [u["name"] for u in uses] == ["codemode", "mcp__fleetlens__get_service_graph",
-                                         "mcp__fleetlens__find_symbol"]
+    assert [u["name"] for u in uses] == ["codemode", "mcp__mind1__get_service_graph",
+                                         "mcp__mind1__find_symbol"]
     nested = [ev for ev in out if ev.get("parent_tool_use_id") == "cm1"]
     assert len(nested) == 4  # two tool_use + two tool_result, each marked with the script's call
     results = {b["tool_use_id"]: b for ev in out if ev["type"] == "user" for b in ev["message"]["content"]}
@@ -684,5 +684,5 @@ def test_run_metrics_and_discovery_count_calls_made_from_a_script(tmp_path):
                 calls[b["tool_use_id"]].update(output=b["content"], is_error=b["is_error"])
     assert context.successful_lookups(calls) == 1  # the failed find_symbol and the codemode call don't count
     text = stream.read_text()
-    assert text.count('"mcp__fleetlens__') == 2
+    assert text.count('"mcp__mind1__') == 2
     assert run_metrics.scan_stream(stream)["context_calls"] == 2

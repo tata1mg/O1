@@ -9,7 +9,7 @@ import pytest
 
 from rfc_agent import axon_agent as ax
 from rfc_agent import mind1, run_metrics
-from rfc_agent.context_backend import FLEETLENS, MIND1, Binding
+from rfc_agent.context_backend import MIND1, MIND1_DIRECT, Binding
 from rfc_agent.investigate import agent, repo_info
 from rfc_agent.scope import context
 
@@ -79,24 +79,39 @@ def test_probe_failure_messages(extra, message):
 
 
 def test_auto_fallback_is_verified_and_pinned_across_resume(monkeypatch, tmp_path):
-    cfg = Cfg({"MCP": {"mcpServers": {"fleetlens": {"url": "https://fleetlens.example/mcp"}}}})
+    cfg = Cfg({"MCP": {"mcpServers": {"mind1": {"url": "https://mind1.example/mcp"}}}})
     monkeypatch.setattr(ax, "_mind1_binding", lambda _: Binding(None, "Mind1 missing"))
     checked = []
     monkeypatch.setattr(context, "health", lambda spec: (checked.append(spec["url"]) is None, "checked"))
     first = ax.resolve_context(cfg, tmp_path)
-    assert first.backend == FLEETLENS and "fallback: Mind1 missing" in first.why
+    assert first.backend == MIND1_DIRECT and "fallback: Mind1 missing" in first.why
+    saved = json.loads((tmp_path / "logs" / "context-axon.json").read_text())
+    assert saved["backend"] == "mind1-direct"
+    assert set(saved["exposures"]) == set(MIND1_DIRECT.tools)
     assert len(checked) == 1
     assert ax.resolve_context(cfg, tmp_path) is first  # one check for the entire invocation
     monkeypatch.setattr(ax, "_mind1_binding", lambda _: pytest.fail("resume tried preferred backend"))
     monkeypatch.setattr(ax, "_BINDINGS", {})
-    assert ax.resolve_context(cfg, tmp_path).backend == FLEETLENS
+    assert ax.resolve_context(cfg, tmp_path).backend == MIND1_DIRECT
     assert len(checked) == 2
     monkeypatch.setattr(ax, "_BINDINGS", {})
     cfg["AGENT.AXON"] = {"CONTEXT": "mind1"}
     assert ax.resolve_context(cfg, tmp_path).fatal
 
 
-def test_auto_does_not_verify_a_different_fleetlens_server(monkeypatch):
+def test_explicit_mind1_direct_skips_the_gateway(monkeypatch):
+    spec = {"url": "https://mind1.1mg.com/mcp"}
+    cfg = Cfg({"AGENT.AXON": {"CONTEXT": "mind1-direct"}, "MCP": {"mcpServers": {"mind1": spec}}})
+    monkeypatch.setattr(ax, "_mind1_binding", lambda _: pytest.fail("explicit direct probed the gateway"))
+    monkeypatch.setattr(context, "health", lambda checked: (checked == spec, "checked"))
+    binding = ax.resolve_context(cfg)
+    assert binding.backend == MIND1_DIRECT
+    assert binding.direct_registration == spec
+    assert "mcp__mind1__get_index_info" in binding.exposures
+    assert "mcp__litellm__mind1_get_index_info" not in binding.exposures
+
+
+def test_auto_does_not_verify_a_different_mind1_server(monkeypatch):
     monkeypatch.setattr(ax, "_mind1_binding", lambda _: Binding(None, "no Mind1 grant"))
     monkeypatch.setattr(ax, "context_access", lambda _: {"mode": "direct", "source": "axon", "spec": None})
     monkeypatch.setattr(ax, "context_health", lambda *a, **k: pytest.fail("wrong server health check"))
@@ -105,7 +120,7 @@ def test_auto_does_not_verify_a_different_fleetlens_server(monkeypatch):
 
 
 def test_explicit_mind1_and_containment_failures_do_not_fall_back(monkeypatch):
-    monkeypatch.setattr(ax, "_fleetlens_binding", lambda _: pytest.fail("unexpected fallback"))
+    monkeypatch.setattr(ax, "_direct_mind1_binding", lambda _: pytest.fail("unexpected fallback"))
     monkeypatch.setattr(ax, "_mind1_binding", lambda _: Binding(None, "no grant"))
     assert ax.resolve_context(Cfg({"AGENT.AXON": {"CONTEXT": "mind1"}})).fatal
     monkeypatch.setattr(ax, "_mind1_binding", lambda _: Binding(None, "containment failed", fatal=True))
@@ -120,7 +135,7 @@ def _fake_axon(monkeypatch, tmp_path, mode="codemode"):
     return Cfg({"AGENT.ENGINE": "axon", "AGENT.AXON": {"BIN": str(FAKE)}})
 
 
-def test_scope_discovers_repos_with_mind1_and_no_fleetlens(tmp_path, monkeypatch):
+def test_scope_discovers_repos_with_gateway_and_no_direct_entry(tmp_path, monkeypatch):
     cfg = _fake_axon(monkeypatch, tmp_path)
     tool = MIND1.tool("get_service_graph")
     text = json.dumps({"services": [{"service": "inventory", "tier": "changes", "why": "uses its API"}]})
@@ -198,7 +213,7 @@ def test_investigate_reads_index_facts_from_the_stage_engine(engine, monkeypatch
     monkeypatch.setattr(cli.ui, "plan_readers", lambda *_: [])
     used = []
     if engine == "axon":
-        monkeypatch.setattr(repo_info, "index_info", lambda *_: pytest.fail("Mind1 tried FleetLens HTTP"))
+        monkeypatch.setattr(repo_info, "index_info", lambda *_: pytest.fail("gateway ran the direct HTTP probe"))
     else:
         monkeypatch.setattr(ax, "_mind1_binding", lambda *_: pytest.fail("Claude tried the Axon gateway"))
         monkeypatch.setattr(repo_info, "index_info", lambda *a: (used.append(a[0]) or {
@@ -215,11 +230,11 @@ def test_doctor_reports_fallback_and_can_skip_rfc_context(monkeypatch):
     monkeypatch.setattr(AxonEngine, "doctor", lambda _: [])
     monkeypatch.setattr(ax, "list_models", lambda _: {ax.gateway_model(m, Cfg()) for m in ax._STAGE_MODELS})
     monkeypatch.setattr(
-        ax, "resolve_context", lambda _, *, strict: Binding(FLEETLENS, "FleetLens (fallback: no Mind1 grant)"),
+        ax, "resolve_context", lambda _, *, strict: Binding(MIND1_DIRECT, "Mind1 direct (fallback: no gateway grant)"),
     )
     reports = []
     assert ax.doctor(Cfg(), atlassian=False, report=reports.append) == []
-    assert reports == ["context layer: FleetLens (fallback: no Mind1 grant)"]
+    assert reports == ["context layer: Mind1 direct (fallback: no gateway grant)"]
     monkeypatch.setattr(ax, "resolve_context", lambda _, *, strict: Binding(None, "Axon disabled gateway MCP"))
     assert ax.doctor(Cfg(), atlassian=False) == ["context layer: Axon disabled gateway MCP"]
     assert ax.doctor(Cfg(), atlassian=False, context=False) == []

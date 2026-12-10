@@ -35,7 +35,7 @@ each, with the concrete fix for every FAIL. Read-only — change nothing without
 6. **MCP servers**: for each entry under `MCP.mcpServers` **whose value is a dict** (skip string values —
    they are documentation notes like `_bitbucket_note`; treating them as specs crashes the loop) — stdio: the
    command binary exists (check the literal path too, not just PATH); http: report the URL. Only
-   `fleetlens` (the context layer: Scope, Investigate, Review) and `bitbucket` (Scope's fallback for the repo -> service map) are
+   `mind1` (the context layer: Scope, Investigate, Review) and `bitbucket` (Scope's fallback for the repo -> service map) are
    read from config. Atlassian is NOT in config: Scope uses the user's own logged-in server — confirm
    `claude mcp list` shows a user-scope `atlassian` server at `https://mcp.atlassian.com/v2/mcp` as
    ✔ Connected instead of probing it. FAIL when it is on `/v1/mcp` (deprecated; rfc-agent needs the v2 tools:
@@ -58,7 +58,7 @@ each, with the concrete fix for every FAIL. Read-only — change nothing without
    `uv run --project "${CLAUDE_PLUGIN_ROOT}" python -m rfc_agent.axon_agent doctor --table` prints one row per check
    (what was checked, PASS / FAIL / WARN, how to fix a failure) and ends `axon: READY` or `axon: BLOCKED`; without `--table` it prints
    `axon: READY`, or one `FAIL` line per problem with its fix (Axon installed, `axon auth status` valid, managed Pi >= 1.4.0, every
-   mapped model on the gateway, fleetlens answering). `python -m rfc_agent.axon_agent models` shows which gateway
+   mapped model on the gateway, mind1 answering). `python -m rfc_agent.axon_agent models` shows which gateway
    model each stage model maps to. When Scope runs on Axon it fetches Confluence/Jira through Axon's own Atlassian
    sign-in, which this doctor checks; otherwise Claude checks 2 and 8 apply as usual.
 

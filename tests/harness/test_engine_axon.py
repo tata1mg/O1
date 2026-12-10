@@ -49,9 +49,9 @@ def _req(tmp_path: Path, **containment) -> EngineRequest:
 
 def test_run_keeps_axons_extensions_and_registers_mcp(tmp_path, fake):
     eng = AxonEngine(bin=str(fake))
-    spec = {"type": "http", "url": "https://fleetlens.example/mcp", "headers": {"X": "1"}}
-    res = eng.run(_req(tmp_path, mcp_servers={"fleetlens": spec},
-                       allowed_tools=("Read", "mcp__fleetlens__find_symbol")))
+    spec = {"type": "http", "url": "https://mind1.example/mcp", "headers": {"X": "1"}}
+    res = eng.run(_req(tmp_path, mcp_servers={"mind1": spec},
+                       allowed_tools=("Read", "mcp__mind1__find_symbol")))
     assert res.summary.got_result and not res.summary.is_error, res.summary
     assert res.summary.final_text == "done."
     assert res.engine_desc.startswith("axon:")
@@ -61,13 +61,13 @@ def test_run_keeps_axons_extensions_and_registers_mcp(tmp_path, fake):
     assert [Path(argv[i + 1]).name for i, a in enumerate(argv) if a == "-e"] == ["harness-guard.js", "rfc-tools.js"]
     assert argv[argv.index("--provider") + 1] == "litellm"
     assert argv[argv.index("--model") + 1] == "anthropic/claude-opus-5.5"
-    assert argv[argv.index("--tools") + 1] == "read,mcp__fleetlens__find_symbol"
+    assert argv[argv.index("--tools") + 1] == "read,mcp__mind1__find_symbol"
     env = dumped["env"]
     assert env["PI_OFFLINE"] is None and env["PI_CODING_AGENT_DIR"] is None
-    assert json.loads(env["HARNESS_POLICY_JSON"])["granted_tools"] == ["mcp__fleetlens__find_symbol"]
+    assert json.loads(env["HARNESS_POLICY_JSON"])["granted_tools"] == ["mcp__mind1__find_symbol"]
     cfg = Path(env["RFC_TOOLS_CONFIG"])
     assert stat.S_IMODE(cfg.stat().st_mode) == 0o600
-    assert json.loads(cfg.read_text())["mcp"] == {"fleetlens": {"url": spec["url"], "headers": {"X": "1"}}}
+    assert json.loads(cfg.read_text())["mcp"] == {"mind1": {"url": spec["url"], "headers": {"X": "1"}}}
     assert not (tmp_path / "run" / ".pi-home").exists()
 
 
