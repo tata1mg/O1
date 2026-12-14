@@ -173,6 +173,33 @@ def test_run_dir_alone_resumes_with_the_options_the_run_started_with(tmp_path, m
     assert "fast" in dict(calls)["investigate"] and "--ask" in dict(calls)["investigate"]
 
 
+def test_no_ask_is_passed_on_and_kept_on_resume(tmp_path, monkeypatch):
+    calls = _stubs(monkeypatch, fail="draft")
+    rd = tmp_path / "r"
+    assert run.main(["--prd", "55", "--run-dir", str(rd), "--no-ask"]) == 1
+    assert json.loads((rd / "logs" / "run_args.json").read_text())["ask"] is False
+    assert "--no-ask" in dict(calls)["investigate"]
+    calls.clear()
+    monkeypatch.setattr(run, "_mains", lambda: {n: _recorder(calls, n) for n in run.STAGES})
+    assert run.main(["--run-dir", str(rd)]) == 0
+    assert "--no-ask" in dict(calls)["investigate"]  # Pause 2 stays off: the default-on doesn't win on resume
+    calls.clear()
+    assert run.main(["--run-dir", str(rd), "--ask"]) == 0  # an explicit flag on the resume wins
+    assert "--ask" in dict(calls)["investigate"] and "--no-ask" not in dict(calls)["investigate"]
+
+
+def test_pause_2_is_on_by_default():
+    from rfc_agent.investigate.config import resolve
+
+    class Cfg:
+        def get(self, k, d=None):
+            return d
+
+    assert resolve(Cfg())["ASK"] is True
+    assert resolve(Cfg(), {"ASK": False})["ASK"] is False
+    assert resolve(Cfg(), {"ASK": None})["ASK"] is True
+
+
 def test_a_run_that_stopped_in_scope_resumes_from_the_saved_prd(tmp_path, monkeypatch):
     calls = _stubs(monkeypatch, fail="scope")
     rd = tmp_path / "r"

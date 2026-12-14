@@ -1010,7 +1010,7 @@ const HELP = [
   "/rfc agents [name]                                        open every agent's live log fullscreen (also alt+a)",
   "/rfc feedback [--run-dir <run>] [up|down]                 rate a run (finished, stopped or failed); saved on its Langfuse trace",
   "/rfc doctor                                               check Axon, models and the RFC context layer",
-  "Flags are the rfc CLI's: --jira, --repos, --no-figma, --preset, --ask, --ask-review, --yes, --langfuse-verbose, --engine, --stage-engine.",
+  "Flags are the rfc CLI's: --jira, --repos, --no-figma, --preset, --no-ask, --ask-review, --yes, --langfuse-verbose, --engine, --stage-engine.",
 ].join("\n");
 
 export default function make(pi, { project, uv = "uv" } = {}) {
@@ -1179,7 +1179,7 @@ export default function make(pi, { project, uv = "uv" } = {}) {
   pi.registerCommand("rfc", {
     description: "rfc-agent: generate a tech RFC from a PRD (Scope → Summarize), agents on Axon",
     getArgumentCompletions: (prefix) =>
-      ["--prd ", "status ", "attach ", "agents", "doctor", "feedback ", "--run-dir ", "--from ", "--engine ", "--stage-engine ", "--ask", "--ask-review", "--yes"]
+      ["--prd ", "status ", "attach ", "agents", "doctor", "feedback ", "--run-dir ", "--from ", "--engine ", "--stage-engine ", "--no-ask", "--ask-review", "--yes"]
         .filter((c) => c.startsWith(prefix))
         .map((c) => ({ value: c, label: c.trim() })),
     handler: async (args, ctx) => {

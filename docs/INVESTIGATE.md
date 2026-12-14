@@ -9,7 +9,7 @@ without exploring code again.
 ```
 /rfc-agent:investigate --run-dir <scope run dir>                      # in Claude Code: progress + pauses here
 uv run python -m rfc_agent.investigate --run-dir <scope run dir>      # in a terminal
-    [--preset balanced|fast] [--req-granularity grouped|fine] [--ask] [--yes] [--confirm-file] [--fresh]
+    [--preset balanced|fast] [--req-granularity grouped|fine] [--ask | --no-ask] [--yes] [--confirm-file] [--fresh]
 ```
 
 Rerunning the same command resumes: finished steps and agents are kept (`--fresh` redoes everything).
@@ -101,7 +101,7 @@ flowchart TD
     F1 & F2 & F3 & FU --> C["<b>1c Integrate</b> — lead resumed<br/>seams · conflicts · blast radius<br/>resolve unknowns from code"]
     C --> KC{"check understanding.md<br/>citations"}
     KC -- broken, once --> C
-    KC -- ok --> Q2{"--ask and<br/>open questions?"}
+    KC -- ok --> Q2{"open questions?<br/>(not --no-ask)"}
     Q2 -- yes --> P2[["<b>Pause 2</b><br/>answer open questions"]]
     P2 --> OUT
     Q2 -- no --> OUT[/"understanding.md · open_questions.json<br/>lead session id → Draft"/]
@@ -539,8 +539,9 @@ Under `--confirm-file` the pause writes `confirm/investigate-approach.proposal.j
 
 ## Pause 2 — open questions
 
-**When:** `--ask` (`INVESTIGATE.ASK`) is on and there are open questions — after 1d, so only the approved
-approach's questions are asked. Otherwise skipped. Repos the tracers
+**When:** there are open questions after 1d, so only the approved approach's questions are asked. On by
+default; `--no-ask` (or `INVESTIGATE.ASK: false`) skips it, and the questions go into the RFC's open-questions
+section with the assumption Draft makes until they're answered. A `--yes` run asks nothing here either. Repos the tracers
 saw called (Out-of-scope calls) are **not** offered here: Scope's repos are final, and 1c records them as
 untraced dependencies.
 
@@ -596,7 +597,7 @@ Python enforces; the rest are applied by Python directly.
 |---|---|---|---|
 | `PRESET` | `balanced` \| `fast` | `balanced` | `--preset` |
 | `REQ_GRANULARITY` | `grouped` \| `fine` | `grouped` | `--req-granularity` |
-| `ASK` | bool — Pause 2 asks the open questions | `false` | `--ask` |
+| `ASK` | bool — Pause 2 asks the open questions | `true` | `--ask` / `--no-ask` |
 | `TRACER_SPLIT` | `flow` \| `hop` — guidance in the lead's prompt | preset | |
 | `MAX_TRACERS` | int — hard limit on the lead's plan | preset | |
 | `LEAD_CODE_READS` | int — soft limit on 1a's code reads (logged, not blocked) | 15 | |
@@ -697,7 +698,7 @@ Python (Investigate, in the background)
 | Tracers running | At most every ~60 s, only if something changed: *"T1 done (6m12s, $0.9) · T2 tracing (48 calls) · T3 fixing 1 citation · UI 31/41 screens"* |
 | A check result | *"T3: 2 'not found' claims contradicted by rg → sent back"* · *"T2: Callers empty, flagged for 1c"* |
 | 1c done | *"3 seam constraints, 1 tracer conflict settled, 4 open questions"* |
-| Pause 2 | Selection questions: the open questions (with `--ask`) |
+| Pause 2 | Selection questions: the open questions (unless `--no-ask`) |
 | Finished | Time per step, cost per agent, where the files are |
 
 - **Milestones only**, not every tool call, and no quoting of agents' reasoning — the conversation stays

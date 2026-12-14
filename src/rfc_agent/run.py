@@ -146,7 +146,8 @@ def build_parser() -> argparse.ArgumentParser:
     g = p.add_argument_group("stage options")
     g.add_argument("--preset", choices=("balanced", "fast"), help="Investigate preset (default from config: balanced)")
     g.add_argument("--req-granularity", choices=("grouped", "fine"), help="Investigate requirements (default: grouped)")
-    g.add_argument("--ask", action="store_true", help="Investigate Pause 2 also asks the open questions")
+    g.add_argument("--ask", action=argparse.BooleanOptionalAction, default=None,
+                   help="Investigate Pause 2 asks the open questions (default on; --no-ask skips it)")
     g.add_argument("--ask-review", action="store_true", help="Review: triage the review findings before fixing")
     g = p.add_argument_group("run control")
     g.add_argument("--run-dir", help="continue the run in this folder (use without --prd)")
@@ -210,7 +211,8 @@ def stage_args(args, stage: str, run_dir: Path) -> list[str]:
         for flag, val in (("--preset", args.preset), ("--req-granularity", args.req_granularity)):
             if val:
                 a += [flag, val]
-        a += [f for f, on in (("--ask", args.ask), ("--yes", args.yes), ("--confirm-file", args.confirm_file)) if on]
+        a += {True: ["--ask"], False: ["--no-ask"]}.get(args.ask, [])
+        a += [f for f, on in (("--yes", args.yes), ("--confirm-file", args.confirm_file)) if on]
     elif stage == "review":
         a += [
             f
@@ -224,6 +226,7 @@ def stage_args(args, stage: str, run_dir: Path) -> list[str]:
 RUN_ARGS = ("prd", "jira", "repos", "repos_root", "no_figma", "reuse_figma", "fresh_clone", "preset",
             "req_granularity", "ask", "ask_review", "yes", "confirm_file", "figma", "instructions", "input_mode",
             "prompt_text")  # fmt: skip
+TRI_ARGS = ("ask",)  # on by default: an explicit --no-ask (False) is kept and restored too
 
 
 def _stop_on_sigterm() -> None:
@@ -301,7 +304,8 @@ def main(argv: list[str] | None = None) -> int:
     if existed:  # a resume: the options the run started with, unless this call gives its own
         saved = _read(run_dir / "logs" / "run_args.json") or {}
         for key in RUN_ARGS:
-            if not getattr(args, key, None) and saved.get(key):
+            cur = getattr(args, key, None)
+            if (cur is None if key in TRI_ARGS else not cur) and saved.get(key) not in (None, "", [], {}):
                 setattr(args, key, saved[key])
     has_inputs = (run_dir / "scope.json").exists() and (run_dir / "raw" / "prd.md").exists()
     start = STAGES.index(args.from_stage) if args.from_stage is not None else 0
@@ -316,7 +320,7 @@ def main(argv: list[str] | None = None) -> int:
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "logs").mkdir(exist_ok=True)
     if not existed:  # remember how the run started, so a resume needs only the folder
-        saved = {k: getattr(args, k) for k in RUN_ARGS if getattr(args, k, None)}
+        saved = {k: v for k in RUN_ARGS if (v := getattr(args, k, None)) or (k in TRI_ARGS and v is False)}
         (run_dir / "logs" / "run_args.json").write_text(json.dumps(saved, indent=2), encoding="utf-8")
     with contextlib.suppress(Exception):  # a status view must never stop a run
         _write_run_pid(run_dir, args.prd)

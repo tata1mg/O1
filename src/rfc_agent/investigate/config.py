@@ -26,7 +26,7 @@ PRESETS: dict[str, dict] = {
 BASE: dict = {
     "PRESET": "balanced",
     "REQ_GRANULARITY": "grouped",
-    "ASK": False,
+    "ASK": True,
     "LEAD_MODEL": "claude-opus-5-5[1m]",
     "LEAD_EFFORT": "high",
     "TRACER_MODEL": "claude-sonnet-5-5",

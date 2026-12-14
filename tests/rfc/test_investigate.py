@@ -641,6 +641,13 @@ def test_investigate_approach_pause_in_file_mode_and_a_gained_touch_point(tmp_pa
         seen.update(json.loads(prop.read_text()))
         (run / "confirm" / "investigate-approach.answers.json").write_text(
             json.dumps({"selected": [1], "feedback": "keep it small"}))
+        prop2 = run / "confirm" / "investigate-pause2.proposal.json"  # Pause 2 is on by default
+        t0 = time.time()
+        while not prop2.exists() and time.time() - t0 < 60:
+            time.sleep(0.05)
+        seen["pause2"] = json.loads(prop2.read_text())
+        (run / "confirm" / "investigate-pause2.answers.json").write_text(
+            json.dumps({"selected": [1], "answers": {"Q1": "the svc team"}}))
 
     threading.Thread(target=answer, daemon=True).start()
     from rfc_agent.investigate import cli
@@ -657,3 +664,7 @@ def test_investigate_approach_pause_in_file_mode_and_a_gained_touch_point(tmp_pa
     kinds = [json.loads(x)["kind"] for x in (run / "logs" / "progress.jsonl").read_text().splitlines()]
     assert {"approach_pause", "approach_done", "extra", "1d_done"} <= set(kinds)
     assert json.loads((run / "logs" / "investigate.json").read_text())["approach"] == "A1"
+    # Pause 2 asked the open question after 1d, and the answer reached the lead as fact
+    assert [i["key"] for i in seen["pause2"]["items"]] == ["Q1"]
+    assert "the svc team" in (run / "work" / "answers.md").read_text()
+    assert {"1d_done", "pause2"} <= set(kinds) and kinds.index("1d_done") < kinds.index("pause2")

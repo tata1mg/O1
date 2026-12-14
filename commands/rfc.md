@@ -1,6 +1,6 @@
 ---
 description: Generate a tech RFC from a PRD — the whole pipeline (Scope → Summarize) in one command; progress and every pause shown here
-argument-hint: status [run folder]  |  --prd <confluence-url | page-id | file> [--figma LINK] [--instructions TEXT|FILE] [--jira KEY] [--repos a,b] [--no-figma] [--preset balanced|fast] [--ask] [--ask-review] [--langfuse-verbose true|false] [--engine claude-code|axon] [--stage-engine STAGE=ENGINE]  |  --run-dir <run folder> (continue a stopped run)  |  or plain words with the PRD link, e.g. Build an rfc from <PRD link> and use the latest flows
+argument-hint: status [run folder]  |  --prd <confluence-url | page-id | file> [--figma LINK] [--instructions TEXT|FILE] [--jira KEY] [--repos a,b] [--no-figma] [--preset balanced|fast] [--no-ask] [--ask-review] [--langfuse-verbose true|false] [--engine claude-code|axon] [--stage-engine STAGE=ENGINE]  |  --run-dir <run folder> (continue a stopped run)  |  or plain words with the PRD link, e.g. Build an rfc from <PRD link> and use the latest flows
 ---
 
 Run the whole rfc-agent pipeline for: `$ARGUMENTS`

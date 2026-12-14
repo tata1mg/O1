@@ -19,6 +19,7 @@ Rerunning the same command resumes: finished steps and agents are kept.
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import sys
@@ -704,7 +705,9 @@ class Run:
     def pause_2(self, reqs: dict, flows: dict) -> None:
         if self.state.get("pause2") == "done":
             return
-        qs = (_read(self.work / "open_questions.json") or {}).get("questions") or [] if self.s["ASK"] else []
+        # on by default; --no-ask skips it, and so does --yes (nobody to answer: the questions go into the RFC)
+        ask = self.s["ASK"] and not self.args.yes
+        qs = (_read(self.work / "open_questions.json") or {}).get("questions") or [] if ask else []
         if not qs:
             self.state["pause2"] = "done"
             self.save()
@@ -814,7 +817,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--run-dir", required=True, help="the Scope run folder")
     p.add_argument("--preset", choices=("balanced", "fast"))
     p.add_argument("--req-granularity", choices=("grouped", "fine"))
-    p.add_argument("--ask", action="store_true", default=None, help="Pause 2 also asks the open questions")
+    p.add_argument("--ask", action=argparse.BooleanOptionalAction, default=None,
+                   help="Pause 2 asks the open questions (default on; --no-ask writes them into the RFC instead)")
     p.add_argument("--yes", action="store_true",
                    help="run unattended: take every pause's default (an invalid plan still stops)")
     p.add_argument("--confirm-file", action="store_true",

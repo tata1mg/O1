@@ -54,8 +54,8 @@ flowchart LR
     T1 & T2 & T3 & U --> L2["Lead combines<br/>the findings"]
 ```
 
-If a journey crosses a repo that has no snapshot, you are asked before the agents start. With `--ask`, you can
-also answer the open questions the lead could not settle from code.
+If a journey crosses a repo that has no snapshot, you are asked before the agents start. You are then
+asked the open questions the lead could not settle from code.
 
 ### Draft — [DRAFT.md](DRAFT.md)
 
@@ -92,7 +92,7 @@ Writes a short, easy-to-read copy of the final RFC.
 | When | What you decide |
 |---|---|
 | Scope (always) | Which repos, pages and Figma screens to use |
-| Investigate, if needed | Which missing repo snapshots to retry; with `--ask`, the open questions the code couldn't answer |
+| Investigate, if needed | Which missing repo snapshots to retry; the open questions the code couldn't answer (`--no-ask` skips them) |
 | Review, optional | Which findings to fix (only with `--ask-review`) |
 
 Run from Claude Code (`/rfc-agent:rfc`), these appear as clickable choices.

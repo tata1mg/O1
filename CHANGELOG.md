@@ -18,6 +18,9 @@ versions match `.claude-plugin/plugin.json`.
   (`work/touchpoints.json`), each owned by one tracer; their definitions, signatures, call sites and library
   pins are looked up in Python before the tracers start, so no tracer searches for them. A hop two tracers'
   flows share is traced by one of them. The rg entry-point prepass is now on for the balanced preset too.
+- **Pause 2 asks the open questions by default.** It runs after the approach is approved, so only that
+  approach's questions are asked; your answers are treated as fact instead of becoming assumptions in the RFC.
+  `--no-ask` (or `INVESTIGATE.ASK: false`) turns it off, and a resumed run keeps that choice.
 
 - **Agent cards in Axon.** Each headless agent of a `/rfc` run is a card above the editor: state, calls, time,
   its last action, or the files it wrote when done. `/rfc agents [agent | run folder]` (or `alt+a`) opens every

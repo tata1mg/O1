@@ -1,6 +1,6 @@
 ---
 description: The investigate stage — lead plans, tracers trace the code in parallel, lead integrates (progress and pauses shown here)
-argument-hint: --run-dir <scope run dir> [--preset balanced|fast] [--req-granularity grouped|fine] [--ask] [--fresh] [--engine claude-code|axon] [--stage-engine STAGE=ENGINE]
+argument-hint: --run-dir <scope run dir> [--preset balanced|fast] [--req-granularity grouped|fine] [--no-ask] [--fresh] [--engine claude-code|axon] [--stage-engine STAGE=ENGINE]
 ---
 
 Run rfc-agent's Investigate for: `$ARGUMENTS`
@@ -69,7 +69,7 @@ chunk when needed:
   untraced.
 - **Pause 1 only — plan feedback** (single-select): "Plan looks right" / "Change it" — on "Change it", ask
   for the change in "Other" free text.
-- **Open questions** (Pause 2 with `--ask`): one question each; options = the suggested answer (if any) and
+- **Open questions** (Pause 2, unless `--no-ask`): one question each; options = the suggested answer (if any) and
   "Leave open"; "Other" = their own answer.
 
 Write `$RUN/confirm/investigate-pause<n>.answers.json` with the Write tool:
