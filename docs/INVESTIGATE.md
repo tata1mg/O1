@@ -524,16 +524,28 @@ whose changes were already checked against the code. Prompts:
 
 | Step | Who | What |
 |---|---|---|
-| **1a** | Lead | Writes `work/approaches.json`: 1–3 genuinely different approaches — the most **direct** one, and the best-**engineered** one even when it needs significant change (size never filters). Each lists its **touch points** (repo, path, symbol, change) and what it **relies on** (library calls as the approach would write them). Checked with the plan (≤ 3, ids, every in-scope touch point read by a tracer); one fix round. |
+| **1a** | Lead | Writes `work/approaches.json`: 1–3 genuinely different approaches — the most **direct** one, and the best-**engineered** one even when it needs significant change (size never filters). Each lists its **touch points** (repo, path, symbol, change) and what it **relies on** (library calls as the approach would write them). If the PRD describes **how** to build it (a service, endpoint, library, data flow), one approach is exactly that, marked `"source": "prd"` with the PRD's words in `prd_quote`. Checked with the plan (≤ 3, ids, every in-scope touch point read by a tracer, at most one PRD approach and its quote really in `raw/prd.md`); one fix round. |
 | **Prepass** | Python, no model | Builds **one list of unique touch points** (`work/touchpoints.json`): a function two approaches touch is one entry. Each gets **one owning tracer** (the one whose flows mention it; ties spread the load). For each it looks up the definition, signature, call sites (tests listed apart) and, per library call, the pinned version and how the repo calls it today → `facts/<tracer>.touchpoints.md`. Hops two tracers' flows share (same repo and context-layer anchor) are traced by one of them; the other's brief says so. |
 | **1b** | Tracers | Each checks the touch points it owns, once, from the lookups (no searching again), and writes `## Approach checks`: `- TPn holds / breaks / partly / unverifiable — why (cite)`. A missing line is must-fix. |
 | **1c** | Lead | Also writes `work/comparison.json`: per approach a verdict (viable / viable with fixes / not viable), the fixes, **engineering merit** (ownership, coupling, reuse, testability, debt) and **cost of change** (repos, changes, migration, risk) judged separately, the questions that matter only for it, and a recommendation with reasons. Checked (one fix round); Python renders `work/approaches.md`. |
-| **Approach pause** | Human | Picks one approach (not-viable ones aren't offered; the recommended one is preselected) and may add notes → `work/decision.json` (`approach`, `recommended`, `chosen_by`, `feedback`). |
+| **Approach pause** | Human | Picks one approach and may add notes → `work/decision.json` (`approach`, `recommended`, `prd`, `prd_failed`, `chosen_by`, `feedback`). Each option is tagged **[PRD]** and/or **[Recommended]** (both on one option when they agree). See below for the defaults. |
 | **1d** | Lead | Narrows `understanding.md` (a new "Approved approach" section first) and `open_questions.json` to the approved approach. Touch points it gained after the tracers ran (`work/extra_touchpoints.json`) are checked by one targeted tracer, `TX1`. |
 
 Under `--confirm-file` the pause writes `confirm/investigate-approach.proposal.json` and prints
 `[investigate] WAITING FOR APPROACH: proposal at … — answers expected at …`; the answer is
 `{"selected": [n], "feedback": "…"}`. A run whose plan was made before this existed resumes without approaches.
+
+**The PRD's approach comes first.** The lead still recommends on merit, but:
+
+| Case | Offered | Preselected / default | Unattended (`--yes`) | No answer within the timeout |
+|---|---|---|---|---|
+| No PRD approach | not-viable ones hidden | the agent's recommendation | the recommendation | the run stops |
+| PRD approach passed the checks | not-viable ones hidden | **the PRD's approach** | the PRD's approach (`chosen_by: prd-default`) | the PRD's approach |
+| PRD approach **failed** the checks | it is offered anyway, tagged **[Failed checks]**, with the reasons and fixes at the top | nothing: the human must pick | the agent's recommendation | the run stops |
+
+When the PRD's approach failed and the human still picks it, their notes say what the checks got wrong; 1d treats
+the notes as fact, re-examines each failed check, and sends any code it now changes to `TX1`. §3 of the RFC shows
+the same tags, the PRD quote, and who chose the approach.
 
 ---
 

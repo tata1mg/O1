@@ -18,6 +18,12 @@ versions match `.claude-plugin/plugin.json`.
   (`work/touchpoints.json`), each owned by one tracer; their definitions, signatures, call sites and library
   pins are looked up in Python before the tracers start, so no tracer searches for them. A hop two tracers'
   flows share is traced by one of them. The rg entry-point prepass is now on for the balanced preset too.
+- **The PRD's own approach comes first.** When the PRD says how to build it, that implementation is always one
+  of the approaches, quoting the PRD, and is checked like the others. The approach pause tags options
+  **[PRD]** and **[Recommended]** (both when they agree) and preselects the PRD's approach; with no pick
+  (`--yes`, or no answer in time) the run goes ahead with it. If it failed the checks it is still offered, with
+  the reasons, and the human must choose: picking it anyway with notes on what the checks got wrong has 1d
+  re-examine those checks. §3 of the RFC shows the tags and who chose.
 - **Pause 2 asks the open questions by default.** It runs after the approach is approved, so only that
   approach's questions are asked; your answers are treated as fact instead of becoming assumptions in the RFC.
   `--no-ask` (or `INVESTIGATE.ASK: false`) turns it off, and a resumed run keeps that choice.

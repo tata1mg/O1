@@ -133,7 +133,8 @@ When Investigate's approach pause approved an approach (`work/decision.json`), �
 **generated** by Python from `work/approaches.json`, `work/comparison.json` and the decision, like the coverage
 table; the lead writes the heading only and designs the approved approach only, applying the fixes the comparison
 lists for it and the human's notes. The gate then flags every file a CHANGE block modifies that is not a checked
-touch point of that approach (a flag for review, not a must-fix: tests and config can join a change).
+touch point of that approach (a flag for review, not a must-fix: tests and config can join a change). §3 tags
+the PRD's own approach **[PRD]** and the agent's pick **[Recommended]**, quotes the PRD, and says who chose.
 
 Otherwise: always 2–3 overall approaches. Smaller choices *inside* the recommended design (e.g. which field
 discriminates the new behaviour) are stated where they apply, in the flow's Change steps, with a one-line

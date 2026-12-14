@@ -195,7 +195,9 @@ class Run:
     def _plan_errors(self, reqs: dict | None, flows: dict | None) -> list[str]:
         errs = plan.check(reqs or {}, flows or {}, self.scope, int(self.s["MAX_TRACERS"]))
         if self.with_approaches:  # both at once: the lead gets one fix round for all of it
-            errs += ap.check(self.approaches, flows or {}, self.scope)
+            prd_md = self.dir / "raw" / "prd.md"
+            prd = prd_md.read_text(encoding="utf-8", errors="replace") if prd_md.exists() else None
+            errs += ap.check(self.approaches, flows or {}, self.scope, prd)
         return errs
 
     def _prompt_1a(self) -> str:
@@ -584,36 +586,55 @@ class Run:
         comparison = plan.load_json(self.work / "comparison.json")[0] or {}
         rows = {c.get("id"): c for c in comparison.get("approaches") or []}
         rec = comparison.get("recommendation") or {}
+        prd_id = ap.prd_approach(approaches)
+        prd_row = rows.get(prd_id) or {}
+        prd_failed = bool(prd_id) and ap.failed(prd_row)
         options = [
             {
                 "id": a.get("id"),
                 "label": str(a.get("name") or ""),
                 "note": ap.summary_line(a, rows.get(a.get("id")) or {}),
+                "tags": ap.tags(a.get("id"), prd_id, rec.get("id"), rows.get(a.get("id"))),
                 "card": {
+                    "prd_quote": a.get("prd_quote") if a.get("id") == prd_id else None,
                     "shape": a.get("shape"),
                     "idea": a.get("idea"),
                     **{k: (rows.get(a.get("id")) or {}).get(k) for k in ("verdict", "fixes", "why", "merit", "cost")},
                 },
             }
             for a in approaches.get("approaches") or []
-            if (rows.get(a.get("id")) or {}).get("verdict") != "not_viable"
+            # the PRD's own approach is always offered, failed or not: the checks may have misread it
+            if not ap.failed(rows.get(a.get("id"))) or a.get("id") == prd_id
         ]
         offered = {o["id"] for o in options}
         dropped = [a.get("id") for a in approaches.get("approaches") or [] if a.get("id") not in offered]
+        # the default when nobody picks: the PRD's approach — unless it failed the checks, then the human must say
+        default = prd_id if prd_id and not prd_failed else str(rec.get("id") or "")
         header = (
             "── Investigate · Approach ── pick the approach the RFC is written for (work/approaches.md)\n"
-            f"  Recommended: {rec.get('id')} — " + "; ".join(rec.get("reasons") or [])
+            + (f"  From the PRD: {prd_id}" + (" (also recommended)" if prd_id == rec.get("id") else "") + "\n"
+               if prd_id else "")
+            + f"  Recommended: {rec.get('id')} — " + "; ".join(rec.get("reasons") or [])
             + (f"\n  Not viable (not offered): {', '.join(dropped)}" if dropped else "")
+            + (f"\n  ⚠ The PRD's approach {prd_id} FAILED the checks: {prd_row.get('why') or '(no reason given)'}"
+               + "".join(f"\n    - {x}" for x in prd_row.get("fixes") or [])
+               + "\n  If the checks misread the PRD, pick it and say what they got wrong in the notes;"
+               " otherwise pick another approach." if prd_failed else "")
         )
         self.p.step("approach")
         self.p.milestone(
-            "approach_pause", f"Approach: {len(options)} to choose from, {rec.get('id')} recommended — waiting for you"
+            "approach_pause",
+            f"Approach: {len(options)} to choose from, {rec.get('id')} recommended"
+            + (f", {prd_id} from the PRD" if prd_id and prd_id != rec.get("id") else "")
+            + (" (failed the checks)" if prd_failed else "") + " — waiting for you",
         )
         t = time.monotonic()
         ans = pauses.ask_approach(
-            self.dir, header, options, str(rec.get("id") or ""), file_mode=self.args.confirm_file,
-            accept_defaults=self.args.yes,
+            self.dir, header, options, default, file_mode=self.args.confirm_file, accept_defaults=self.args.yes,
+            prd=prd_id, agent_recommended=str(rec.get("id") or ""), must_choose=prd_failed,
         )
+        if ans["chosen_by"] == "default" and ans["approach"] == prd_id:
+            ans["chosen_by"] = "prd-default"
         self.state["approach_wait_s"] = round(time.monotonic() - t, 1)
         chosen = next((a for a in approaches.get("approaches") or [] if a.get("id") == ans["approach"]), {})
         decision = {
@@ -621,6 +642,8 @@ class Run:
             "name": chosen.get("name"),
             "shape": chosen.get("shape"),
             "recommended": rec.get("id"),
+            "prd": prd_id,
+            "prd_failed": prd_failed,
             "chosen_by": ans["chosen_by"],
             "feedback": ans["feedback"],
         }
@@ -628,11 +651,13 @@ class Run:
         self.p.milestone(
             "approach_done",
             f"Approved: {ans['approach']} {chosen.get('name', '')}"
+            + (" [PRD]" if ans["approach"] == prd_id else "")
             + (
                 " (the recommendation)"
                 if ans["approach"] == rec.get("id")
                 else f" (over the recommended {rec.get('id')})"
             )
+            + (" — no pick, so the PRD's approach" if ans["chosen_by"] == "prd-default" else "")
             + (" · with notes" if ans["feedback"] else ""),
         )
         self.state["approach_pause"] = "done"
@@ -648,6 +673,14 @@ class Run:
         self.p.milestone("1d_start", f"1d: the lead is narrowing the notes to {decision['approach']}")
         allow = ("work/understanding.md", "work/open_questions.json", "work/extra_touchpoints.json")
         fb = f"\nThe human's notes: {decision['feedback']}" if decision.get("feedback") else ""
+        if decision.get("prd_failed") and decision.get("approach") == decision.get("prd"):
+            fb += (
+                "\nThis is the PRD's own approach, chosen although it failed the checks (work/comparison.json). "
+                "Treat the human's notes as fact: re-examine every failed check in their light. A check that still "
+                "breaks becomes a fix in the Approved approach section and, where it changes code no tracer "
+                "checked, a touch point in work/extra_touchpoints.json; what only the PRD's authors can settle "
+                "becomes an open question."
+            )
         r = self.run_lead(plan.prompt("lead_1d.md", APPROACH=str(decision["approach"]), FEEDBACK=fb), allow, "1d")
         if not r.ok:
             raise SystemExit(f"investigate: the lead failed in 1d: {r.error}")

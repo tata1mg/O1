@@ -93,11 +93,14 @@ def main() -> int:
          "question": {"question": "Who owns cart?", "blocks": "F1", "suggested_answer": "cart team"}},
     ]})
     pause(run, "investigate-approach", "[investigate] WAITING FOR APPROACH", {
-        "header": "── Investigate · Approach ── pick the approach", "recommended": "A2", "items": [
-            {"n": 1, "kind": "approach", "key": "A1", "label": "Client flag", "note": "direct · viable",
-             "include": False, "card": {"shape": "direct", "verdict": "viable", "idea": "client decides"}},
+        "header": "── Investigate · Approach ── pick the approach", "recommended": "A2", "prd": "A1",
+        "default": "A2", "must_choose": True, "items": [
+            {"n": 1, "kind": "approach", "key": "A1", "label": "Client flag", "note": "direct · not viable",
+             "tags": ["PRD", "Failed checks"], "include": False,
+             "card": {"shape": "direct", "verdict": "not_viable", "idea": "client decides",
+                      "why": "no flag client in the app", "prd_quote": "the app reads a flag"}},
             {"n": 2, "kind": "approach", "key": "A2", "label": "Service owns it", "note": "restructure · viable",
-             "include": True, "card": {"shape": "restructure", "verdict": "viable", "idea": "svc decides",
+             "tags": ["Recommended"], "include": False, "card": {"shape": "restructure", "verdict": "viable", "idea": "svc decides",
                                        "merit": {"ownership": "svc"}, "cost": {"repos": ["svc_a"]}}},
         ]})
     print("  [rfc] ── Review ──", file=err, flush=True)

@@ -30,24 +30,33 @@ def ask_approach(
     file_mode: bool,
     accept_defaults: bool,
     timeout_s: int = 3600,
+    prd: str | None = None,
+    agent_recommended: str | None = None,
+    must_choose: bool = False,
 ) -> dict:
-    """The approach pause: the human approves one candidate approach (the recommended one is preselected).
+    """The approach pause: the human approves one candidate approach.
 
-    options: [{"id", "label", "note", "card": {...}}]. File mode writes confirm/investigate-approach.proposal.json
-    and waits for confirm/investigate-approach.answers.json: {"selected": [n], "feedback": "free text"}
-    (or {"approach": "A2", ...}). Returns {"approach", "feedback", "chosen_by": "human" | "default"}; recorded on
-    the trace as `operator:approach`."""
+    recommended: the default when nobody picks — the PRD's approach when there is one that passed the checks,
+    else the agent's recommendation. must_choose: the PRD's approach failed the checks, so nothing is preselected
+    and the human is asked (an unattended run takes the default). options: [{"id", "label", "note", "tags",
+    "card"}]. File mode writes confirm/investigate-approach.proposal.json and waits for
+    confirm/investigate-approach.answers.json: {"selected": [n], "feedback": "free text"} (or {"approach": "A2"}).
+    No answer before the timeout takes the default when it is the PRD's approach, else stops the run.
+    Returns {"approach", "feedback", "chosen_by": "human" | "default"}; recorded as `operator:approach`."""
     ans = _ask_approach(run_dir, header, options, recommended, file_mode=file_mode, accept_defaults=accept_defaults,
-                        timeout_s=timeout_s)  # fmt: skip
-    observe.operator("approach", {"recommended": recommended, **ans})
+                        timeout_s=timeout_s, prd=prd, agent_recommended=agent_recommended or recommended,
+                        must_choose=must_choose)  # fmt: skip
+    observe.operator("approach", {"recommended": agent_recommended or recommended, "prd": prd, **ans})
     return ans
 
 
-def _ask_approach(run_dir, header, options, recommended, *, file_mode, accept_defaults, timeout_s) -> dict:
+def _ask_approach(run_dir, header, options, recommended, *, file_mode, accept_defaults, timeout_s, prd=None,
+                  agent_recommended=None, must_choose=False) -> dict:  # fmt: skip
     ids = [o["id"] for o in options]
     default = recommended if recommended in ids else (ids[0] if ids else "")
     lines = [
-        f"   {'★' if o['id'] == default else ' '} {i:>2}. {o['id']} {o['label']}"
+        f"   {'→' if o['id'] == default and not must_choose else ' '} {i:>2}. {o['id']} {o['label']}"
+        + (" " + " ".join(f"[{x}]" for x in o.get("tags") or []) if o.get("tags") else "")
         + (f"  — {o['note']}" if o.get("note") else "")
         for i, o in enumerate(options, 1)
     ]
@@ -65,10 +74,14 @@ def _ask_approach(run_dir, header, options, recommended, *, file_mode, accept_de
             json.dumps(
                 {
                     "header": header,
-                    "recommended": default,
+                    "recommended": agent_recommended or default,
+                    "prd": prd,
+                    "default": default,
+                    "must_choose": must_choose,
                     "items": [
                         {"n": i, "kind": "approach", "key": o["id"], "label": o["label"], "note": o.get("note", ""),
-                         "include": o["id"] == default, "card": o.get("card", {})}  # fmt: skip
+                         "tags": o.get("tags") or [], "include": o["id"] == default and not must_choose,
+                         "card": o.get("card", {})}  # fmt: skip
                         for i, o in enumerate(options, 1)
                     ],
                 },
@@ -86,6 +99,10 @@ def _ask_approach(run_dir, header, options, recommended, *, file_mode, accept_de
         t0 = time.monotonic()
         while not ans.exists():
             if time.monotonic() - t0 > timeout_s:
+                if prd and default == prd and not must_choose:  # nobody picked: go ahead with the PRD's approach
+                    print(f"  [investigate] no answer within {timeout_s // 60} min — going ahead with the PRD's "
+                          f"approach {prd}", file=sys.stderr, flush=True)  # fmt: skip
+                    return {"approach": default, "feedback": "", "chosen_by": "default"}
                 raise SystemExit(f"investigate: no answer for the approach pause within {timeout_s // 60} min")
             time.sleep(1)
         time.sleep(0.3)
@@ -100,15 +117,18 @@ def _ask_approach(run_dir, header, options, recommended, *, file_mode, accept_de
             "chosen_by": "human" if pick else "default",
         }
     # terminal
-    pick, feedback = default, ""
+    pick, feedback = (None if must_choose else default), ""
     while True:
-        print(f"\n{header}\n{listing}\n\n  chosen: {pick}\n  a number picks · f <text> = notes for the RFC · "
-              "Enter accepts · q aborts", file=sys.stderr)  # fmt: skip
+        print(f"\n{header}\n{listing}\n\n  chosen: {pick or '— pick one'}\n  a number picks · "
+              "f <text> = notes for the RFC · Enter accepts · q aborts", file=sys.stderr)  # fmt: skip
         a = input("  > ").strip()
         if a.lower() == "q":
             raise SystemExit("investigate: aborted by operator")
-        if not a:
+        if not a and pick:
             break
+        if not a:
+            print("  ! the PRD's approach failed the checks: pick an approach", file=sys.stderr)
+            continue
         if a.startswith("f "):
             feedback = a[2:].strip()
         elif a.isdigit() and 1 <= int(a) <= len(ids):

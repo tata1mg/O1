@@ -49,6 +49,12 @@ there aren't three real alternatives.
 - Include the best-ENGINEERED approach even when it needs significant change — moving logic to the service that
   should own it, reusing a generic contract instead of adding a special case, porting off a deprecated path.
   Never drop or shrink an approach because it is big: size is reported later, it never filters.
+- If the PRD (or the Jira issue / linked docs) describes HOW to build it — a service, endpoint, table, library,
+  data flow or "use X" — one approach MUST be exactly that implementation, as written: "source": "prd", with
+  "prd_quote" = the PRD's own words that describe it (copied exactly). Don't fix or improve it inside that
+  approach — if you think it is wrong, propose your alternative as a separate approach; the checks will show
+  which holds. A mere product requirement ("users can download a PDF") is not an implementation. No PRD
+  implementation → no approach has a source.
 - shape: "direct" (fits today's code) or "restructure" (better engineering, more change).
 - touch_points: every function or file the approach changes — repo, path inside the repo, symbol (the function,
   method or component, when there is one), and "change" (what changes there). Tracers check each one against
@@ -79,6 +85,7 @@ work/flows.json
 
 work/approaches.json
 {"approaches": [{"id": "A1", "name": "...", "shape": "direct|restructure", "idea": "one paragraph",
+                 "source": "prd", "prd_quote": "<the PRD's words — only on the PRD's own approach>",
                  "touch_points": [{"id": "A1-TP1", "repo": "<repo>", "path": "app/x.py", "symbol": "build_x",
                                    "change": "..."}],
                  "relies_on": [{"repo": "<repo>", "package": "<pkg>", "call": "client.is_enabled",

@@ -5,6 +5,9 @@ change holds; work/touchpoints.json also has the lookups (definitions, call site
 - Settle checks the code can answer yourself; a touch point no tracer could check stays "unverifiable".
 - Judge ENGINEERING MERIT and COST OF CHANGE separately. Never prefer an approach only because it is smaller,
   and never drop a better-engineered one because it needs significant change: show what it costs instead.
+- An approach with "source": "prd" is the PRD's own implementation. Check it as strictly as the others, and
+  recommend on merit — not because the PRD said so. If it does not hold, its "why" must name each PRD assumption
+  and the code fact that contradicts it, cited: the human reads exactly this to decide whether you misread it.
 - Recommend the approach you would build, with reasons (who should own the logic, coupling, reuse of existing
   patterns, testability, technical debt added or removed — then the cost of change).
 

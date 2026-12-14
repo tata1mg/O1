@@ -133,7 +133,7 @@ const ui = {
   async input(title) {
     if (/To ADD a repo/.test(title)) return "svc_new, svc_a=feature/x";
     if (/Notes on findings/.test(title)) return "R-F1.2: disagree, svc_a never edits";
-    if (/Notes for the RFC on A1/.test(title)) return "keep the endpoint";
+    if (/A1 failed the checks\. What did they get wrong/.test(title)) return "keep the endpoint";
     return "";
   },
   notify: (msg, type) => notes.push({ msg, type }),
@@ -190,7 +190,12 @@ check("pause 1 answers", JSON.stringify(read("got-investigate-pause1.json")) ===
   JSON.stringify({ selected: [1, 2], feedback: "", answers: { Q1: "cart team" } }), read("got-investigate-pause1.json"));
 check("approach answers", JSON.stringify(read("got-investigate-approach.json")) ===
   JSON.stringify({ selected: [1], feedback: "keep the endpoint" }), read("got-investigate-approach.json"));
-check("approach details shown", notes.some((x) => /A2 Service owns it \(restructure, viable\)/.test(x.msg) && /ownership: svc/.test(x.msg)), notes);
+check("approach details shown", notes.some((x) => /A2 \[Recommended\] Service owns it \(restructure, viable\)/.test(x.msg) && /ownership: svc/.test(x.msg)), notes);
+check("failed PRD approach shown first, tagged, with why", (() => {
+  const q = asked.find((x) => x.options.includes("Show the comparison first"));
+  return q && /^A1 \[PRD\] \[Failed checks\]/.test(q.options[0])
+    && notes.some((x) => /why it fails — no flag client/.test(x.msg) && /PRD — "the app reads a flag"/.test(x.msg));
+})(), asked);
 check("triage answers", JSON.stringify(read("got-investigate-pause3.json")) ===
   JSON.stringify({ selected: [1], notes: { "R-F1.2": "disagree, svc_a never edits" }, feedback: "" }),
   read("got-investigate-pause3.json"));

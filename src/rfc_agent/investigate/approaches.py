@@ -38,8 +38,14 @@ _VENDOR_DIRS = ("site-packages", "node_modules")
 # ---- load & check (1a) ------------------------------------------------------------------------------
 
 
-def check(approaches: dict | None, flows: dict, scope: dict) -> list[str]:
-    """Errors in work/approaches.json (empty = valid), each written for the lead to fix in one pass."""
+def _norm(s: str) -> str:
+    return re.sub(r"[\s*_`>#|-]+", " ", str(s or "")).strip().lower()
+
+
+def check(approaches: dict | None, flows: dict, scope: dict, prd: str | None = None) -> list[str]:
+    """Errors in work/approaches.json (empty = valid), each written for the lead to fix in one pass.
+
+    prd: the PRD text; when given, an approach marked source "prd" must quote it (prd_quote)."""
     if not isinstance(approaches, dict):
         return ["work/approaches.json was not written: propose 1-3 candidate approaches (see FILE FORMATS)"]
     errs: list[str] = []
@@ -55,8 +61,19 @@ def check(approaches: dict | None, flows: dict, scope: dict) -> list[str]:
     hop_repos = {h.get("repo") for f in flows.get("flows") or [] for h in f.get("hops") or []}
     traced = {r for t in flows.get("tracers") or [] for r in t.get("repos") or []}
     seen_tp: set[str] = set()
+    from_prd = [a for a in items if a.get("source") == "prd"]
+    if len(from_prd) > 1:
+        errs.append("more than one approach has source \"prd\": the PRD's own implementation is one approach")
     for a in items:
         aid = str(a.get("id") or "?")
+        if a.get("source") not in (None, "", "prd", "agent"):
+            errs.append(f"{aid}: source is \"prd\" (the PRD's own implementation) or left out")
+        if a.get("source") == "prd":
+            quote = str(a.get("prd_quote") or "").strip()
+            if not quote:
+                errs.append(f"{aid}: source \"prd\" needs prd_quote — the PRD text that describes this implementation")
+            elif prd is not None and _norm(quote) not in _norm(prd):
+                errs.append(f"{aid}: prd_quote is not in raw/prd.md — copy the PRD's words exactly")
         if not _ID_RE.match(aid):
             errs.append(f"{aid}: approach ids are A1, A2, A3")
         if a.get("shape") not in SHAPES:
@@ -484,6 +501,31 @@ def check_comparison(comparison: dict | None, approaches: dict, questions: dict 
     return errs
 
 
+def prd_approach(approaches: dict | None) -> str | None:
+    """The id of the approach the PRD itself describes, if any."""
+    return next((a.get("id") for a in (approaches or {}).get("approaches") or [] if a.get("source") == "prd"), None)
+
+
+def failed(c: dict | None) -> bool:
+    """The checks found the approach does not hold as written."""
+    return (c or {}).get("verdict") == "not_viable"
+
+
+def tags(aid: str, prd_id: str | None, rec_id: str | None, c: dict | None = None) -> list[str]:
+    out = []
+    if aid == prd_id:
+        out.append("PRD")
+    if aid == rec_id:
+        out.append("Recommended")
+    if aid == prd_id and failed(c):
+        out.append("Failed checks")
+    return out
+
+
+def tag_text(t: list[str]) -> str:
+    return " ".join(f"[{x}]" for x in t)
+
+
 def _cell(v) -> str:
     if isinstance(v, list):
         v = ", ".join(str(x) for x in v)
@@ -494,19 +536,31 @@ def render_comparison(approaches: dict, comparison: dict, reg: list[dict], resul
     """work/approaches.md — what the human reads at the approach pause."""
     rows = {c.get("id"): c for c in comparison.get("approaches") or []}
     rec = comparison.get("recommendation") or {}
+    prd_id = prd_approach(approaches)
     lines = ["# Approaches", "", f"Recommended: **{rec.get('id')}** — " + "; ".join(rec.get("reasons") or []), ""]
+    if prd_id:
+        pc = rows.get(prd_id) or {}
+        lines[-1:] = (["", f"From the PRD: **{prd_id}**"
+                       + (" (also the recommendation)" if prd_id == rec.get("id") else "")
+                       + (f" — **failed the checks**: {pc.get('why') or ''}" if failed(pc) else ""), ""])  # fmt: skip
     lines += ["| | Approach | Shape | Verdict | Engineering merit | Cost of change |", "|---|---|---|---|---|---|"]
     for a in approaches.get("approaches") or []:
         c = rows.get(a.get("id")) or {}
         merit = "; ".join(f"{k}: {_cell(v)}" for k, v in (c.get("merit") or {}).items())
         cost = "; ".join(f"{k}: {_cell(v)}" for k, v in (c.get("cost") or {}).items())
-        star = " ★" if a.get("id") == rec.get("id") else ""
+        star = (" " + tag_text(tags(a.get("id"), prd_id, rec.get("id"), c))).rstrip()
         lines.append(f"| {a.get('id')}{star} | {_cell(a.get('name'))} | {a.get('shape')} | "
                      f"{_cell(c.get('verdict'))} | {_cell(merit)} | {_cell(cost)} |")  # fmt: skip
     by_tp = {tid: r for r in reg for tid in r["used_by"]}
     for a in approaches.get("approaches") or []:
         c = rows.get(a.get("id")) or {}
-        lines += ["", f"## {a.get('id')} {a.get('name')} ({a.get('shape')})", "", str(a.get("idea") or "")]
+        t = tag_text(tags(a.get("id"), prd_id, rec.get("id"), c))
+        lines += ["", f"## {a.get('id')} {a.get('name')} ({a.get('shape')}){' ' + t if t else ''}", "",
+                  str(a.get("idea") or "")]
+        if a.get("source") == "prd" and a.get("prd_quote"):
+            lines += ["", f"> PRD: {a['prd_quote']}"]
+        if failed(c) and c.get("why"):
+            lines += ["", f"Why it fails the checks: {c['why']}"]
         if c.get("fixes"):
             lines += ["", "Fixes needed:"] + [f"- {x}" for x in c["fixes"]]
         lines += ["", "Touch points:"]
@@ -562,20 +616,35 @@ def render_options(decision: dict, approaches: dict, comparison: dict) -> str:
         merit = "; ".join(f"{k}: {_cell(v)}" for k, v in (c.get("merit") or {}).items())
         cost = "; ".join(f"{k}: {_cell(v)}" for k, v in (c.get("cost") or {}).items())
         verdict = str(c.get("verdict") or "").replace("_", " ")
-        lines.append(f"| {a.get('id')} {_cell(a.get('name'))} ({a.get('shape')}) | {_cell(a.get('idea'))} | "
+        t = tag_text(tags(a.get("id"), prd_approach(approaches), (comparison.get("recommendation") or {}).get("id"), c))
+        tagged = f" {t}" if t else ""
+        lines.append(f"| {a.get('id')} {_cell(a.get('name'))} ({a.get('shape')}){tagged} | {_cell(a.get('idea'))} | "
                      f"{_cell(merit)} | {_cell(verdict)}; {_cell(cost)} |")  # fmt: skip
     chosen = next((a for a in approaches.get("approaches") or [] if a.get("id") == decision.get("approach")), {})
     rec = comparison.get("recommendation") or {}
-    lines += ["", f"## Recommendation: {decision.get('approach')} {chosen.get('name', '')}".rstrip(), ""]
-    if decision.get("approach") == rec.get("id"):
+    prd_id = prd_approach(approaches)
+    pick = decision.get("approach")
+    t = tag_text(tags(pick, prd_id, rec.get("id"), rows.get(pick)))
+    lines += ["", f"## Recommendation: {pick} {chosen.get('name', '')}".rstrip() + (f" {t}" if t else ""), ""]
+    if pick == rec.get("id"):
         lines += [f"{i}. {r}" for i, r in enumerate(rec.get("reasons") or [], 1)]
     else:
-        lines.append(f"Chosen at review over the recommended {rec.get('id')} "
-                     f"({'; '.join(rec.get('reasons') or [])}).")  # fmt: skip
+        why = f" ({'; '.join(rec.get('reasons') or [])})" if rec.get("reasons") else ""
+        lines.append(f"Chosen over the agent's recommended {rec.get('id')}{why}.")
+    if pick == prd_id and chosen.get("prd_quote"):
+        lines += ["", f"> PRD: {chosen['prd_quote']}"]
+    if pick == prd_id and failed(rows.get(pick)):
+        lines += ["", f"The checks found it does not hold as written: {(rows.get(pick) or {}).get('why') or ''} "
+                      "The design below follows the human's notes on this."]  # fmt: skip
+    elif prd_id and pick != prd_id:
+        pc = rows.get(prd_id) or {}
+        reason = f" — it failed the checks: {pc.get('why')}" if failed(pc) else ""
+        lines += ["", f"The PRD's own approach was {prd_id}{reason}."]
     lines.append("")
-    who = "the reviewer" if decision.get("chosen_by") == "human" else "default (unattended run)"
-    notes = f" with notes: {decision['feedback']}" if decision.get("feedback") else ""
-    lines.append(f"*Approved by {who}{notes}.*")
+    who = {"human": "you", "prd-default": "default — the PRD's approach (no pick was made)",
+           "default": "default — the agent's recommendation (unattended run)"}.get(decision.get("chosen_by"), "default")
+    notes = f", with notes: {decision['feedback']}" if decision.get("feedback") else ""
+    lines.append(f"*Chosen by {who}{notes}.*")
     return "\n".join(lines)
 
 

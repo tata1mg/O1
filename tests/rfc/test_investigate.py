@@ -259,6 +259,7 @@ def w(rel, text):
 print(json.dumps({"type": "system", "subtype": "init", "session_id": sid, "mcp_servers": []}))
 log = os.environ.get("FAKE_LOG")
 if log: open(log, "a").write(prompt.split("\n", 1)[0][:60] + " | resume=" + str("--resume" in args) + "\n")
+if os.environ.get("FAKE_PROMPTS"): open(os.environ["FAKE_PROMPTS"], "a").write(prompt + "\n=====\n")
 if "you only PLAN" in prompt:
     w("work/reqs.json", json.dumps(%REQS%))
     w("work/flows.json", json.dumps(%FLOWS%))
@@ -282,7 +283,8 @@ elif "The tracers are done" in prompt:
     if "work/comparison.json" in prompt:
         row = lambda aid, v: {"id": aid, "verdict": v, "merit": {"ownership": "svc"},
                               "cost": {"repos": ["svc"], "changes": 2}}
-        w("work/comparison.json", json.dumps({"approaches": [row("A1", "viable"), row("A2", "viable")],
+        a1 = row("A1", os.environ.get("FAKE_A1", "viable"))
+        w("work/comparison.json", json.dumps({"approaches": [a1, row("A2", "viable")],
                                               "recommendation": {"id": "A2", "reasons": ["svc owns the rule"]}}))
 elif "The human approved approach" in prompt:
     w("work/understanding.md", "## Approved approach\n- A2 (svc/app/patient.py:1)\n")
@@ -576,7 +578,7 @@ def test_comparison_check_and_render(tmp_path):
     errs = "\n".join(ap.check_comparison(bad, _approaches()))
     assert "is not_viable" in errs and "needs the fixes listed" in errs
     md = ap.render_comparison(_approaches(), good, ap.registry(_approaches(), _flows(), _scope(tmp_path)), {})
-    assert "Recommended: **A2**" in md and "| A2 ★ |" in md and "A2-TP2 bff/x.js" in md
+    assert "Recommended: **A2**" in md and "| A2 [Recommended] |" in md and "A2-TP2 bff/x.js" in md
 
 
 def test_options_are_generated_into_section_3():
@@ -586,7 +588,8 @@ def test_options_are_generated_into_section_3():
                   "recommendation": {"id": "A2", "reasons": ["svc owns it"]}}
     decision = {"approach": "A1", "chosen_by": "human", "feedback": "keep it small"}
     body = ap.render_options(decision, _approaches(), comparison)
-    assert "## Recommendation: A1 Flag in the client" in body and "over the recommended A2" in body
+    assert "## Recommendation: A1 Flag in the client" in body and "over the agent's recommended A2" in body
+    assert "*Chosen by you, with notes: keep it small.*" in body
     rfc = "# RFC\n## 3. Options\nlead text\n## Recommendation: old\nx\n## 4. Design\nd\n"
     out = ap.insert_options(rfc, body)
     assert "lead text" not in out and "old" not in out and out.count("## 3. Options") == 1
@@ -656,7 +659,7 @@ def test_investigate_approach_pause_in_file_mode_and_a_gained_touch_point(tmp_pa
     assert seen["recommended"] == "A2" and [i["key"] for i in seen["items"]] == ["A1", "A2"]
     decision = json.loads((run / "work" / "decision.json").read_text())
     assert decision == {"approach": "A1", "name": "Flag in the client", "shape": "direct", "recommended": "A2",
-                        "chosen_by": "human", "feedback": "keep it small"}
+                        "prd": None, "prd_failed": False, "chosen_by": "human", "feedback": "keep it small"}
     # the gained touch point was looked up and checked by one targeted tracer
     reg = json.loads((run / "work" / "touchpoints.json").read_text())["touch_points"]
     assert reg[-1]["owner"] == "TX1" and reg[-1]["used_by"] == ["A1-X1"]
@@ -668,3 +671,152 @@ def test_investigate_approach_pause_in_file_mode_and_a_gained_touch_point(tmp_pa
     assert [i["key"] for i in seen["pause2"]["items"]] == ["Q1"]
     assert "the svc team" in (run / "work" / "answers.md").read_text()
     assert {"1d_done", "pause2"} <= set(kinds) and kinds.index("1d_done") < kinds.index("pause2")
+
+
+# ---- the PRD's own approach -----------------------------------------------------------------------
+
+
+def _prd_approaches():
+    a = _approaches()
+    a["approaches"][0].update(source="prd", prd_quote="If similar")
+    return a
+
+
+def test_prd_approach_must_quote_the_prd(tmp_path):
+    from rfc_agent.investigate import approaches as ap
+
+    flows, scope = _flows(), _scope(tmp_path)
+    assert ap.check(_prd_approaches(), flows, scope, "# PRD\nIf  similar…") == []  # whitespace doesn't matter
+    errs = "\n".join(ap.check(_prd_approaches(), flows, scope, "# PRD\nsomething else"))
+    assert "prd_quote is not in raw/prd.md" in errs
+    two = _prd_approaches()
+    two["approaches"][1].update(source="prd", prd_quote="If similar")
+    assert "more than one approach" in "\n".join(ap.check(two, flows, scope, "If similar"))
+    none = _prd_approaches()
+    none["approaches"][0].pop("prd_quote")
+    assert "needs prd_quote" in "\n".join(ap.check(none, flows, scope, "If similar"))
+    assert ap.prd_approach(_prd_approaches()) == "A1" and ap.prd_approach(_approaches()) is None
+
+
+def test_tags_show_prd_and_recommended_on_each_or_both():
+    from rfc_agent.investigate import approaches as ap
+
+    assert ap.tags("A1", "A1", "A2") == ["PRD"] and ap.tags("A2", "A1", "A2") == ["Recommended"]
+    assert ap.tags("A1", "A1", "A1") == ["PRD", "Recommended"]
+    assert ap.tags("A1", "A1", "A2", {"verdict": "not_viable"}) == ["PRD", "Failed checks"]
+    comparison = {"approaches": [{"id": "A1", "verdict": "not_viable", "why": "no flag client (app/x.js:1)",
+                                  "merit": {"a": 1}, "cost": {"b": 1}},
+                                 {"id": "A2", "verdict": "viable", "merit": {"a": 1}, "cost": {"b": 1}}],
+                  "recommendation": {"id": "A2", "reasons": ["svc owns it"]}}
+    body = ap.render_options({"approach": "A1", "chosen_by": "human", "feedback": "the flag client exists in v2"},
+                             _prd_approaches(), comparison)
+    assert "## Recommendation: A1 Flag in the client [PRD] [Failed checks]" in body
+    assert "> PRD: If similar" in body and "does not hold as written: no flag client" in body
+    assert "| A2 Service owns the nudge (restructure) [Recommended] |" in body
+    body = ap.render_options({"approach": "A2", "chosen_by": "default"}, _prd_approaches(), comparison)
+    assert "The PRD's own approach was A1 — it failed the checks: no flag client" in body
+    md = ap.render_comparison(_prd_approaches(), comparison, [], {})
+    assert "From the PRD: **A1** — **failed the checks**" in md and "| A1 [PRD] [Failed checks] |" in md
+
+
+def test_approach_pause_failed_prd_preselects_nothing_and_a_prd_default_survives_a_timeout(tmp_path):
+    from rfc_agent.investigate import pauses
+
+    options = [{"id": "A1", "label": "Flag", "tags": ["PRD", "Failed checks"]},
+               {"id": "A2", "label": "Svc", "tags": ["Recommended"]}]
+
+    def answer(sel):
+        prop = tmp_path / "confirm" / "investigate-approach.proposal.json"
+        while not prop.exists():
+            time.sleep(0.01)
+        seen.update(json.loads(prop.read_text()))
+        (tmp_path / "confirm" / "investigate-approach.answers.json").write_text(json.dumps(sel))
+
+    seen: dict = {}
+    th = threading.Thread(target=answer, args=({"selected": [1], "feedback": "v2 has it"},), daemon=True)
+    th.start()
+    out = pauses.ask_approach(tmp_path, "hdr", options, "A2", file_mode=True, accept_defaults=False, timeout_s=10,
+                              prd="A1", agent_recommended="A2", must_choose=True)
+    assert out == {"approach": "A1", "feedback": "v2 has it", "chosen_by": "human"}
+    assert seen["must_choose"] and seen["prd"] == "A1" and not any(i["include"] for i in seen["items"])
+    assert seen["items"][0]["tags"] == ["PRD", "Failed checks"]
+    (tmp_path / "confirm" / "investigate-approach.proposal.json").unlink()
+    # nobody answers: the PRD's approach (it passed) is taken; a failed one would stop the run instead
+    out = pauses.ask_approach(tmp_path, "hdr", options, "A1", file_mode=True, accept_defaults=False, timeout_s=0,
+                              prd="A1", agent_recommended="A2")
+    assert out["approach"] == "A1" and out["chosen_by"] == "default"
+    with pytest.raises(SystemExit):
+        pauses.ask_approach(tmp_path, "hdr", options, "A2", file_mode=True, accept_defaults=False, timeout_s=0,
+                            prd="A1", agent_recommended="A2", must_choose=True)
+
+
+def _prd_run(tmp_path, monkeypatch):
+    run = tmp_path / "run"
+    (run / "raw").mkdir(parents=True)
+    (run / "raw" / "prd.md").write_text("# PRD\nIf similar…")
+    _snapshot(run)
+    (run / "scope.json").write_text(json.dumps(_scope(run)))
+    fake = tmp_path / "claude"
+    fake.write_text(FAKE_CLAUDE.replace("%REQS%", repr(_reqs())).replace("%FLOWS%", repr(_flows()))
+                    .replace("%FACTS%", repr(FACTS)).replace("%APPROACHES%", repr(_prd_approaches())))
+    fake.chmod(0o755)
+
+    class Cfg:
+        def get(self, k, d=None):
+            return {"AGENT.CLAUDE_BIN": str(fake)}.get(k, d)
+
+    monkeypatch.setenv("FAKE_PROMPTS", str(tmp_path / "prompts.log"))
+    monkeypatch.setattr("rfc_agent.investigate.cli.get_config", lambda: Cfg())
+    monkeypatch.setattr("rfc_agent.investigate.repo_info.index_info", lambda *a, **k: {})
+    return run
+
+
+def test_unattended_run_goes_ahead_with_the_prd_approach(tmp_path, monkeypatch):
+    run = _prd_run(tmp_path, monkeypatch)
+    from rfc_agent.investigate import cli
+
+    assert cli.main(["--run-dir", str(run), "--yes"]) == 0
+    d = json.loads((run / "work" / "decision.json").read_text())
+    assert (d["approach"], d["recommended"], d["prd"], d["chosen_by"]) == ("A1", "A2", "A1", "prd-default")
+    assert "[PRD] [Recommended]" not in (run / "work" / "approaches.md").read_text()
+    assert "| A1 [PRD] |" in (run / "work" / "approaches.md").read_text()
+
+
+def test_failed_prd_approach_is_offered_and_its_notes_reach_1d(tmp_path, monkeypatch):
+    run = _prd_run(tmp_path, monkeypatch)
+    monkeypatch.setenv("FAKE_A1", "not_viable")
+    seen = {}
+
+    def answer():
+        prop = run / "confirm" / "investigate-approach.proposal.json"
+        t0 = time.time()
+        while not prop.exists() and time.time() - t0 < 60:
+            time.sleep(0.05)
+        seen.update(json.loads(prop.read_text()))
+        (run / "confirm" / "investigate-approach.answers.json").write_text(
+            json.dumps({"selected": [1], "feedback": "the flag client exists in v2"}))
+        prop2 = run / "confirm" / "investigate-pause2.proposal.json"
+        while not prop2.exists() and time.time() - t0 < 60:
+            time.sleep(0.05)
+        (run / "confirm" / "investigate-pause2.answers.json").write_text(json.dumps({"selected": []}))
+
+    threading.Thread(target=answer, daemon=True).start()
+    from rfc_agent.investigate import cli
+
+    assert cli.main(["--run-dir", str(run), "--confirm-file"]) == 0
+    assert seen["must_choose"] and [i["key"] for i in seen["items"]] == ["A1", "A2"]  # offered although not viable
+    assert "FAILED the checks" in seen["header"]
+    d = json.loads((run / "work" / "decision.json").read_text())
+    assert (d["approach"], d["prd_failed"], d["chosen_by"]) == ("A1", True, "human")
+    prompts = (tmp_path / "prompts.log").read_text()
+    assert "chosen although it failed the checks" in prompts and "the flag client exists in v2" in prompts
+
+
+def test_unattended_run_with_a_failed_prd_approach_takes_the_agents_pick(tmp_path, monkeypatch):
+    run = _prd_run(tmp_path, monkeypatch)
+    monkeypatch.setenv("FAKE_A1", "not_viable")
+    from rfc_agent.investigate import cli
+
+    assert cli.main(["--run-dir", str(run), "--yes"]) == 0
+    d = json.loads((run / "work" / "decision.json").read_text())
+    assert (d["approach"], d["prd_failed"], d["chosen_by"]) == ("A2", True, "default")

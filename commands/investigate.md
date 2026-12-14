@@ -85,19 +85,28 @@ answer text by question id (a "Leave open" question is not selected and has no a
 
 A milestone of kind `approach_pause` (and a `WAITING FOR APPROACH` line) means Investigate wants the human to
 approve the approach the RFC is written for. Read `$RUN/confirm/investigate-approach.proposal.json`:
-`{"header", "recommended", "items": [{n, kind: "approach", key, label, note, include, card}]}` — `card` holds
-`shape` (direct / restructure), `idea`, `verdict`, `fixes`, `why`, `merit` and `cost`. `$RUN/work/approaches.md`
+`{"header", "recommended", "prd", "default", "must_choose", "items": [{n, kind: "approach", key, label, note, tags,
+include, card}]}` — `tags` holds `PRD` (the PRD's own implementation), `Recommended` (the agent's pick) and
+`Failed checks`; `card` holds `shape` (direct / restructure), `idea`, `verdict`, `fixes`, `why`, `merit`, `cost`
+and, on the PRD's approach, `prd_quote`. `$RUN/work/approaches.md`
 has the full comparison, with every touch point and how it was checked.
 
-Show the header, then one short block per approach: id (★ on the recommended one), name, shape, verdict, the
-merit and cost in a line each, and any fixes. Don't rank them yourself, and don't hide an approach because it is
-bigger: the point of this pause is that the human weighs engineering merit against cost. Then ask with
-AskUserQuestion:
+Show the header, then one short block per approach: id with its tags (e.g. `A1 [PRD] [Recommended]` — when the
+PRD's approach and the agent's pick differ, both are tagged), name, shape, verdict, the merit and cost in a line
+each, and any fixes; on the PRD's approach, its `prd_quote`. Don't rank them yourself, and don't hide an approach
+because it is bigger: the point of this pause is that the human weighs engineering merit against cost.
 
-- **Approach** (single-select, header `Approach`): one option per approach, label `A2 — <name>`, the
-  recommended one first with "(Recommended)" after its label; description = shape · verdict · cost.
+When `must_choose` is true the PRD's approach **failed the checks**: lead with that, quoting its `why` and
+`fixes`, and say the checks may have misread the PRD — if so, pick it and say in the notes what they got wrong.
+
+Then ask with AskUserQuestion:
+
+- **Approach** (single-select, header `Approach`): one option per approach, label `A2 [tags] — <name>`; the
+  `default` one first with "(Recommended)" after its label — or, when `must_choose`, the PRD's approach first and
+  no "(Recommended)" marker; description = shape · verdict · cost.
 - **Notes** (single-select, header `Notes`): "No notes" / "Add notes for the RFC" — on the second, take their
-  notes from "Other" free text (e.g. "keep the existing endpoint").
+  notes from "Other" free text (e.g. "keep the existing endpoint"). When they picked a PRD approach that failed
+  the checks, ask for the notes ("what did the checks get wrong?") rather than offering "No notes" first.
 
 Write `$RUN/confirm/investigate-approach.answers.json` with the Write tool:
 

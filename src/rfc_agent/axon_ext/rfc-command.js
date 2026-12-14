@@ -407,9 +407,15 @@ async function askInvestigate(ui, prop, n) {
 export async function askApproach(ui, prop) {
   const items = (prop.items || []).filter((it) => it.kind === "approach");
   if (!items.length) return { selected: [], feedback: "" };
-  const rec = items.find((it) => it.key === prop.recommended) || items[0];
-  const ordered = [rec, ...items.filter((it) => it !== rec)];
-  const label = (it) => `${it.key}${it === rec ? " ★ recommended" : ""} — ${it.label}${it.note ? ` (${it.note})` : ""}`;
+  // first: the default (the PRD's approach when it passed the checks, else the agent's pick); when the PRD's approach
+  // failed the checks nothing is the default, and the PRD's approach still comes first with its tags
+  const first = items.find((it) => it.key === (prop.must_choose ? prop.prd : (prop.default || prop.recommended)))
+    || items.find((it) => it.key === prop.recommended) || items[0];
+  const rec = first;
+  const ordered = [first, ...items.filter((it) => it !== first)];
+  const tagsOf = (it) => (it.tags && it.tags.length ? it.tags
+    : it.key === prop.recommended ? ["Recommended"] : []).map((t) => `[${t}]`).join(" ");
+  const label = (it) => `${it.key}${tagsOf(it) ? ` ${tagsOf(it)}` : ""} — ${it.label}${it.note ? ` (${it.note})` : ""}`;
   const DETAILS = "Show the comparison first";
   const header = String(prop.header || "").trim();
   let pick;
@@ -420,13 +426,19 @@ export async function askApproach(ui, prop) {
       const c = it.card || {};
       const merit = Object.entries(c.merit || {}).map(([k, v]) => `${k}: ${v}`).join("; ");
       const cost = Object.entries(c.cost || {}).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`).join("; ");
-      ui.notify(`${it.key} ${it.label} (${c.shape || "?"}, ${String(c.verdict || "?").replace(/_/g, " ")})\n${c.idea || ""}`
+      ui.notify(`${it.key} ${tagsOf(it)} ${it.label} (${c.shape || "?"}, ${String(c.verdict || "?").replace(/_/g, " ")})\n${c.idea || ""}`
+        + `${c.prd_quote ? `\nPRD — "${c.prd_quote}"` : ""}`
+        + `${c.verdict === "not_viable" && c.why ? `\nwhy it fails — ${c.why}` : ""}`
         + `${merit ? `\nmerit — ${merit}` : ""}${cost ? `\ncost — ${cost}` : ""}`
         + `${(c.fixes || []).length ? `\nfixes — ${c.fixes.join("; ")}` : ""}`, "info");
     }
   }
   const hit = ordered.find((it) => label(it) === pick) || rec;
-  const feedback = ((await ui.input(`Notes for the RFC on ${hit.key} (optional, e.g. "keep the existing endpoint")`, "")) || "").trim();
+  const failedPrd = prop.must_choose && hit.key === prop.prd;
+  const ask = failedPrd
+    ? `${hit.key} failed the checks. What did they get wrong, or how should the RFC handle it? (strongly recommended)`
+    : `Notes for the RFC on ${hit.key} (optional, e.g. "keep the existing endpoint")`;
+  const feedback = ((await ui.input(ask, "")) || "").trim();
   return { selected: [hit.n], feedback };
 }
 
