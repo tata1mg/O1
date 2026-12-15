@@ -13,7 +13,7 @@ REPOS IN SCOPE
 {{REPOS}}
 
 TOOLS
-- context layer (mcp__fleetlens__*): get_service_graph (every service and dependency edge in one call),
+- context layer (mcp__mind1__*): get_service_graph (every service and dependency edge in one call),
   discover_services / discover_interfaces (search by meaning), list_interfaces (one service's endpoints and
   queues, with handlers), get_service_relationships, get_endpoint_call_graph (an endpoint into its handler and
   what it calls — good entry-point anchors). The index is a snapshot and can be behind the code.

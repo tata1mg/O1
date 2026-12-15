@@ -99,6 +99,8 @@ READONLY_TOOLS: dict[str, tuple[str, ...]] = {
         "get_engineering_guidance",
         "discover_libraries",
     ),
+    # Mind1 replaced fleetlens (2026-12) with the same read tools; Claude Code reaches its own MCP server
+    "mind1": (),  # filled below
     "gsheets": (
         # instrumentation-sheet inventory needs READS only — the server also ships ~35 write tools
         # (append/update/clear/format/delete) that must never reach an agent reading untrusted PRDs
@@ -134,6 +136,9 @@ READONLY_TOOLS: dict[str, tuple[str, ...]] = {
         "use_figma",
     ),
 }
+
+
+READONLY_TOOLS["mind1"] = READONLY_TOOLS["fleetlens"]
 
 
 # The same service reachable under user-scope names (Stage.inherit_user_mcp): the claude.ai Atlassian

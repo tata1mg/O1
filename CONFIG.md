@@ -28,7 +28,7 @@ is the template; the install guides create your file from it and ask for what is
 | Key | What it is |
 |---|---|
 | `ATLASSIAN.SITE` | Your Atlassian site. Scope fetches Confluence and Jira from it |
-| `MCP.mcpServers.fleetlens.url` | FleetLens URL for Claude Code or as an Axon fallback (see section 5) |
+| `MCP.mcpServers.mind1.url` | Mind1 URL for Claude Code, and the Axon direct fallback (see section 5). An older `fleetlens` entry is read when there is no `mind1` |
 | `SERVICES_MAP.REPO` / `PATH` | Where your repo-to-deployed-service inventory lives |
 | `GIT_REPOS_REMOTE` | The team's clone address with `{repo}` where the repo name goes, for example `git@bitbucket.org:<workspace>/{repo}.git` (copy it from any repo's Clone button). Scope clones the repos a PRD touches from it, and the Android setup clones `maestro-automation` from it. Leave empty to take it from the first git checkout in `REPOS_ROOT`. Env `RFC_AGENT_GIT_REPOS_REMOTE` wins |
 | `REPOS_EXCLUDE` | Repos Scope never offers (for example an evals repo holding model answers) |
@@ -41,7 +41,7 @@ is the template; the install guides create your file from it and ask for what is
 | `REPOS_ROOT` | Parent folder of your repo checkouts. A partial set is fine: Scope clones the repos you pick |
 | `RUNS_ROOT` | Where run folders land (default `~/rfc-runs`). Keep it **outside** `REPOS_ROOT`: anything searchable there can be cited as if it were source |
 | `LANGFUSE.PUBLIC_KEY` / `SECRET_KEY` | Your keys, from the team vault |
-| `MCP.mcpServers.fleetlens.headers` | Your fleetlens token (`"Authorization": "Bearer <token>"`) |
+| `MCP.mcpServers.mind1.headers` | Your Mind1 token (`"Authorization": "Bearer <token>"`) |
 | `OBS.USER_ID` | Trace identity. Order: `OBS.USER_ID`, then `git config user.email`, then `$USER`. Set it on CI or shared machines |
 
 ## 3. Engine settings (`AGENT`)
@@ -114,9 +114,11 @@ Secrets for testing stay out of this file: the Kiwi password in `~/.tcms.conf`, 
   use FleetLens. A user-level FleetLens entry whose connection settings can only be resolved by Pi is not
   selected automatically, since checking the O1 entry would not verify the server the agent actually uses.
 - `mind1`: require Mind1; never fall back. Axon's sign-in is enough once your key has Mind1 access.
-- `fleetlens`: use FleetLens on Axon without probing Mind1. Claude Code always uses FleetLens.
+- `fleetlens`: use the direct entry on Axon without probing the gateway.
 
-FleetLens is an HTTP MCP entry under `MCP.mcpServers.fleetlens`. It needs network reachability (VPN if internal).
+Claude Code always uses Mind1's own MCP server: the HTTP entry `MCP.mcpServers.mind1` (or an older `fleetlens`
+entry when there is no `mind1`), which Axon's direct fallback also uses. Its tools are `mcp__mind1__<tool>`. It
+needs network reachability (VPN if internal).
 With no usable context backend in `auto`, Scope can use manually supplied repos (`--repos a,b`). A run pins its
 selected Axon backend and exposure across resumes; start a new run to switch. `/rfc doctor` reports the backend
 and its effective access. The Mind1 probe uses a small gateway model, so it can incur a small charge.
@@ -145,7 +147,7 @@ Figma always runs the latest version. Scope then asks you to press one shortcut 
 | `unknown key(s) [...] are ignored` | A typo, or a key left from an older version | Fix or delete it |
 | Scope stops: `ATLASSIAN.SITE is not set` | Team values missing | Add them to your `config.json` (ask a teammate), or re-run the install guide |
 | Scope says Atlassian is not connected | No signed-in Atlassian server | Section 5, then re-run |
-| `context layer unavailable: … did not answer` | fleetlens unreachable | VPN on; check `url` in `config.json` |
+| `context layer unavailable: … did not answer` | Mind1 unreachable | VPN on; check `url` in `config.json` |
 | `context layer unavailable: … refused the token (HTTP 401/403)` | The token is wrong or expired | Check `headers` in `config.json` (or in your own Axon `fleetlens` entry, which wins on Axon) |
 | `context layer unavailable: … a get_index_info call failed: <error>` | The server answered but the probe call did not work: the tool, a permission, the server, or authentication | Read the error after the colon; check the server, that it offers `get_index_info`, the URL and the headers |
 | `context layer unavailable: … TLS failed` / `bad URL` | A certificate problem, or a malformed `url` | Fix the URL or the server's certificate; the VPN is not the cause |

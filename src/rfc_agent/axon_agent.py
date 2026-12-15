@@ -56,7 +56,7 @@ from harness.engines.pi import (
 )
 from harness.engines.pi_translate import BAD_STOP_REASONS, session_usage_cost
 
-from .context_backend import FLEETLENS, MIND1, Binding, tool_metadata
+from .context_backend import FLEETLENS, MIND1, MIND1_MCP, Binding, tool_metadata
 
 ENGINES = ("claude-code", "axon")
 DEFAULT_ENGINE = "claude-code"
@@ -668,9 +668,10 @@ def _run_once(spec, prompt: str, run_dir: Path, cfg, *, resume: str | None = Non
         # The script runner is bounded by the same tool allowlist.
         granted.append("codemode")
     if not resume and backend:
-        if backend == MIND1:
+        # The prompts name Mind1's own tools (mcp__mind1__*); the note maps them to this backend's names.
+        if backend == MIND1 or MIND1_MCP.prefix in prompt:
             prompt = binding.prompt_note().strip() + "\n\n" + prompt
-        elif binding.codemode:
+        if backend != MIND1 and binding.codemode:
             prompt += CODEMODE_NOTE.format(server=backend.server)
     tools_cfg = write_tools_config(
         logs / f"{base}.rfc-tools.json",

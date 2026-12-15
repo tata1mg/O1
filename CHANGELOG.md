@@ -5,6 +5,13 @@ versions match `.claude-plugin/plugin.json`.
 
 ## Unreleased
 
+### Changed
+
+- **Mind1 replaces FleetLens on Claude Code.** Claude Code stages reach the context layer through Mind1's own
+  MCP server: the config entry `MCP.mcpServers.mind1`, tools `mcp__mind1__<tool>` (the same 15 read tools). An
+  older `fleetlens` entry is still read when there is no `mind1`. Prompts name the Mind1 tools; on Axon a note
+  maps them to the gateway's Mind1 or to the direct fallback. Setup, doctor and the install docs ask for Mind1.
+
 ### Added
 
 - **Approaches, approved before drafting.** Investigate's lead proposes up to three genuinely different

@@ -289,7 +289,7 @@ def main(argv: list[str] | None = None) -> int:
                              backend=b.name if b else None, label=b.label if b else None)
         else:
             layer["ok"], layer["why"] = context.health(spec)
-            layer.update(backend="fleetlens", label="FleetLens")
+            layer.update(backend="mind1-mcp", label="Mind1")
 
     t_layer = threading.Thread(target=_health, daemon=True)
     t_layer.start()

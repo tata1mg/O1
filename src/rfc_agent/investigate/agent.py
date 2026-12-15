@@ -29,7 +29,7 @@ from pathlib import Path
 
 from .. import observe, stop_cause
 from ..mcp_tools import READONLY_TOOLS
-from ..scope.context import SERVER
+from ..scope.context import CLAUDE_SERVER, SERVER
 
 HOOK = Path(__file__).with_name("hook.py")
 
@@ -96,7 +96,7 @@ def _mcp_config(run_dir: Path, cfg) -> Path | None:
         return None
     p = run_dir / "logs" / "investigate.mcp.json"
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps({"mcpServers": {SERVER: spec}}, indent=2))
+    p.write_text(json.dumps({"mcpServers": {CLAUDE_SERVER: spec}}, indent=2))
     p.chmod(0o600)  # it carries the token
     return p
 
@@ -194,7 +194,7 @@ def run(
             str(mcp),
             "--strict-mcp-config",
             "--allowedTools",
-            ",".join(f"mcp__{SERVER}__{t}" for t in CONTEXT_TOOLS),
+            ",".join(f"mcp__{CLAUDE_SERVER}__{t}" for t in CONTEXT_TOOLS),
         ]
     else:
         empty = logs / "investigate.no-mcp.json"

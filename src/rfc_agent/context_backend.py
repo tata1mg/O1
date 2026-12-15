@@ -24,8 +24,10 @@ class Backend:
 
 FLEETLENS = Backend("fleetlens", "FleetLens", "fleetlens", "mcp__fleetlens__")
 MIND1 = Backend("mind1", "Mind1 via gateway", "litellm", "mcp__litellm__mind1_")
+#: Claude Code: Mind1's own MCP server (config MCP.mcpServers.mind1). The prompts name tools with this prefix.
+MIND1_MCP = Backend("mind1-mcp", "Mind1", "mind1", "mcp__mind1__")
 
-_TOOL_IDS = {b.tool(op): (b.name, op) for b in (FLEETLENS, MIND1) for op in READONLY_TOOLS["fleetlens"]}
+_TOOL_IDS = {b.tool(op): (b.name, op) for b in (FLEETLENS, MIND1, MIND1_MCP) for op in READONLY_TOOLS["fleetlens"]}
 
 
 def tool_metadata(name: str) -> dict[str, str]:
@@ -54,9 +56,13 @@ class Binding:
         return {"backend": self.backend.name, "exposures": self.exposures} if self.backend else {}
 
     def prompt_note(self) -> str:
+        if self.backend == FLEETLENS:
+            return (f"\n\nContext tools: `{MIND1_MCP.prefix}<operation>` in this prompt is served by FleetLens "
+                    f"here: call `{FLEETLENS.prefix}<operation>` instead.")
         if self.backend != MIND1:
             return ""
-        suffix = "\n\nContext tools: references to FleetLens in this prompt mean Mind1 via the Axon gateway. "
+        suffix = (f"\n\nContext tools: `{MIND1_MCP.prefix}<operation>` in this prompt means Mind1 via the Axon "
+                  "gateway. ")
         direct = [op for op in READONLY_TOOLS["fleetlens"] if self.exposures[MIND1.tool(op)] == "direct"]
         if direct:
             which = f" ({', '.join(direct)})" if self.codemode else ""

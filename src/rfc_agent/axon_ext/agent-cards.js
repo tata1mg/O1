@@ -338,7 +338,7 @@ export function statusCost(status) {
 const ICON = { running: "▶", done: "✓", failed: "✗", stopped: "■" };
 const stateStyle = (S, state) => ({ running: S.accent, done: S.ok, failed: S.err, stopped: S.warn })[state] || S.dim;
 
-/** Name of a tool as shown: mcp__fleetlens__list_interfaces → fleetlens·list_interfaces. */
+/** Name of a tool as shown: mcp__mind1__list_interfaces → mind1·list_interfaces. */
 export function toolName(t) {
   const m = /^mcp__([^_]+(?:_[^_]+)*)__(.+)$/.exec(t || "");
   return m ? `${m[1]}·${m[2]}` : t || "";

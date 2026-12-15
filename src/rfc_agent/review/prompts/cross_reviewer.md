@@ -12,7 +12,7 @@ SOURCES
 out/rfc.md · out/coverage.json · out/check.json (the gate's known issues and flags — look at these first) ·
 work/decision.json (if present: the approach the human approved) · work/approaches.json · work/comparison.json ·
 work/reqs.json · raw/prd.md · work/flows.json · facts/ (tracer and UI facts) · the code (Read / Grep on
-_snap/<repo> for {{REPOS}}; callers and endpoints across repos via mcp__fleetlens__get_callers /
+_snap/<repo> for {{REPOS}}; callers and endpoints across repos via mcp__mind1__get_callers /
 get_endpoint_call_graph / list_interfaces — an index snapshot, the code wins)
 
 CHECK

@@ -72,10 +72,13 @@ ERROR = "ERROR"
 GRACE_S = 60
 
 
+CODE_SERVER = "mind1"
+
+
 def _servers(ctx: RunContext) -> tuple[str, ...]:
     """The MCP servers a case's agent gets: the browser, and — only when asked — read-only code lookup."""
-    # fleetlens is a config-file server, which only the claude-code adapter materialises
-    extra = ("fleetlens",) if bool(ctx.flag("testing.agent_code_context", False)) and \
+    # Mind1 (config MCP.mcpServers.mind1, or an older fleetlens entry) only the claude-code adapter materialises
+    extra = (CODE_SERVER,) if bool(ctx.flag("testing.agent_code_context", False)) and \
         engine_name(ctx) != "axon" else ()
     return (ui_agent.SERVER, *extra)
 
@@ -211,12 +214,21 @@ def build_prompt(case, folder: Path, settings: dict, notes: str, code_context: b
         lines += ["", "An earlier attempt at this case got to its screens this way. It is a route, not a result: "
                       "use it to get there, then judge what the page shows yourself.", "", route.strip()]
     if code_context:
-        lines += ["", "You also have a read-only code lookup (fleetlens). Use it only when you are stuck "
+        lines += ["", "You also have a read-only code lookup (Mind1). Use it only when you are stuck "
                       "finding where a feature lives or which route opens it. Never use it to decide what "
                       "the expected result is: that comes from the case alone."]
     if notes.strip():
         lines += ["", "Notes from earlier cases in this run:", "", notes.strip()]
     return "\n".join(line for line in lines if line is not None)
+
+
+def _code_server(ctx: RunContext, servers: tuple[str, ...]) -> dict:
+    """Mind1's definition for this case, read from the `mind1` or older `fleetlens` config entry."""
+    if CODE_SERVER not in servers:
+        return {}
+    from rfc_agent.scope.context import spec_of
+    spec = spec_of({"MCP": (ctx.config.get("MCP") if ctx.config else None) or {}})
+    return {CODE_SERVER: spec} if spec else {}
 
 
 def _run_case(stage: Stage, ctx: RunContext, case, folder: Path, label: str, settings: dict,
@@ -236,7 +248,7 @@ def _run_case(stage: Stage, ctx: RunContext, case, folder: Path, label: str, set
     settings = case_settings(case, settings)
     rel = str(folder.relative_to(ctx.run_dir))
     req = EngineRequest(
-        prompt=build_prompt(case, folder, settings, notes, "fleetlens" in servers, route,
+        prompt=build_prompt(case, folder, settings, notes, CODE_SERVER in servers, route,
                             checked_on_write=checks_on_write(ctx)),
         cwd=ctx.run_dir, label=label, trace_path=events_path(ctx.run_dir, label),
         timeout_s=settings["case_timeout_s"] + GRACE_S, skill_path=SKILL_PATH,
@@ -258,7 +270,7 @@ def _run_case(stage: Stage, ctx: RunContext, case, folder: Path, label: str, set
             hooks_enabled=bool(ctx.flag("hooks", True)),
             mcp_servers={ui_agent.SERVER: ui_agent.browser_server(
                 folder, storage_state=settings["auth"], device=settings["device"],
-                headed=settings["headed"], browser=settings["browser"])}),
+                headed=settings["headed"], browser=settings["browser"]), **_code_server(ctx, servers)}),
         # the child stage carries the server list the claude-code adapter grants tools from
         native_ctx={"stage": dataclasses.replace(stage, mcp_servers=servers), "ctx": ctx},
     )

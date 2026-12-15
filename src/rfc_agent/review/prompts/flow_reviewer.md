@@ -16,7 +16,7 @@ SOURCES
   facts/D*.md, if present — files the RFC relies on that no tracer read, checked right after Draft (their
   breaks were sent back to the lead: check those were fixed rather than re-checking the file)
 - the code: Read / Grep on _snap/<repo> for every repo in scope ({{REPOS}}); callers and endpoints across repos
-  via the context layer (mcp__fleetlens__get_callers, get_endpoint_call_graph, list_interfaces — an index
+  via the context layer (mcp__mind1__get_callers, get_endpoint_call_graph, list_interfaces — an index
   snapshot; the code wins)
 
 CHECK
