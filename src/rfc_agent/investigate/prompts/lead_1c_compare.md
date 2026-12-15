@@ -2,6 +2,9 @@
 Then compare the candidate approaches (work/approaches.json). The tracers' "## Approach checks" lines say, per
 touch point (TPn, listed in work/touchpoints.json with the approach touch points that share it), whether the
 change holds; work/touchpoints.json also has the lookups (definitions, call sites, library pins and usages).
+- Precedents (TPn lines marked "pattern" / "none", listed in work/touchpoints.json with kind "precedent") show
+  how the codebase already does what the feature adds. An approach that does it differently needs a reason; if
+  it has none, following the pattern is one of its fixes.
 - Settle checks the code can answer yourself; a touch point no tracer could check stays "unverifiable".
 - Judge ENGINEERING MERIT and COST OF CHANGE separately. Never prefer an approach only because it is smaller,
   and never drop a better-engineered one because it needs significant change: show what it costs instead.

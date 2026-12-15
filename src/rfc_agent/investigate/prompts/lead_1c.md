@@ -12,8 +12,13 @@ Compare them across flows:
 - REQ coverage: every REQ with flows has facts behind it; list gaps.
 
 Write:
-- work/understanding.md — sections: Cross-flow constraints · Settled conflicts · Shared blast radius ·
-  Coverage notes · Corrections to the plan. Cite code as repo/path:line.
+- work/understanding.md — sections: Shared definitions · Cross-flow constraints · Settled conflicts · Shared
+  blast radius · Coverage notes · Corrections to the plan. Cite code as repo/path:line.
+  "## Shared definitions": every term or rule that more than one flow relies on — which record counts as the
+  "latest", what counts as "abnormal", who is "eligible", which status means "done" — defined ONCE: one bullet
+  each, `- **<term>** — <the exact rule> (the code it follows: repo/path:line) — used by F1, F3`. Where the code
+  has several competing versions, pick one and say why, or make it an open question. Write "- none" if no term
+  is shared.
 - work/open_questions.json — {"questions": [{"id": "Q1", "question": "...", "blocks": ["REQ-3"],
   "suggested_answer": "... or null", "why_open": "..."}]}
 {{COMPARE}}

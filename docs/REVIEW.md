@@ -75,8 +75,15 @@ Wall-clock is about the slowest reviewer.
 | **Checklist** | 1. **Grounding** — spot-check the section's claims about current code, response shapes first. 2. **Blast radius** — every caller of anything it changes, **in any in-scope repo**. 3. **Implementability** — can each of its CHANGEs be built as written; are signatures consistent with how they're called? 4. **Requirements** — are its REQs' must-haves, in the PRD's words, actually met? 5. **UI** — does the design produce every state its screens show? | 1. **Seams between flows** — each flow's outputs vs. what the next flow / the UI expects. 2. **Consistency** — coverage table vs. design vs. contract vs. plan vs. open questions. 3. **Options → Recommendation** — are the options genuinely different; does the recommendation follow? 4. **Rollout & monitoring** — can each step be tested as described? 5. **The gate's known issues and flags** (`out/check.json`) — confirm or dismiss each |
 | **Writes** | `review/R-<flow>.md` | `review/R-X.md` |
 
-Overlap between a flow reviewer and the cross-cutting reviewer is expected to be small (different focus); any
-duplicate is left to the lead to merge in Revise, since it fixes them anyway.
+**Shared CHANGEs have one owner.** A CHANGE block that two or more flows carry is given to one of their
+reviewers (spread so no reviewer owns them all). Its owner reviews it fully and checks how each of those flows
+uses it; the other flows' reviewers are told to check only their own use of it, not its internals. Before this,
+a change shared by four flows was reviewed four times and the same bug reported by up to five reviewers.
+
+**The cross-cutting reviewer stays between flows.** Its prompt lists the flow reviewers and the shared-CHANGE
+owners, and tells it to raise a finding inside one flow only when it breaks another flow, the contract between
+them, or the RFC's consistency. Any duplicate that still happens is folded by Python (see
+[The merged review](#the-merged-review)).
 
 ---
 
@@ -125,6 +132,7 @@ Markdown, with one fixed structure Python relies on: the `### <SEVERITY>: <claim
   the response is flat
 - Failure scenario: a user renames a patient → mweb reads res.data.name → undefined → a blank row
 - Fix: add "action" to the existing dict instead of re-wrapping (§4.2 step 3, CHANGE-4)
+- Cause: code-claim
 
 ### MAJOR: …
 ### MINOR: …
@@ -137,6 +145,12 @@ Verdict: 1 blocker, 2 major, 1 minor
 | **BLOCKER** | Building it as written breaks something, loses data, or fails a must-have REQ |
 | **MAJOR** | Will cause rework: a gap, an inconsistency, an unhandled caller or state |
 | **MINOR** | Clarity or completeness that doesn't change what gets built |
+
+**Cause** says why the RFC got it wrong, so the earlier stages can be measured: `code-claim` (a claim about
+existing code is false, or a caller / step handling the data was missed) · `pattern` (the codebase already does
+it another way) · `requirement` (marked covered, delivers less than the PRD) · `consistency` (two parts disagree,
+or one rule applied differently) · `other`. `review.md` shows blockers/majors by cause and `logs/review.json`
+records them (`causes`).
 
 ---
 
@@ -160,8 +174,14 @@ writes.
 Python writes `review/review.md`:
 
 1. A summary table — reviewer × BLOCKER / MAJOR / MINOR, plus totals.
-2. Each reviewer's section, unchanged, in order: cross-cutting first, then flows.
+2. Each reviewer's section, in order: cross-cutting first, then flows.
 3. Flags from the checks (findings missing evidence, unverified evidence).
+
+**Duplicates are folded.** When two reviewers raise the same BLOCKER or MAJOR — their evidence cites
+overlapping lines (±3) of the same file and their claims share enough words — Python keeps one, with the flow
+reviewer before the cross-cutting one, at the higher severity, and appends the other's claim and fix under
+"Also raised by". Nothing is lost and the lead fixes it once. MINORs are left alone. The count is in
+`logs/review.json` (`folded_duplicates`). On past runs this folded 43 blocker/major findings to 28.
 
 Findings get stable ids for Revise and the pause: `R-F1.1`, `R-F1.2`, `R-X.1`, … (reviewer + position).
 

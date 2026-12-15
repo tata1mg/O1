@@ -63,6 +63,11 @@ there aren't three real alternatives.
   call is made), package, call, as_used (the call exactly as the approach would write it, keywords included).
 - Every touch point's repo, if it is in scope, must be read by a tracer: add the hop to the flow that passes
   through it. Touch points in repos outside scope are allowed — they are reported as not checkable.
+- precedents (once, for all approaches): for each new CAPABILITY the feature adds — share a file, build a PDF,
+  download inside the app's webview, submit feedback, add a widget type to a page, send a notification, upload a
+  file — name where the codebase already does the same thing: id P1…, capability, repo, and path / symbol when
+  you know them (leave them out and a tracer finds it). A tracer reports the pattern; the RFC must follow it or
+  say why not. Only capabilities the codebase may already have — not every step.
 Do not pick one yet: you compare them after the tracers report.
 
 FILE FORMATS (JSON, nothing else in the files)
@@ -90,6 +95,8 @@ work/approaches.json
                                    "change": "..."}],
                  "relies_on": [{"repo": "<repo>", "package": "<pkg>", "call": "client.is_enabled",
                                 "as_used": "client.is_enabled(key, user=u)"}]}],
+ "precedents": [{"id": "P1", "capability": "share a generated file from mweb", "repo": "<repo>",
+                 "path": "src/x/ShareSheet.js", "symbol": "handleShare"}],
  "notes": "..."}
 
 FINISH

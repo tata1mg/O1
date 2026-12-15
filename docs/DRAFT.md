@@ -220,7 +220,8 @@ snapshot was taken at — so every `path:line` in the document can be opened at 
 The lead does **not** hand-write the coverage table. It writes `out/coverage.json`:
 
 ```json
-{"REQ-1":  {"status": "covered",  "sections": ["4.1"]},
+{"REQ-1":  {"status": "covered",  "sections": ["4.1"], "changes": ["CHANGE-2"],
+            "how": "CHANGE-2 returns the widget for every eligible patient"},
  "REQ-4":  {"status": "assumes",  "sections": ["4.1"], "question": "Q2", "note": "assumes the BFF passes fields through"},
  "REQ-9":  {"status": "deferred", "note": "phase 2 per PRD §8"},
  "REQ-12": {"status": "open",     "question": "Q1"}}
@@ -280,14 +281,32 @@ lead done → render §2 table + References → gate checks
 |---|---|---|---|
 | 1 | **Citations resolve** — every `repo/path:line` with a repo in scope: file exists in that repo's snapshot, line (or range) within the file | Must-fix — normally caught at write time; here a final assertion | A broken path misleads every reader |
 | 2 | **"Not found" claims** — lines saying something is absent about a backticked identifier: `rg` across all in-scope snapshots; a hit means the claim is false | Must-fix — normally caught at write time; here a final assertion | A false absence produces a wrong design |
-| 3 | **Coverage** — every REQ in `coverage.json`, valid status, `assumes`/`open` questions exist in §8, sections exist as headings | Must-fix | Every REQ must have a valid status |
-| 4 | **Structure** — sections §1–§8 present, a `Recommendation` heading, and **one design subsection (§4.n) per flow in `flows.json`** | Must-fix | A missing flow is a missing design |
+| 3 | **Coverage** — every REQ in `coverage.json`, valid status, `assumes`/`open` questions exist in §8, sections exist as headings; every **must** REQ marked covered/assumes names the CHANGE blocks that deliver it (`changes`, which must exist) and `how` they meet the PRD's words | Must-fix | Every REQ must have a valid status; "covered" must point at what delivers it |
+| 4 | **Structure** — sections §1–§8 present, a `Recommendation` heading, **one design subsection (§4.n) per flow in `flows.json`**, and a `### Shared definitions` block in §4 defining every term `work/understanding.md` lists under "Shared definitions" | Must-fix | A missing flow is a missing design; a rule several flows use must be stated once |
 | 5 | **CHANGE blocks** — every `depends on` names a CHANGE that exists; no dependency cycles; files marked `(modify)` exist in the snapshot; files marked `(new)` do **not** already exist | Must-fix | A "new" file that already exists means the plan misread the code |
 | 6 | **Secrets** — API keys, tokens, passwords, private keys, credential-bearing URLs copied from code or config | Must-fix | The RFC is shared with other people |
 | 7 | **Mermaid check** (below) | Must-fix | A syntax error is objectively wrong and cheap to fix while the lead is warm |
 | 8 | Q ids and REQ ids mentioned in the text exist (§8 / `reqs.json`) | Flag | Usually a typo, not a design error |
 | 9 | "Current state" bullets without a citation | Flag | The design rule says they cite; the reviewer judges |
 | 10 | Size outside the target (25–40 KB); TL;DR longer than 3 sentences | Flag | Readability, not correctness |
+| 11 | A **precedent** the tracers found a pattern for (how the codebase already shares, builds a PDF, downloads…) that the RFC never cites | Flag | The design should follow the codebase's way or say why not |
+
+### 3. After the gate: checking code no tracer read
+
+The RFC often relies on files no tracer opened — a page's parser, a config registry, an API interceptor. Review
+used to find most of its blockers there. So, once the gate is done (`DRAFT.POSTCHECK`, on by default):
+
+1. Python lists every `repo/path` the RFC cites that exists in a snapshot and is cited in no `facts/*.md` and no
+   touch point (`postcheck.py`).
+2. They are grouped by repo, up to `POSTCHECK_PER_AGENT` (10) per checker and `POSTCHECK_MAX_FILES` (30) in all,
+   and each group goes to one **Sonnet checker** (the tracer model, `prompts/draft_check.md`), in parallel. Each
+   checks the RFC's claims and changes for its files — callers, and every parser, reducer, interceptor or
+   registry the data passes through — and writes `facts/D<n>.md` with a `## Draft checks` line per file:
+   holds / breaks / partly / unverifiable.
+3. Breaks and partlys go back to the lead **once**; then the RFC is re-rendered and re-gated.
+
+The result is in `out/check.json` (`draft_checks`: files, checked, breaks, cost). Reviewers read `facts/D*.md` and
+check the breaks were fixed rather than re-checking the files. A rerun doesn't check again.
 
 #### Mermaid: parser, repair, and what is shown as code
 

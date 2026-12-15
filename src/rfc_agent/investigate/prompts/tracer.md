@@ -22,6 +22,11 @@ METHOD — for each flow in your brief
 2. Follow the path from the trigger to where it ends (DB write, external call, response), within your repos.
    A call into a repo NOT in your brief: record it (Out-of-scope calls), don't follow it.
 3. At every hop write down the actual request and response shape — field names and nesting.
+   When the data ends on a screen and the client repo is in your brief, don't stop at the API response: follow
+   it through every client-side step — API wrapper / interceptor, parser or mapper, reducer or store, selector —
+   to the component that renders it. At each step note what it drops, renames or filters (e.g. "parser returns
+   {} for unknown widget types, then filters empties out", "interceptor redirects on 401/403"): a new field or
+   type added upstream only reaches the screen if every one of these passes it on.
 4. For anything a change is likely to touch (handlers, managers, responses), find every caller (Grep for the
    function / route across your repos) and what each caller does with the result.
 5. Look for behaviour already on the path: validations, dedup or merge logic, feature flags, caching, async

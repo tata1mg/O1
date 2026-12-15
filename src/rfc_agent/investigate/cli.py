@@ -397,6 +397,7 @@ class Run:
                 else ""
             )
             owns = any(r.get("owner") == jid for r in self.registry)
+            owns_prec = any(r.get("owner") == jid and r.get("kind") == "precedent" for r in self.registry)
             prompt = plan.prompt(
                 "tracer.md",
                 BRIEF=brief,
@@ -404,7 +405,8 @@ class Run:
                 CALL_BUDGET=str(spec.call_budget),
                 FACTS_FILE=facts,
                 TEMPLATE=(plan.PROMPTS / "facts_template.md").read_text(),
-                APPROACH_CHECKS=ap.TRACER_METHOD.format(lookups=f"facts/{jid}.touchpoints.md") if owns else "",
+                APPROACH_CHECKS=(ap.TRACER_METHOD.format(lookups=f"facts/{jid}.touchpoints.md")
+                                 + ("\n" + ap.TRACER_PRECEDENTS if owns_prec else "")) if owns else "",
                 APPROACH_OUTPUT=ap.TRACER_OUTPUT if owns else "",
             )
 

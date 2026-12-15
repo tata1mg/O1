@@ -820,3 +820,28 @@ def test_unattended_run_with_a_failed_prd_approach_takes_the_agents_pick(tmp_pat
     assert cli.main(["--run-dir", str(run), "--yes"]) == 0
     d = json.loads((run / "work" / "decision.json").read_text())
     assert (d["approach"], d["prd_failed"], d["chosen_by"]) == ("A2", True, "default")
+
+
+# ---- precedents: how the codebase already does what the feature adds ---------------------------------
+
+
+def test_precedents_are_checked_owned_and_briefed(tmp_path):
+    from rfc_agent.investigate import approaches as ap
+
+    a = _approaches()
+    a["precedents"] = [{"id": "P1", "capability": "share a file", "repo": "svc", "path": "app/share.py"},
+                       {"id": "P2", "capability": "", "repo": ""}]
+    errs = "\n".join(ap.check(a, _flows(), _scope(tmp_path)))
+    assert "precedent P2: needs 'capability'" in errs and "P1" not in errs
+    a["precedents"] = a["precedents"][:1]
+    reg = ap.registry(a, _flows(), _scope(tmp_path))
+    prec = [r for r in reg if r.get("kind") == "precedent"]
+    assert len(prec) == 1 and prec[0]["used_by"] == ["P1"] and prec[0]["owner"] == "T1"
+    brief = "\n".join(ap.brief_section({"id": "T1", "flows": ["F1"]}, reg, {}, _flows()))
+    assert "## Precedents you own" in brief and "share a file" in brief
+    tps = [r for r in reg if r.get("owner") == "T1" and r.get("kind") != "precedent"]
+    text = "## F1 x\n## Approach checks\n" + "".join(f"- {r['key']} holds — ok (svc/a.py:1)\n" for r in tps)
+    missing = ap.check_tracer("T1", text, reg)
+    assert missing and prec[0]["key"] in missing[0]  # the precedent needs its line too
+    done = text + f"- {prec[0]['key']} pattern — capture first, share on tap (svc/app/share.py:3)\n"
+    assert ap.check_tracer("T1", done, reg) == []

@@ -8,6 +8,7 @@ Flags: unknown Q / REQ ids, uncited Current-state bullets, size and TL;DR length
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -278,6 +279,50 @@ def unchecked_touch_points(rfc: str, repos: dict[str, dict], approved: set[str])
     return out
 
 
+def shared_definitions(rfc: str, run_dir: Path) -> list[str]:
+    """Must-fix: work/understanding.md defines terms several flows rely on; the RFC states each once in §4."""
+    u = run_dir / "work" / "understanding.md"
+    text = u.read_text(encoding="utf-8", errors="replace") if u.exists() else ""
+    m = re.search(r"^##\s+Shared definitions\s*$(.*?)(?=^##\s|\Z)", text, re.M | re.S)
+    terms = re.findall(r"^\s*[-*]\s+\*\*(.+?)\*\*", m.group(1), re.M) if m else []
+    if not terms:
+        return []
+    out = []
+    if not re.search(r"^###\s+Shared definitions\b", rfc, re.M):
+        out.append(f"§4 has no '### Shared definitions' block — work/understanding.md defines {len(terms)} "
+                   f"term(s) several flows rely on: {', '.join(terms)}")  # fmt: skip
+    else:
+        sec = re.search(r"^###\s+Shared definitions\b(.*?)(?=^##+\s)", rfc, re.M | re.S)
+        body = sec.group(1).lower() if sec else ""
+        missing = [t for t in terms if t.lower() not in body]
+        if missing:
+            out.append(f"'### Shared definitions' does not define: {', '.join(missing)}")
+    return out
+
+
+def unused_precedents(rfc: str, run_dir: Path) -> list[str]:
+    """Flag: a precedent the tracers found a pattern for, which the RFC never cites."""
+    tp = run_dir / "work" / "touchpoints.json"
+    try:
+        reg = json.loads(tp.read_text(encoding="utf-8")).get("touch_points") or []
+    except (OSError, ValueError):
+        return []
+    from ..investigate import approaches as ap
+
+    results = ap.check_results(run_dir, reg)
+    out = []
+    for r in reg:
+        if r.get("kind") != "precedent" or (results.get(r.get("key")) or {}).get("verdict") != "pattern":
+            continue
+        where = f"{r['repo']}/{r['path']}" if r.get("path") else None
+        cited = re.findall(rf"\b{re.escape(r['repo'])}/[\w./-]+", (results[r["key"]].get("text") or ""))
+        paths = ([where] if where else []) + cited
+        if paths and not any(p in rfc for p in paths):
+            out.append(f"precedent {', '.join(r.get('used_by') or [])} ({'; '.join(r['changes'].values())}) has a "
+                       f"pattern at {paths[0]} that the RFC never cites — follow it or say why not")  # fmt: skip
+    return out
+
+
 # ---- all ----------------------------------------------------------------------------------------------
 
 
@@ -300,12 +345,13 @@ def run_all(
     must["citations"] = broken
     must["not_found_claims"] = s1.false_absences(rfc, [r for r, v in repos.items() if v.get("path")], run_dir)
     must["coverage"] = [cov_err] if cov_err else coverage.check(cov or {}, reqs, rfc)
-    must["structure"] = structure(rfc, flows)
+    must["structure"] = structure(rfc, flows) + shared_definitions(rfc, run_dir)
     must["change_blocks"] = change_blocks(rfc, run_dir, repos)
     must["secrets"] = secrets(rfc)
     merm, n_diag = mermaid(rfc)
     must["mermaid"] = merm
-    flags = id_refs(rfc, reqs) + uncited_current_state(rfc) + size_and_tldr(rfc, size_target)
+    flags = (id_refs(rfc, reqs) + uncited_current_state(rfc) + size_and_tldr(rfc, size_target)
+             + unused_precedents(rfc, run_dir))
     if approved is not None:
         flags += unchecked_touch_points(rfc, repos, approved)
     unverifiable = sorted(r for r, v in repos.items() if not v.get("path") and re.search(rf"\b{re.escape(r)}/", rfc))

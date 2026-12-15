@@ -42,6 +42,7 @@ def check(cov: dict, reqs: dict, rfc: str) -> list[str]:
     if unknown:
         errs.append(f"coverage.json has unknown REQ ids: {', '.join(unknown)}")
     qs, heads = question_ids(rfc), headings(rfc)
+    prio = {r.get("id"): r.get("priority") for r in reqs.get("requirements") or []}
     if not re.search(r"^##\s+2\.?\s", rfc, re.MULTILINE):
         errs.append("rfc.md has no '## 2. Requirements coverage' heading")
     for rid, e in cov.items():
@@ -59,6 +60,16 @@ def check(cov: dict, reqs: dict, rfc: str) -> list[str]:
             bad = [s for s in secs if s not in heads]
             if bad:
                 errs.append(f"{rid}: sections {', '.join(bad)} are not headings in rfc.md")
+            if prio.get(rid) == "must":  # a must-have marked covered names what delivers it
+                chs = [str(c) for c in e.get("changes") or []]
+                if not chs:
+                    errs.append(f"{rid} (must): '{st}' needs 'changes' — the CHANGE ids that deliver it")
+                missing = [c for c in chs if c not in heads]
+                if missing:
+                    errs.append(f"{rid}: changes {', '.join(missing)} are not CHANGE blocks in §6")
+                if not str(e.get("how") or "").strip():
+                    errs.append(f"{rid} (must): '{st}' needs 'how' — one sentence on how those changes meet the "
+                                "PRD's words (work/reqs.json quote), not a weaker version")  # fmt: skip
         if st in ("assumes", "open"):
             q = e.get("question")
             if not q:
@@ -73,7 +84,7 @@ def check(cov: dict, reqs: dict, rfc: str) -> list[str]:
 def _cell(r: dict, e: dict) -> str:
     st = e.get("status")
     label = STATUSES.get(st, "⚠ missing")
-    secs = ", ".join(f"§{s}" for s in e.get("sections") or [])
+    secs = ", ".join([f"§{s}" for s in e.get("sections") or []] + [str(c) for c in e.get("changes") or []])
     if st == "covered":
         return f"{label} ({secs})" if secs else label
     if st == "assumes":

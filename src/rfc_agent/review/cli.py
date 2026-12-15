@@ -71,11 +71,31 @@ def build_reviewers(run_dir: Path, flows: dict, scope: dict, cross: bool) -> lis
         if (_read(p) or {}).get("status") == "untraced"
     }
     out = []
+    parts = {f.get("id"): review.flow_parts(rfc, f) for f in flows.get("flows") or []}
+    shared = review.shared_owners({fid: changes for fid, (_, changes) in parts.items()})
     for f in flows.get("flows") or []:
         fid = f.get("id")
         tracers = [t.get("id") for t in flows.get("tracers") or [] if fid in (t.get("flows") or [])]
-        section, changes = review.flow_parts(rfc, f)
+        section, changes = parts[fid]
         rid = f"R-{fid}"
+        mine = [c for c in changes if shared.get(c, {}).get("owner") == fid]
+        theirs = [c for c in changes if c in shared and shared[c]["owner"] != fid]
+        shared_text = ""
+        if mine:
+            shared_text += (
+                "SHARED CHANGES YOU OWN: "
+                + "; ".join(f"{c} (also used by {', '.join(x for x in shared[c]['flows'] if x != fid)})"
+                            for c in mine)  # fmt: skip
+                + ". You are the only reviewer of their internals: review each fully (grounding, every caller,"
+                " implementability) and check how EACH of those flows uses it, not only yours.\n"
+            )
+        if theirs:
+            shared_text += (
+                "SHARED CHANGES ANOTHER REVIEWER OWNS: "
+                + "; ".join(f"{c} (R-{shared[c]['owner']})" for c in theirs)
+                + ". Don't review their internals or re-read their code — their owner does. Check only how your"
+                " flow uses them: what it passes in and what it relies on coming out.\n"
+            )
         prompt = _prompt(
             "flow_reviewer.md",
             FLOW_ID=fid,
@@ -86,6 +106,7 @@ def build_reviewers(run_dir: Path, flows: dict, scope: dict, cross: bool) -> lis
             TRACER_FILES=", ".join(f"facts/{t}.md" for t in tracers) or "(no tracer facts)",
             UI_FILES=ui_files,
             REPOS=repos,
+            SHARED=shared_text,
             OUT_FILE=f"review/{rid}.md",
             UNTRACED=(
                 "This flow was UNTRACED in Investigate (its tracer failed): trace the essentials yourself and say "
@@ -104,6 +125,9 @@ def build_reviewers(run_dir: Path, flows: dict, scope: dict, cross: bool) -> lis
                 "prompt": _prompt(
                     "cross_reviewer.md",
                     REPOS=repos,
+                    FLOW_REVIEWERS=", ".join(f"R-{fid} ({parts[fid][0]}, {', '.join(parts[fid][1]) or 'no CHANGEs'})"
+                                             for fid in parts) or "(none)",  # fmt: skip
+                    OWNERS=("; ".join(f"{c} → R-{v['owner']}" for c, v in shared.items()) or "(none)"),
                     OUT_FILE="review/R-X.md",
                     FINDING_FORMAT=fmt.replace("{{TITLE}}", "cross-cutting"),
                 ),
@@ -236,6 +260,7 @@ def main(argv: list[str] | None = None) -> int:
             "flags": review.check(findings, repos, run_dir),
             "dismissed": review.dismissed(text) if r["id"] == "R-X" else "",
         }
+    folded = review.dedupe(merged)
     (run_dir / "review" / "review.md").write_text(review.merge(merged), encoding="utf-8")
     total = {sev: sum(review.counts(m["findings"])[sev] for m in merged.values()) for sev in review.SEVERITIES}
 
@@ -300,6 +325,8 @@ def main(argv: list[str] | None = None) -> int:
                 "cost_usd": round(cost, 3),
                 "rate_limit_events": throttled,
                 "counts": total,
+                "folded_duplicates": folded,
+                "causes": review.causes(merged),
                 "reviewers": done,
                 "triage": bool(triage),
                 **({"triage_wait_s": triage_wait} if triage_wait is not None else {}),
@@ -317,6 +344,7 @@ def main(argv: list[str] | None = None) -> int:
     prog.milestone(
         "done",
         f"Review: {total['BLOCKER']} blocker, {total['MAJOR']} major, {total['MINOR']} minor"
+        + (f" · {folded} duplicate(s) folded" if folded else "")
         + (f" · ⚠ not reviewed: {', '.join(not_rev)}" if not_rev else "")
         + f" · {fixing} to fix in Revise · {_mmss(secs)}, ${cost:.2f} → {run_dir / 'review' / 'review.md'}",
     )

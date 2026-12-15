@@ -525,6 +525,7 @@ whose changes were already checked against the code. Prompts:
 | Step | Who | What |
 |---|---|---|
 | **1a** | Lead | Writes `work/approaches.json`: 1–3 genuinely different approaches — the most **direct** one, and the best-**engineered** one even when it needs significant change (size never filters). Each lists its **touch points** (repo, path, symbol, change) and what it **relies on** (library calls as the approach would write them). If the PRD describes **how** to build it (a service, endpoint, library, data flow), one approach is exactly that, marked `"source": "prd"` with the PRD's words in `prd_quote`. Checked with the plan (≤ 3, ids, every in-scope touch point read by a tracer, at most one PRD approach and its quote really in `raw/prd.md`); one fix round. |
+| **Precedents** | Lead (1a) → tracers | In `approaches.json`, `precedents`: for each new capability the feature adds (share a file, build a PDF, download in the app's webview, submit feedback, add a widget type), where the codebase already does it. Each joins the touch-point list (kind `precedent`) with one owning tracer, who reports the **pattern** to copy (`- TPn pattern — …`) or `none` with the searches run. The comparison treats ignoring a pattern as a fix; Draft must follow it or say why (the gate flags a pattern the RFC never cites). |
 | **Prepass** | Python, no model | Builds **one list of unique touch points** (`work/touchpoints.json`): a function two approaches touch is one entry. Each gets **one owning tracer** (the one whose flows mention it; ties spread the load). For each it looks up the definition, signature, call sites (tests listed apart) and, per library call, the pinned version and how the repo calls it today → `facts/<tracer>.touchpoints.md`. Hops two tracers' flows share (same repo and context-layer anchor) are traced by one of them; the other's brief says so. |
 | **1b** | Tracers | Each checks the touch points it owns, once, from the lookups (no searching again), and writes `## Approach checks`: `- TPn holds / breaks / partly / unverifiable — why (cite)`. A missing line is must-fix. |
 | **1c** | Lead | Also writes `work/comparison.json`: per approach a verdict (viable / viable with fixes / not viable), the fixes, **engineering merit** (ownership, coupling, reuse, testability, debt) and **cost of change** (repos, changes, migration, risk) judged separately, the questions that matter only for it, and a recommendation with reasons. Checked (one fix round); Python renders `work/approaches.md`. |
@@ -548,6 +549,15 @@ the notes as fact, re-examines each failed check, and sends any code it now chan
 the same tags, the PRD quote, and who chose the approach.
 
 ---
+
+**Tracers follow data to the screen.** When a flow ends on a screen and the client repo is in a tracer's brief,
+it follows the data past the API response through every client step — API wrapper / interceptor, parser,
+reducer, selector — to the component, noting what each drops or renames. A new field or widget type only reaches
+the screen if every step passes it on.
+
+**Shared definitions.** In 1c the lead writes a "Shared definitions" section first in `understanding.md`: every
+term or rule more than one flow relies on (which record is the "latest", what is "abnormal", who is "eligible"),
+defined once with the code it follows. Draft states them once in §4 and the gate checks each is there.
 
 ## Pause 2 — open questions
 

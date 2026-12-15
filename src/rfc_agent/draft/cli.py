@@ -15,6 +15,7 @@ import hashlib
 import json
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from harness.cli_errors import FriendlyParser
@@ -28,11 +29,20 @@ from ..investigate.config import resolve as resolve_investigate
 from ..investigate.plan import load_json
 from ..investigate.progress import Progress
 from ..legacy_names import config_section, migrate_run_dir
-from . import coverage, gate, mermaid_check
+from . import coverage, gate, mermaid_check, postcheck
 
 PROMPT = Path(__file__).with_name("prompts") / "write.md"
 WRITES = ("out/rfc.md", "out/coverage.json")
-DEFAULTS = {"TIMEOUT_S": 1200, "SIZE_TARGET_KB": "25–40", "CODE_READS": 20}
+DEFAULTS = {
+    "TIMEOUT_S": 1200,
+    "SIZE_TARGET_KB": "25–40",
+    "CODE_READS": 20,
+    # after the gate: Sonnet checkers read the files the RFC relies on that no tracer read, before the review
+    "POSTCHECK": True,
+    "POSTCHECK_MAX_FILES": 30,
+    "POSTCHECK_PER_AGENT": 10,
+    "POSTCHECK_TIMEOUT_S": 600,
+}
 APPROVED_FILES = (
     ", work/decision.json — the approach the human approved, work/approaches.json + work/comparison.json — the "
     "candidates and how they compared, work/touchpoints.json — each touch point and how it was checked"
@@ -65,7 +75,15 @@ def _approved_paths(work: Path, decision: dict | None, approaches: dict | None) 
 def settings(cfg) -> dict:
     s1 = resolve_investigate(cfg)
     user = {k: v for k, v in config_section(cfg, "DRAFT").items() if not str(k).startswith("_")}
-    return {**DEFAULTS, "LEAD_MODEL": s1["LEAD_MODEL"], "LEAD_EFFORT": s1["LEAD_EFFORT"], **user}
+    return {
+        **DEFAULTS,
+        "LEAD_MODEL": s1["LEAD_MODEL"],
+        "LEAD_EFFORT": s1["LEAD_EFFORT"],
+        "CHECK_MODEL": s1["TRACER_MODEL"],
+        "CHECK_EFFORT": s1.get("TRACER_EFFORT", "medium"),
+        "CHECK_CALL_BUDGET": s1.get("TRACER_CALL_BUDGET", 80),
+        **user,
+    }
 
 
 @observe.entry("draft")
@@ -251,6 +269,59 @@ def main(argv: list[str] | None = None) -> int:
         res = check()
         observe.gate("draft", res["must_fix"], res["flags"], kind="draft", round_label="after-fix", stage="draft")
         fixed = True
+    # ---- post-Draft checks: code the RFC relies on that no tracer read ----------------------------------
+    dchecks = state.get("draft_checks")
+    if not args.check_only and s["POSTCHECK"] and dchecks is None:
+        files = postcheck.unchecked(rfc_path.read_text(encoding="utf-8"), run_dir, scope)
+        dchecks = {"files": len(files), "checked": [], "breaks": [], "cost_usd": 0.0}
+        if files:
+            batches = postcheck.groups(files, int(s["POSTCHECK_PER_AGENT"]), int(s["POSTCHECK_MAX_FILES"]))
+            prog.milestone("postcheck", f"Checking {min(len(files), int(s['POSTCHECK_MAX_FILES']))} file(s) the RFC "
+                           f"relies on that no tracer read — {len(batches)} checker(s)")  # fmt: skip
+            rfc_now = rfc_path.read_text(encoding="utf-8")
+
+            def run_check(i_batch: tuple[int, tuple[str, list[str]]]) -> dict:
+                i, (repo, paths) = i_batch
+                cid, out = f"D{i}", f"facts/D{i}.md"
+                spec = ag.AgentSpec(cid, s["CHECK_MODEL"], s["CHECK_EFFORT"], ("Read", "Grep", "Glob", "Write", "Edit"),
+                                    (out,), call_budget=int(s["CHECK_CALL_BUDGET"]),
+                                    timeout_s=int(s["POSTCHECK_TIMEOUT_S"]), check_files=(out,))  # fmt: skip
+                prog.agent(cid, state="running")
+                r = ag.run(spec, postcheck.prompt(rfc_now, repo, paths, out, int(s["CHECK_CALL_BUDGET"])), run_dir,
+                           cfg, on_event=prog.tick, stage="draft", step="postcheck")  # fmt: skip
+                prog.agent(cid, state="done" if r.ok else "failed", seconds=r.seconds, cost_usd=round(r.cost_usd, 3))
+                runs.append({"step": f"postcheck-{cid}", "ok": r.ok, "seconds": r.seconds,
+                             "cost_usd": round(r.cost_usd, 4), "tool_calls": r.tool_calls, "error": r.error,
+                             "stream": Path(r.stream).name})  # fmt: skip
+                f = run_dir / out
+                return {"id": cid, "repo": repo, "files": paths, "cost": r.cost_usd,
+                        "results": postcheck.results(f.read_text(encoding="utf-8")) if f.exists() else []}  # fmt: skip
+
+            with ThreadPoolExecutor(max_workers=len(batches)) as pool:
+                done = list(pool.map(run_check, enumerate(batches, 1)))
+            for d in done:
+                dchecks["checked"] += [x["file"] for x in d["results"]]
+                dchecks["breaks"] += [x["text"] for x in d["results"] if x["verdict"] in ("breaks", "partly")]
+                dchecks["cost_usd"] = round(dchecks["cost_usd"] + d["cost"], 4)
+            if dchecks["breaks"]:
+                prog.milestone("postcheck", f"Checks found {len(dchecks['breaks'])} problem(s) → back to the lead once")
+                lead(
+                    "Checkers just read code the RFC relies on that no tracer had read (their notes: facts/D*.md). "
+                    "They found these problems. Fix each in out/rfc.md (and out/coverage.json if a REQ's status "
+                    "changes) — don't rewrite untouched sections. If you disagree with one, keep the RFC and add a "
+                    "one-line note where it applies, citing the code. Then reply done:\n"
+                    + "\n".join(f"- {x}" for x in dchecks["breaks"]),
+                    "postcheck-fix",
+                )
+                render()
+                res = check()
+                observe.gate("draft", res["must_fix"], res["flags"], kind="draft", round_label="after-postcheck",
+                             stage="draft")  # fmt: skip
+            else:
+                prog.milestone("postcheck", "Checks found no problems in the unread files")
+        state["draft_checks"] = dchecks
+        state_path.write_text(json.dumps(state, indent=2), encoding="utf-8")
+
     # a diagram that still does not parse is shown as plain code under a note, never as a block that errors on render
     shown_now = mermaid_check.quarantine(rfc_path)
     after_text = rfc_path.read_text(encoding="utf-8")
@@ -284,6 +355,7 @@ def main(argv: list[str] | None = None) -> int:
                 "flags": res["flags"],
                 "counts": res["counts"],
                 "mermaid": mstats,
+                **({"draft_checks": dchecks} if dchecks else {}),
             },
             indent=2,
         ),

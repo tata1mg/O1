@@ -24,6 +24,16 @@ versions match `.claude-plugin/plugin.json`.
   (`--yes`, or no answer in time) the run goes ahead with it. If it failed the checks it is still offered, with
   the reasons, and the human must choose: picking it anyway with notes on what the checks got wrong has 1d
   re-examine those checks. §3 of the RFC shows the tags and who chose.
+- **Fewer mistakes reach Review.** Investigate's tracers follow data through every client-side step to the
+  screen; the lead names **precedents** (where the codebase already shares, builds PDFs, downloads, collects
+  feedback…) and tracers report the pattern to copy; terms several flows rely on are **defined once**. Draft
+  states the shared definitions once, ties every must-have REQ to the CHANGEs that deliver it (checked), and,
+  after the gate, **Sonnet checkers read the files the RFC relies on that no tracer read**, sending what breaks
+  back to the lead before Review. Review findings carry a **cause** so the effect can be measured.
+- **Less duplicate work in Review.** A CHANGE that several flows carry now has one owning reviewer, who
+  reviews it fully and checks how each of those flows uses it; the other flow reviewers check only their own use
+  of it. The cross-cutting reviewer is told what the flow reviewers cover and sticks to what lies between
+  flows. Findings two reviewers raise about the same code are folded into one before Revise.
 - **Pause 2 asks the open questions by default.** It runs after the approach is approved, so only that
   approach's questions are asked; your answers are treated as fact instead of becoming assumptions in the RFC.
   `--no-ask` (or `INVESTIGATE.ASK: false`) turns it off, and a resumed run keeps that choice.

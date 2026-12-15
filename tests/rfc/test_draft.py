@@ -31,10 +31,18 @@ sequenceDiagram
 
 
 def test_coverage_check_rules():
-    good = {"REQ-1": {"status": "covered", "sections": ["4.1"]},
-            "REQ-2": {"status": "assumes", "sections": ["4.1", "CHANGE-1"], "question": "Q1"},
+    good = {"REQ-1": {"status": "covered", "sections": ["4.1"], "changes": ["CHANGE-1"], "how": "gate nudges"},
+            "REQ-2": {"status": "assumes", "sections": ["4.1", "CHANGE-1"], "question": "Q1",
+                      "changes": ["CHANGE-1"], "how": "lists matches"},
             "REQ-3": {"status": "deferred", "note": "phase 2"}}
     assert coverage.check(good, REQS, RFC) == []
+    # a must-have marked covered names the CHANGEs that deliver it and how; a nice-to-have doesn't need to
+    thin = {**good, "REQ-1": {"status": "covered", "sections": ["4.1"], "changes": ["CHANGE-7"]}}
+    errs = "\n".join(coverage.check(thin, REQS, RFC))
+    assert "CHANGE-7 are not CHANGE blocks" in errs and "REQ-1 (must): 'covered' needs 'how'" in errs
+    assert "REQ-2" not in errs
+    nice = {**good, "REQ-3": {"status": "covered", "sections": ["4.1"]}}
+    assert coverage.check(nice, REQS, RFC) == []
     bad = {"REQ-1": {"status": "covered", "sections": ["9.9"]}, "REQ-2": {"status": "open", "question": "Q7"},
            "REQ-9": {"status": "maybe"}}
     errs = "\n".join(coverage.check(bad, REQS, RFC))
@@ -63,7 +71,7 @@ def test_render_and_insert_are_idempotent():
 
 
 FAKE = r'''#!/usr/bin/env python3
-import json, os, sys, uuid
+import json, os, re, sys, uuid
 prompt = sys.stdin.read(); args = sys.argv[1:]; cwd = os.getcwd()
 sid = args[args.index("--resume") + 1] if "--resume" in args else str(uuid.uuid4())
 open(os.environ["FAKE_LOG"], "a").write(prompt[:40].replace("\n", " ") + " | resume=" + str("--resume" in args) + "\n")
@@ -73,11 +81,19 @@ print(json.dumps({"type": "system", "subtype": "init", "session_id": sid, "mcp_s
 if "Now write the RFC" in prompt:
     open(os.path.join(cwd, "prompt.txt"), "w").write(prompt)
     w("out/rfc.md", %RFC%)
-    w("out/coverage.json", json.dumps({"REQ-1": {"status": "covered", "sections": ["4.1"]}}))
+    w("out/coverage.json", json.dumps({"REQ-1": {"status": "covered", "sections": ["4.1"], "changes": ["CHANGE-1"],
+                                                 "how": "the gate nudges"}}))
 elif "The gate found these problems" in prompt:
-    w("out/coverage.json", json.dumps({"REQ-1": {"status": "covered", "sections": ["4.1"]},
-                                       "REQ-2": {"status": "assumes", "sections": ["4.1"], "question": "Q1"},
+    w("out/coverage.json", json.dumps({"REQ-1": {"status": "covered", "sections": ["4.1"], "changes": ["CHANGE-1"],
+                                                 "how": "the gate nudges"},
+                                       "REQ-2": {"status": "assumes", "sections": ["4.1"], "question": "Q1",
+                                                 "changes": ["CHANGE-1"], "how": "lists matches"},
                                        "REQ-3": {"status": "deferred", "note": "phase 2"}}))
+elif "You check those files now" in prompt:
+    out = re.search(r"WRITE (facts/D\d+\.md)", prompt).group(1)
+    w(out, "## Draft checks\n- svc/app/other.py breaks — the parser drops the new type (svc/app/other.py:2)\n")
+elif "Checkers just read code" in prompt:
+    open(os.path.join(cwd, "postfix.txt"), "w").write(prompt)
 # like real `claude -p --resume`: total_cost_usd is the session's running total, $0.02 per call here
 calls = len(open(os.environ["FAKE_LOG"]).read().splitlines())
 print(json.dumps({"type": "result", "subtype": "success", "session_id": sid, "total_cost_usd": 0.02 * calls,
@@ -199,3 +215,76 @@ def test_draft_needs_investigate(tmp_path):
 
 
 _ = Path
+
+
+RFC_UNREAD = RFC_APPROVED.replace("app/other.py:3 (modify)", "svc/app/other.py:3 (modify)")
+
+
+def test_files_no_tracer_read_are_checked_after_draft_and_breaks_go_back_to_the_lead(tmp_path, monkeypatch):
+    from rfc_agent.draft import postcheck
+
+    run = tmp_path / "run"
+    for d in ("work", "logs", "raw", "facts"):
+        (run / d).mkdir(parents=True)
+    snap = run / "_snap" / "svc" / "app"
+    snap.mkdir(parents=True)
+    (snap / "patient.py").write_text("def create(p):\n    return p\n")
+    (snap / "other.py").write_text("a\nb\nc\n")
+    (run / "facts" / "T1.md").write_text("## F1\n- creates it (svc/app/patient.py:1)\n")  # read by a tracer
+    (run / "work" / "reqs.json").write_text(json.dumps(REQS))
+    (run / "work" / "understanding.md").write_text("## Cross-flow constraints\n")
+    (run / "logs" / "lead.session").write_text("s")
+    scope = {"repos": [{"repo": "svc", "path": str(run / "_snap" / "svc")}]}
+    (run / "scope.json").write_text(json.dumps(scope))
+    rfc = RFC_UNREAD + "\nsee svc/app/patient.py:1 and svc/app/new_file.py (new)\n"
+    # unread and existing: other.py; patient.py was traced; new_file.py doesn't exist yet
+    assert postcheck.unchecked(rfc, run, scope) == [("svc", "app/other.py")]
+    assert postcheck.groups([("a", "x"), ("a", "y"), ("a", "z"), ("b", "w")], 2, 3) == [("a", ["x", "y"]), ("a", ["z"])]
+    fake = tmp_path / "claude"
+    fake.write_text(FAKE.replace("%RFC%", repr(rfc)))
+    fake.chmod(0o755)
+
+    class Cfg:
+        def get(self, k, d=None):
+            return {"AGENT.CLAUDE_BIN": str(fake)}.get(k, d)
+
+    monkeypatch.setenv("FAKE_LOG", str(tmp_path / "calls.log"))
+    monkeypatch.setattr("rfc_agent.draft.cli.get_config", lambda: Cfg())
+    from rfc_agent.draft import cli
+
+    assert cli.main(["--run-dir", str(run)]) == 0
+    dc = json.loads((run / "out" / "check.json").read_text())["draft_checks"]
+    assert dc["files"] == 1 and dc["checked"] == ["svc/app/other.py"]
+    assert dc["breaks"] == ["svc/app/other.py breaks — the parser drops the new type (svc/app/other.py:2)"]
+    assert "the parser drops the new type" in (run / "postfix.txt").read_text()  # the lead got it
+    steps = [r["step"] for r in json.loads((run / "logs" / "draft.json").read_text())["runs"]]
+    assert "postcheck-D1" in steps and "postcheck-fix" in steps
+    n = len((tmp_path / "calls.log").read_text().splitlines())
+    assert cli.main(["--run-dir", str(run)]) == 0  # a rerun doesn't check again
+    assert len((tmp_path / "calls.log").read_text().splitlines()) == n
+
+
+def test_shared_definitions_must_be_stated_once_and_unused_precedents_are_flagged(tmp_path):
+    from rfc_agent.draft import gate
+
+    (tmp_path / "work").mkdir()
+    (tmp_path / "work" / "understanding.md").write_text(
+        "## Shared definitions\n- **latest report** — newest booking with params (svc/a.py:1) — used by F1, F2\n"
+        "- **abnormal** — inference != Normal — used by F1, F3\n## Cross-flow constraints\n")
+    assert "no '### Shared definitions' block" in gate.shared_definitions("## 4. Design\n", tmp_path)[0]
+    part = "## 4. Design\n### Shared definitions\n- latest report: …\n### 4.1 F1 x\n"
+    assert gate.shared_definitions(part, tmp_path) == ["'### Shared definitions' does not define: abnormal"]
+    full = part.replace("- latest report: …", "- latest report: …\n- abnormal: …")
+    assert gate.shared_definitions(full, tmp_path) == []
+    (tmp_path / "work" / "understanding.md").write_text("## Shared definitions\n- none\n")
+    assert gate.shared_definitions("## 4. Design\n", tmp_path) == []
+    # a precedent the tracers found a pattern for, which the RFC never cites
+    (tmp_path / "facts").mkdir()
+    (tmp_path / "facts" / "T1.md").write_text("## Approach checks\n- TP1 pattern — capture early, share on tap "
+                                               "(web/src/Share.js:10)\n")
+    (tmp_path / "work" / "touchpoints.json").write_text(json.dumps({"touch_points": [
+        {"key": "TP1", "repo": "web", "path": "src/Share.js", "symbol": "", "kind": "precedent", "owner": "T1",
+         "used_by": ["P1"], "changes": {"P1": "how the codebase already does: share a file"}}]}))
+    flags = gate.unused_precedents("## 4. Design\nshare after building the PDF\n", tmp_path)
+    assert flags and "P1" in flags[0] and "web/src/Share.js" in flags[0]
+    assert gate.unused_precedents("follows web/src/Share.js:10", tmp_path) == []

@@ -23,9 +23,12 @@ MAX_APPROACHES = 3
 SHAPES = ("direct", "restructure")
 VERDICTS = ("viable", "viable_with_fixes", "not_viable")
 CHECK_VERDICTS = ("holds", "breaks", "partly", "unverifiable")
+PRECEDENT_VERDICTS = ("pattern", "none")  # a precedent: how the codebase already does it, or no such thing
 _ID_RE = re.compile(r"^A\d+$")
 _TP_ID_RE = re.compile(r"^A\d+-TP\d+$")
-CHECK_LINE_RE = re.compile(r"^\s*[-*]\s*(TP\d+)\s*[:—-]?\s*(holds|breaks|partly|unverifiable)\b", re.I | re.M)
+CHECK_LINE_RE = re.compile(r"^\s*[-*]\s*(TP\d+)\s*[:—-]?\s*(holds|breaks|partly|unverifiable|pattern|none)\b",
+                           re.I | re.M)
+_P_ID_RE = re.compile(r"^P\d+$")
 _LOCKFILES = (
     "uv.lock", "poetry.lock", "Pipfile.lock", "requirements.txt", "requirements/base.txt", "requirements/prod.txt",
     "setup.cfg", "pyproject.toml", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "package.json",
@@ -105,6 +108,17 @@ def check(approaches: dict | None, flows: dict, scope: dict, prd: str | None = N
         for dep in a.get("relies_on") or []:
             if not isinstance(dep, dict) or not dep.get("repo") or not dep.get("call"):
                 errs.append(f"{aid}: each relies_on entry is {{repo, package, call, as_used}}")
+    pids = []
+    for pr in approaches.get("precedents") or []:
+        pid = str((pr or {}).get("id") or "?")
+        pids.append(pid)
+        if not _P_ID_RE.match(pid):
+            errs.append(f"precedent {pid}: ids are P1, P2, …")
+        if not str(pr.get("capability") or "").strip() or not pr.get("repo"):
+            errs.append(f"precedent {pid}: needs 'capability' (what the new feature does) and 'repo' (where the "
+                        "codebase already does it)")  # fmt: skip
+    if len(set(pids)) != len(pids):
+        errs.append("approaches.json has duplicate precedent ids")
     return errs
 
 
@@ -133,6 +147,14 @@ def registry(approaches: dict, flows: dict, scope: dict) -> list[dict]:
                 rec = unique[k] = {"repo": k[0], "path": k[1], "symbol": k[2], "used_by": [], "changes": {}}
             rec["used_by"].append(tp.get("id"))
             rec["changes"][tp.get("id")] = str(tp.get("change") or "")
+    for pr in approaches.get("precedents") or []:  # how the codebase already does a capability the feature adds
+        k = (*_tp_key(pr), "precedent")
+        rec = unique.get(k)
+        if rec is None:
+            rec = unique[k] = {"repo": k[0], "path": k[1], "symbol": k[2], "used_by": [], "changes": {},
+                               "kind": "precedent"}  # fmt: skip
+        rec["used_by"].append(pr.get("id"))
+        rec["changes"][pr.get("id")] = f"how the codebase already does: {pr.get('capability') or ''}"
     out = []
     for i, rec in enumerate(unique.values(), 1):
         rec["key"] = f"TP{i}"
@@ -388,13 +410,20 @@ def render_lookups(tps: list[dict], deps: list[dict]) -> str:
 def brief_section(tracer: dict, reg: list[dict], shared: dict[tuple[str, str], str], flows: dict) -> list[str]:
     """Lines appended to a tracer's brief: its touch points to check, and shared hops another tracer owns."""
     out: list[str] = []
-    mine = [r for r in reg if r.get("owner") == tracer.get("id")]
+    mine = [r for r in reg if r.get("owner") == tracer.get("id") and r.get("kind") != "precedent"]
     if mine:
         out += ["", "## Approach touch points you own (check each once — facts/"
                 f"{tracer.get('id')}.touchpoints.md has the lookups)"]  # fmt: skip
         for r in mine:
             sym = f" `{r['symbol']}`" if r["symbol"] else ""
             out.append(f"- {r['key']} {r['repo']}/{r['path'] or '?'}{sym} — used by {', '.join(r['used_by'])}")
+    prec = [r for r in reg if r.get("owner") == tracer.get("id") and r.get("kind") == "precedent"]
+    if prec:
+        out += ["", "## Precedents you own — find how the codebase already does each, and report the pattern"]
+        for r in prec:
+            where = f"{r['repo']}/{r['path']}" if r["path"] else f"{r['repo']} (find where)"
+            sym = f" `{r['symbol']}`" if r["symbol"] else ""
+            out.append(f"- {r['key']} {where}{sym} — {'; '.join(r['changes'].values())}")
     by_flow = {f.get("id"): f for f in flows.get("flows") or []}
     skip = []
     for fid in tracer.get("flows") or []:
@@ -444,6 +473,14 @@ def check_results(run_dir: Path, reg: list[dict]) -> dict[str, dict]:
     return out
 
 
+TRACER_PRECEDENTS = (
+    "9. Precedents you own (your brief lists them): where the codebase already does what the new feature will do —\n"
+    "   share a file, build a PDF, download inside the app's webview, submit feedback, add a widget type to a page.\n"
+    "   Find that code (the brief gives a path when the lead knew one) and report the PATTERN a new feature must\n"
+    "   copy: the steps in order, the calls and their arguments, the config or registration it needs, and the\n"
+    "   platform workarounds it carries (timing, user-gesture rules, webview bridges). If the codebase has no such\n"
+    "   thing, say so and quote the searches you ran."
+)
 TRACER_METHOD = (
     "8. Approach touch points you own (your brief lists them; {lookups} has their definitions, signatures, call\n"
     "   sites and library usages — looked up already: trust them and don't search for them again). For each, open\n"
@@ -458,6 +495,8 @@ TRACER_OUTPUT = (
     "- TP1 holds — why (repo/path:line)\n"
     "- TP2 breaks — what breaks, for whom (repo/path:line)\n"
     "One line per touch point you own: holds | breaks | partly | unverifiable (say what could not be checked).\n"
+    "For each precedent you own: `- TPn pattern — the steps a new feature must copy (repo/path:line)` or\n"
+    "`- TPn none — searched: <what you searched>`.\n"
 )
 
 
@@ -573,6 +612,14 @@ def render_comparison(approaches: dict, comparison: dict, reg: list[dict], resul
                          + (f" ({res['text']})" if res.get("text") else ""))  # fmt: skip
         if c.get("questions"):
             lines += ["", "Open questions if chosen: " + ", ".join(c["questions"])]
+    if approaches.get("precedents"):
+        lines += ["", "## Precedents — how the codebase already does what the feature adds", ""]
+        for pr in approaches["precedents"]:
+            r = by_tp.get(pr.get("id")) or {}
+            res = results.get(r.get("key", ""), {})
+            lines.append(f"- {pr.get('id')} {pr.get('capability')} — {pr.get('repo')}/{pr.get('path') or '?'}"
+                         f" → **{res.get('verdict', 'not checked')}**"
+                         + (f" ({res['text']})" if res.get("text") else ""))  # fmt: skip
     return "\n".join(lines) + "\n"
 
 

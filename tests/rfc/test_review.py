@@ -156,3 +156,69 @@ def test_review_needs_an_rfc(tmp_path):
     from rfc_agent.review import cli
 
     assert cli.main(["--run-dir", str(tmp_path)]) == 1
+
+
+# ---- one owner per shared CHANGE, and duplicates folded ---------------------------------------------
+
+
+def test_shared_changes_get_one_owner_spread_over_the_flows():
+    owners = review.shared_owners({"F1": ["CHANGE-1", "CHANGE-2"], "F2": ["CHANGE-1", "CHANGE-3"],
+                                   "F3": ["CHANGE-1", "CHANGE-3"], "F4": ["CHANGE-4"]})
+    assert set(owners) == {"CHANGE-1", "CHANGE-3"}  # a CHANGE one flow carries isn't shared
+    assert owners["CHANGE-1"] == {"owner": "F1", "flows": ["F1", "F2", "F3"]}
+    assert owners["CHANGE-3"]["owner"] == "F2"  # F1 already owns one: the load spreads
+
+
+def test_prompts_name_the_owner_and_tell_the_others_to_skip(tmp_path):
+    from rfc_agent.review import cli
+
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out" / "rfc.md").write_text(RFC.replace("[REQ-1]", "[REQ-1, REQ-2]"))
+    flows = {"flows": [{"id": "F1", "name": "Create", "reqs": ["REQ-1"]},
+                       {"id": "F2", "name": "Edit", "reqs": ["REQ-2"]}]}
+    rs = {r["id"]: r["prompt"] for r in cli.build_reviewers(tmp_path, flows, {"repos": []}, True)}
+    assert "SHARED CHANGES YOU OWN: CHANGE-1 (also used by F2)" in rs["R-F1"]
+    assert "SHARED CHANGES ANOTHER REVIEWER OWNS: CHANGE-1 (R-F1)" in rs["R-F2"]
+    assert "CHANGE-1 → R-F1" in rs["R-X"] and "NOT YOUR JOB" in rs["R-X"]
+
+
+def _f(sev, claim, cite, fix="do it"):
+    return {"severity": sev, "claim": claim, "recognised": True,
+            "body": f"- Evidence: {cite} drops it\n- Failure scenario: x\n- Fix: {fix}"}
+
+
+def test_same_issue_from_two_reviewers_is_folded_into_one():
+    reviews = {
+        "R-X": {"title": "x", "flags": [], "status": "reviewed", "findings": [
+            _f("BLOCKER", "The parser drops the new widget before render", "web/src/parser.js:940-957", "add a case"),
+            _f("MAJOR", "Rollout gates measure only mweb", "web/src/routes.js:10")]},
+        "R-F1": {"title": "F1", "flags": [], "status": "reviewed", "findings": [
+            _f("MAJOR", "The LLM page parser drops the widget before the switch", "web/src/parser.js:942"),
+            _f("MAJOR", "Unrelated: the cache key is wrong", "web/src/parser.js:200")]},
+        "R-F2": {"title": "F2", "flags": [], "status": "reviewed", "findings": [
+            _f("MINOR", "The parser drops the widget", "web/src/parser.js:942")]},  # minors are left alone
+    }
+    assert review.dedupe(reviews) == 1
+    kept = reviews["R-F1"]["findings"][0]  # kept with the flow reviewer, at the higher severity
+    assert kept["severity"] == "BLOCKER" and kept["also"] == ["R-X"]
+    assert "Also raised by R-X (BLOCKER): The parser drops the new widget" in kept["body"]
+    assert "add a case" in kept["body"]
+    assert [f["claim"] for f in reviews["R-X"]["findings"]] == ["Rollout gates measure only mweb"]
+    assert len(reviews["R-F1"]["findings"]) == 2 and len(reviews["R-F2"]["findings"]) == 1
+    merged = review.merge(reviews)
+    assert "### R-F1.1 BLOCKER: The LLM page parser drops" in merged
+    assert "1 finding(s) raised by more than one" in merged
+    # same file but far apart, or different claims: not the same issue
+    near, far = _f("MAJOR", "parser drops widget", "a/b.js:10"), _f("MAJOR", "parser drops widget", "a/b.js:90")
+    assert not review.same_issue(near, far)
+    assert not review.same_issue(near, _f("MAJOR", "timeout too long", "a/b.js:10"))
+
+
+def test_findings_carry_their_cause():
+    text = REVIEW.replace("- Fix: set action on the existing dict",
+                          "- Fix: set action on the existing dict\n- Cause: code-claim")
+    f = review.parse(text)
+    assert [x["cause"] for x in f] == ["code-claim", "", ""]
+    rv = {"R-F1": {"title": "F1", "findings": f, "flags": [], "status": "reviewed"}}
+    assert review.causes(rv) == {"code-claim": 1, "untagged": 1}  # minors aren't counted
+    assert "Blocker/major by cause: code-claim 1 · untagged 1" in review.merge(rv)
