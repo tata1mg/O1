@@ -319,6 +319,36 @@ well under Kiwi's own `FILE_UPLOAD_MAX_SIZE` (5 MB) and the container nginx's `c
 Traces stay in the local HTML report. A failed case's comment holds the reason, the failing requests and the
 screenshot link; a property value is capped at 255 characters, Kiwi's column size.
 
+## QSphere contract
+
+QSphere (the TCMS) runs this workflow on a person's computer through its worker
+(`worker/qsworker/testagent.py`). **O1 never calls QSphere.** The worker starts O1's own command lines and reads
+the files they write. It only offers O1 jobs on a checkout at its pinned commit (`PINNED_COMMIT = "ca93036"`), so
+a change here reaches QSphere only after it merges to `main` *and* QSphere bumps that pin.
+
+`tests/testing/test_qsphere_contract.py` checks every item below against O1's real parsers, store and stages,
+using QSphere-shaped inputs. `tests/testing/qsphere_worker.py` holds the worker's command builders and readers,
+copied verbatim from QSphere `d2f790f`. A change that breaks one of these breaks QSphere. A contract item O1 does
+not meet today is a strict `xfail` named after its finding (F1–F4).
+
+| What QSphere does | What O1 must keep |
+|---|---|
+| **Generate:** `harness run testing --feature F --prd P --rfc P --run-dir R --no-interactive --engine axon --set testing.storage=json --disable testing.store --disable testing.prerequisites` | Parses, and the pipeline is `sources → generate_cases → render_xlsx`. `--prd P` alone also parses and runs (see Inputs) |
+| Reads `R/qa/cases.json` (a list; at most 300 rows) | Each row has `id title priority surface precondition steps test_data expected execution module scenario_id`. The `generate_cases` gate enforces these keys |
+| **Seed:** `JsonCaseStore(R/store, upload_status="CONFIRMED").upsert_cases(F, rows)`, then appends `account:<profile>` to `data[extid]["tags"]` in the file at `summary["path"]`. It also writes `R/qa/sources.json` = `{feature, rfc_run_dir: "", sources: [], origin: "qsphere"}` | The summary carries `path`. The file is a dict keyed by extid, and each entry has a `tags` list. The executors' JSON store is `R/store`. `account:<profile>` is the profile `execute_app` signs the device in with (`app_agent.profile_of`) |
+| **Android:** `python -m workflows.testing.execute android --run-dir R --env E --android-mode agent --app-variant debug\|dev-release\|prod --engine axon [--maestro-repo M] [--production --test-account]` | Parses. Writes `qa/android/results.json` `results[]` with `extid status reason cause`, `qa/android/<extid>/verdict.json`, and `qa/android/<extid>/draft.yaml` for a PASS |
+| **Web:** `… execute ui-agent --platform web --run-dir R --env E --build B --base-url U --hosts H --set testing.ui_device=<Pixel 7\|""> --engine axon [--ui-auth S]` | **F1:** `execute` has no `--set`, so this command is rejected today. Without `--set`, it writes `qa/agent/results.json` and `qa/agent/<extid>/verdict.json` as above |
+| Live progress: the `qa/<android\|agent>/<extid>/` folders, and `verdict.json` `status`/`verdict`/`result` = PASS, FAIL, BLOCKED or ERROR | Kept |
+| **Convert:** `… execute convert --run-dir R --engine axon --app-variant V [--maestro-repo M]` (no `--env`), then reads `qa/android/conversions.json` | Takes `--env` from the Android run's `qa/android/results.json` in the same folder (on its own it stops with "missing --env"). `results[]` has `extid`, `state` (green, stuck or rejected), `flow` and, when it is not green, `why` |
+| **Review:** a folder with `qa/sources/prd.md`, `qa/sources.json` (`origin: "qsphere"`, one PRD row), `qa/cases.json` and `qa/scenarios.json`; runs `python -m workflows.testing.evaluation --run-dir R --engine axon` | Accepted. Writes `qa/eval.json` and `qa/eval.mechanical.json` |
+| Cost: the sum of `cost_usd_total` (else `cost_usd`) over the `manifest.json` entries that have a `status` | Kept (the same sum as `runner.run_totals`) |
+| Progress: the last line of `logs/activity.log`, with its `[time] [label]` prefixes removed | Kept |
+| Environment: removes `QSPHERE*` and `WORKER_*`. Sets `O1_LAUNCHER=qsphere`, `TASK`, and `HARNESS_AXON_MODELS` (JSON, the `axon.models` flag). Expects Langfuse keys in the environment or in `config.json` | O1 reads nothing named `QSPHERE*` or `WORKER_*`. `HARNESS_AXON_MODELS` is the axon model map. **F4:** QSphere also accepts a flat `"LANGFUSE.PUBLIC_KEY"` key, which O1 does not read |
+| Reviewer notes: written between `<!-- qsphere:begin -->` and `<!-- qsphere:end -->` in `~/.config/rfc-agent/memory/generate_cases.md` and `evaluate.md` for the length of a job | `rfc_agent.memory.load_notes` reads them. **F2:** the testing stages never add memory notes to their prompts, so the notes have no effect today |
+
+**F3:** `execute` never sets `testing.storage`. On a machine whose `config.json` has `TESTING.storage=kiwi`,
+the executors read Kiwi, not the store QSphere seeded.
+
 ## Inputs
 
 `--feature` is required. Everything else is optional, and `--rfc-run-dir` is the normal way to supply the
