@@ -52,8 +52,14 @@ RFC_RUN_ALTERNATES: dict[str, tuple[str, ...]] = {"figma": ("raw/figma_index.md"
 #: inputs key -> the RFC section that carries that source when the run dir has no file for it. Matched on the
 #: heading's title, not its number, so a renumbered RFC still resolves.
 RFC_SECTIONS: dict[str, str] = {"contract": "API contract", "plan": "Implementation plan"}
-#: A source that must be present for generation to be worth attempting.
+#: A source that must be present for generation to be worth attempting — the historical rule, still what an
+#: RFC-grounded run is held to. Without an RFC (O1-8) the gate needs one of REQUIREMENT_KEYS instead.
 REQUIRED_LABELS: tuple[str, ...] = ("PRD", "RFC")
+#: The sources that state what to test. A suite needs at least one; the RFC is optional (O1-8).
+REQUIREMENT_KEYS: tuple[str, ...] = ("prd", "jira", "brief")
+#: `qa/sources.json` `grounding` for a run with no RFC. Written ONLY for such runs, so an RFC run's inventory is
+#: byte-for-byte what it always was (QSphere and every reader of an RFC run see no new key).
+NO_RFC = "no-rfc"
 #: Run-dir-relative folder holding the copies the persona stages read.
 SOURCES_DIR = "qa/sources"
 
@@ -130,14 +136,104 @@ def _inventory(ctx: RunContext) -> dict:
         else:
             rows.append({"label": label, "key": key, "path": str(path), "status": "missing",
                          "bytes": 0, "note": "path does not exist"})
-    return {"feature": feature_of(ctx), "rfc_run_dir": str(ctx.inputs.get("rfc_run_dir") or ""),
-            "sources": rows}
+    rows += _text_rows(ctx)
+    inv = {"feature": feature_of(ctx), "rfc_run_dir": str(ctx.inputs.get("rfc_run_dir") or ""), "sources": rows}
+    if not has_rfc(inv):
+        inv["grounding"] = NO_RFC
+    return inv
+
+
+def _text_rows(ctx: RunContext) -> list[dict]:
+    """Rows for the two O1-8 sources, only when given: a Jira row per ticket, and the Brief.
+
+    Only when given, so a run without them has exactly the inventory it always had. Each is copied into
+    `qa/sources/` like every other source; the ticket files were fetched into `inputs/` before this runs.
+    """
+    from ... import jira as jira_mod
+
+    rows: list[dict] = []
+    for key in jira_mod.keys(ctx.inputs.get("jira")):
+        src = jira_mod.ticket_path(ctx.run_dir, key)
+        rows.append(_copied_row(ctx, f"Jira {key}", "jira", src, f"jira-{key}", extra={"jira_key": key}))
+    brief = str(ctx.inputs.get("brief") or "").strip()
+    if brief:
+        src = ctx.path(f"{jira_mod.INPUTS_DIR}/brief.md")
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_text("<!-- a brief typed by the person who started this run, kept verbatim -->\n\n" + brief + "\n",
+                       encoding="utf-8")
+        rows.append(_copied_row(ctx, "Brief", "brief", src, "brief"))
+    return rows
+
+
+def _copied_row(ctx: RunContext, label: str, key: str, src: Path, stem: str, extra: dict | None = None) -> dict:
+    size = src.stat().st_size if src.is_file() else 0
+    row = {"label": label, "key": key, "path": str(src), "status": "present" if size else "missing",
+           "bytes": size, "note": "" if size else "not fetched", **(extra or {})}
+    if size:
+        local = ctx.path(f"{SOURCES_DIR}/{stem}{src.suffix or '.md'}")
+        local.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, local)
+        row["local"] = str(local)
+    return row
+
+
+def has_rfc(inv: dict) -> bool:
+    """Does this inventory have an RFC to ground the suite in? A run without one is generated from its PRD, Jira
+    tickets and/or brief alone (O1-8), and every reader that changes behaviour for it asks this."""
+    return any(r.get("key") == "rfc" and r.get("status") == "present" for r in inv.get("sources") or [])
+
+
+def suite_tags(inv: dict) -> tuple[str, ...]:
+    """The suite-level tags for every stored case (O1-8): `source:<key>` per present prd/rfc/jira/brief source and
+    `jira:<KEY>` per ticket.
+
+    Only for a run that used what O1-8 added — no RFC, or a Jira ticket / brief — so a plain PRD+RFC run stores
+    exactly the tags it always did (an RFC suite re-uploaded to Kiwi is `unchanged`, not re-tagged).
+    """
+    rows = [r for r in inv.get("sources") or [] if r.get("status") == "present"]
+    present = {r.get("key") for r in rows}
+    if not no_rfc(inv) and not present & {"jira", "brief"}:
+        return ()
+    tags = [f"source:{k}" for k in ("prd", "rfc", "jira", "brief") if k in present]
+    return tuple(tags + [f"jira:{k}" for k in jira_keys_of(inv)])
+
+
+def no_rfc(inv: dict) -> bool:
+    """Was this suite generated without an RFC? Only the explicit marker the `sources` stage writes counts: a
+    hand-made inventory (a Kiwi-direct or QSphere execute folder, `sources: []`) is not a no-RFC generation."""
+    return inv.get("grounding") == NO_RFC
+
+
+def jira_keys_of(inv: dict) -> list[str]:
+    return [str(r["jira_key"]) for r in inv.get("sources") or [] if r.get("key") == "jira" and r.get("jira_key")]
+
+
+def _fetch_tickets(ctx: RunContext) -> None:
+    """`--jira`: fetch the tickets into `inputs/` before the inventory reads them. A failure stops the run here,
+    naming the fix, before anything is spent on generation."""
+    from harness.contracts import PipelineConfigError
+
+    from ... import jira as jira_mod
+
+    try:
+        wanted = jira_mod.keys(ctx.inputs.get("jira"))
+    except ValueError as exc:
+        raise PipelineConfigError(str(exc)) from exc
+    if not wanted:
+        return
+    from rfc_agent.scope.atlassian import AtlassianError
+
+    try:
+        jira_mod.fetch(ctx.run_dir, wanted, ctx.config)
+    except AtlassianError as exc:
+        raise PipelineConfigError(f"--jira: {exc}") from exc
 
 
 @python_stage
 def _run(stage: Stage, ctx: RunContext) -> str:
     from rfc_agent import decisions
 
+    _fetch_tickets(ctx)
     inv = _inventory(ctx)
     write_json(ctx.path("qa/sources.json"), inv)
     for row in inv["sources"]:
@@ -165,12 +261,19 @@ def _gate(ctx: RunContext) -> list[str]:
         return ["qa/sources.json has no feature — pass --feature"]
     by_label = {r["label"]: r for r in inv["sources"]}
     out = []
-    for label in REQUIRED_LABELS:
-        row = by_label.get(label) or {}
-        if row.get("status") != "present":
-            out.append(f"{label} is {row.get('status', 'absent')} ({row.get('path') or 'no path given'}) — "
-                       f"a suite cannot be generated without it. Pass --{row.get('key', label.lower())} "
-                       f"or --rfc-run-dir pointing at a completed RFC run.")
+    # A source that was named but is not there (a typo, an empty file, an unfetched ticket) always stops the run:
+    # the operator meant to give it, and generating without it would be a quieter, worse suite.
+    for row in inv["sources"]:
+        if row.get("key") in ("prd", "rfc", *REQUIREMENT_KEYS) and row.get("path") and row.get("status") != "present":
+            out.append(f"{row['label']} is {row.get('status')} ({row['path']}) — fix the path or drop it")
+    if out:
+        return out
+    # The RFC is optional (O1-8): a suite needs something that says what to test — a PRD, a Jira ticket or a brief.
+    if not any(r.get("key") in REQUIREMENT_KEYS and r.get("status") == "present" for r in inv["sources"]):
+        prd = by_label.get("PRD") or {}
+        out.append(f"PRD is {prd.get('status', 'absent')} ({prd.get('path') or 'no path given'}) and there is no "
+                   f"Jira ticket or brief — a suite cannot be generated without one of them. Pass --prd, --jira "
+                   f"KEY or --brief TEXT (or --rfc-run-dir pointing at a completed RFC run).")
     return out
 
 

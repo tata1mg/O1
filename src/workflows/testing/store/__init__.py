@@ -60,8 +60,9 @@ class CaseStore(Protocol):
 
     name: str
 
-    def upsert_cases(self, feature: str, cases: list[dict]) -> dict:
-        """Create/update cases keyed on `(feature, extid)`.
+    def upsert_cases(self, feature: str, cases: list[dict], extra_tags: tuple[str, ...] = ()) -> dict:
+        """Create/update cases keyed on `(feature, extid)`. `extra_tags` are the suite-level tags (`source:`,
+        `jira:`) every case gets besides its own; managed, so a later suite without one removes it.
 
         -> {created, updated, unchanged, protected, protected_ids, total, backend, ...}. The four counts
         sum to total; `protected_ids` names the human-touched cases that were left as they were.

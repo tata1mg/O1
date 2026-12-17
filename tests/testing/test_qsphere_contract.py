@@ -27,6 +27,7 @@ from pathlib import Path
 
 import pytest
 import qsphere_worker as qs
+from test_pipeline import recipes  # noqa: F401,F811 — the suite's fake-engine recipes, as a fixture here too
 
 from harness import cli as harness_cli
 from harness import flags as flagmod
@@ -527,3 +528,32 @@ def test_nothing_o1_reads_is_named_like_what_qsphere_strips():
     pattern = re.compile(r"""(?:environ(?:\.get)?\(|getenv\(|environ\[)\s*["'](?:QSPHERE|WORKER_)""")
     hits = [str(p) for p in (REPO / "src").rglob("*.py") if pattern.search(p.read_text(errors="replace"))]
     assert hits == []
+
+
+# ---- after O1-8: the generate job with the PRD alone -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("with_rfc", [True, False])
+def test_the_generate_pipeline_runs_green_with_and_without_rfc_and_keeps_the_row_keys(tmp_path, ctx_factory,
+                                                                                    recipes, with_rfc):  # noqa: F811
+    """QSphere's generate pipeline (sources -> generate_cases -> render_xlsx) through the real runner, with the
+    PRD passed as the RFC (today's command) and with the PRD alone (after a pin bump)."""
+    from test_pipeline import FakeEngine
+
+    from rfc_agent.runner import run_pipeline
+    from workflows.testing import WORKFLOW
+
+    prd = tmp_path / "prd.md"
+    prd.write_text("# Labs cart\nREQ-1 the cart lists every added test.\n")
+    inputs = {"feature": FEATURE, "prd": str(prd), **({"rfc": str(prd)} if with_rfc else {})}
+    engine = FakeEngine(recipes)
+    ctx = ctx_factory(tmp_path / "run", inputs=inputs, engine=engine)
+    run_pipeline([WORKFLOW.stage(n) for n in ("sources", "generate_cases", "render_xlsx")], ctx)
+    rows = json.loads((ctx.run_dir / "qa" / "cases.json").read_text())
+    assert isinstance(rows, list) and rows
+    assert all(set(qs.GENERATE_ROW_KEYS) <= set(r) for r in rows)
+    assert ("There is NO RFC in this run" in engine.requests[0].prompt) is (not with_rfc)
+    manifest = json.loads((ctx.run_dir / "manifest.json").read_text())
+    assert {k: v["status"] for k, v in manifest.items() if isinstance(v, dict) and "status" in v} == \
+        dict.fromkeys(("sources", "generate_cases", "render_xlsx"), "ok")
+    assert qs.run_cost(ctx.run_dir) == 0.25                 # the fake engine's one call

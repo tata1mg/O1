@@ -102,7 +102,7 @@ def _conf_username() -> str:
 
 #: Tag prefixes the store owns and keeps in step with the suite. `extid:`/`feature:` never change for a case,
 #: and a tag with none of these prefixes is a person's, so it is left alone.
-MANAGED_TAG_PREFIXES = ("scenario:", "surface:", "exec:")
+MANAGED_TAG_PREFIXES = ("scenario:", "surface:", "exec:", "source:", "jira:")
 
 
 def _tag_diff(rpc, case_id, wanted: list[str]) -> tuple[list[str], list[str]]:
@@ -289,7 +289,7 @@ class KiwiCaseStore:
         return extid or f"KIWI-{case_id}", (*tags, *extra)
 
     # ---- CaseStore --------------------------------------------------------------------------------
-    def upsert_cases(self, feature: str, cases: list[dict]) -> dict:
+    def upsert_cases(self, feature: str, cases: list[dict], extra_tags: tuple[str, ...] = ()) -> dict:
         """Create/update `cases` under Product '<prefix><feature>' and its plan. Idempotent per extid.
 
         New cases are created PROPOSED and added to the plan. An existing case is updated only while no
@@ -351,7 +351,7 @@ class KiwiCaseStore:
             }
             found = [x for x in rpc.TestCase.filter({"tag__name": f"extid:{c['id']}"})
                      if x["id"] in feature_case_ids]
-            wanted = case_tags(c, feature)
+            wanted = case_tags(c, feature, extra_tags)
             stale, missing = [], wanted
             if not found:
                 # Status is set on create and never again: test_agent re-confirmed every case after

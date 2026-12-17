@@ -26,13 +26,18 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .._io import atomic_write_text, load_json_strict, locked
-from ..schema import case_tags, render_text
+from ..schema import SUITE_TAG_PREFIXES, case_tags, render_text
 from . import Case, Run, check_scope
 
 
 def _slug(s: str) -> str:
     """A filesystem-safe stem. Feature keys are Jira-ish, but a slash would escape the store."""
     return re.sub(r"[^A-Za-z0-9._-]+", "_", s).strip("_") or "unnamed"
+
+
+def _suite_tags(tags) -> list[str]:
+    """The suite-level tags among `tags`, sorted — what decides whether only the suite's labels changed."""
+    return sorted(t for t in tags or () if t.startswith(SUITE_TAG_PREFIXES))
 
 
 class JsonCaseStore:
@@ -60,7 +65,7 @@ class JsonCaseStore:
         atomic_write_text(path, json.dumps(data, indent=2, sort_keys=True) + "\n")
 
     # ---- CaseStore ------------------------------------------------------------------------------
-    def upsert_cases(self, feature: str, cases: list[dict]) -> dict:
+    def upsert_cases(self, feature: str, cases: list[dict], extra_tags: tuple[str, ...] = ()) -> dict:
         if not cases:
             return {"created": 0, "updated": 0, "total": 0, "backend": self.name,
                     "feature": feature, "error": "no cases supplied"}
@@ -76,7 +81,7 @@ class JsonCaseStore:
                 row = stored.get(extid)
                 if row is None:
                     created += 1
-                elif row.get("case") == c:
+                elif row.get("case") == c and _suite_tags(row.get("tags")) == _suite_tags(extra_tags):
                     unchanged += 1
                     continue
                 elif row.get("status") != self.upload_status:
@@ -93,7 +98,7 @@ class JsonCaseStore:
                     # The approval signal is the case status, so the executor needs no permission model
                     # of its own. PROPOSED unless an offline run asked for CONFIRMED.
                     "status": self.upload_status,
-                    "tags": case_tags(c, feature),
+                    "tags": case_tags(c, feature, extra_tags),
                     "summary": f"[{extid}] {c.get('title', '')}".strip(),
                 }
             self._write(path, stored)

@@ -59,14 +59,22 @@ def test_an_explicit_path_overrides_the_rfc_run_dir(ctx, tmp_path):
     assert next(r for r in inv["sources"] if r["label"] == "PRD")["path"] == str(mine)
 
 
-def test_the_gate_fails_when_the_prd_or_rfc_is_missing(ctx, tmp_path):
+def test_the_gate_needs_a_requirement_source_and_the_rfc_is_optional(ctx, tmp_path):
+    """O1-8 reversed the old PRD+RFC rule: a PRD alone is enough (its run is marked `grounding: no-rfc`), and an
+    RFC with nothing that states what to test is not."""
     only_prd = tmp_path / "prd.md"
     only_prd.write_text("# PRD\n")
     ctx.inputs["prd"] = str(only_prd)
     _, failures = run_stage(sources.STAGE, ctx)
+    assert failures == []
+    assert json.loads(ctx.path("qa/sources.json").read_text())["grounding"] == "no-rfc"
+
+    only_rfc = tmp_path / "rfc.md"
+    only_rfc.write_text("# RFC\n")
+    ctx.inputs.update({"prd": None, "rfc": str(only_rfc)})
+    _, failures = run_stage(sources.STAGE, ctx)
     assert len(failures) == 1
-    assert failures[0].startswith("RFC is blocked")
-    assert "--rfc-run-dir" in failures[0]
+    assert failures[0].startswith("PRD is blocked") and "--jira" in failures[0] and "--rfc-run-dir" in failures[0]
 
 
 def test_an_empty_source_file_is_blocked_not_present(ctx, tmp_path):

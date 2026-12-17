@@ -159,6 +159,27 @@ def check_sources(feature: str, rfc_run_dir: str | None, overrides: dict) -> lis
         else:
             fix = f"pass --{key.replace('_', '-')} <file>" if key != "figma" else ""
             out.append(_check(key, missing_level, f"{label}: {missing_msg}", fix))
+    return _relax_for_text_sources(out, overrides)
+
+
+def _relax_for_text_sources(out: list[dict], overrides: dict) -> list[dict]:
+    """O1-8: the RFC is optional, and a Jira ticket or a brief can stand in for the PRD. When something says what to
+    test, a missing RFC (and a missing PRD beside a ticket or brief) is a warning, not a stop — the `sources` gate
+    makes the same call. A path that was given and is not there still fails: that is a typo, not a choice."""
+    text = [k for k in ("jira", "brief") if str(overrides.get(k) or "").strip()]
+    for k in text:
+        out.append(_check(k, "ok", f"{'Jira' if k == 'jira' else 'Brief'}: {overrides[k]}"))
+    by = {c["id"]: c for c in out}
+    prd_ok = by.get("prd", {}).get("level") == "ok"
+    if not (prd_ok or text):
+        return out
+    for key, msg in (("rfc", "RFC: not supplied — the suite is generated from the PRD / Jira / brief alone, every "
+                             "detail they do not state is marked ASSUMED:, and web cases run through ui-agent"),
+                     ("prd", "PRD: not supplied — the suite is generated from the Jira ticket(s) / brief")):
+        row = by.get(key)
+        if row and row["level"] == "fail" and not overrides.get(key) and (key == "rfc" or text):
+            row.pop("kind", None)
+            row.update(_check(key, "warn", msg, row.get("fix", "")))
     return out
 
 
@@ -666,7 +687,7 @@ def main(argv: list[str] | None = None) -> int:
     c = sub.add_parser("check")
     c.add_argument("--feature", default="")
     c.add_argument("--rfc-run-dir")
-    for key in ("prd", "rfc", "contract", "plan", "figma", "test-data", "ui-login"):
+    for key in ("prd", "rfc", "contract", "plan", "figma", "test-data", "ui-login", "jira", "brief"):
         c.add_argument(f"--{key}")
     c.add_argument("--no-network", action="store_true")
     c.add_argument("--engine", default="", help="the engine the agents run on (axon: skip the claude CLI check)")
@@ -770,7 +791,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(row_line(row))
             print(footer(verdict))
         return 0 if verdict["ok"] else 1
-    overrides = {k: getattr(args, k) for k in ("prd", "rfc", "contract", "plan", "figma", "test_data", "ui_login")}
+    overrides = {k: getattr(args, k) for k in ("prd", "rfc", "contract", "plan", "figma", "test_data", "ui_login",
+                                                "jira", "brief")}
     verdict = check(args.feature, args.rfc_run_dir, overrides, network=not args.no_network, engine=args.engine)
     if args.json:
         print(json.dumps(verdict, indent=2))

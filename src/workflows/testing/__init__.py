@@ -122,8 +122,12 @@ def add_inputs(parser) -> None:
                         "out/contract.md, out/detail/plan.md and raw/figma.md from it — the NORMALIZED "
                         "local copies, never the original URLs (a URL made the generator stop mid-run to "
                         "ask for MCP permissions; measured 2026-08-11).")
-    g.add_argument("--prd", help="PRD file, overriding --rfc-run-dir's raw/prd.md.")
-    g.add_argument("--rfc", help="RFC file, overriding --rfc-run-dir's out/rfc.md.")
+    g.add_argument("--prd", help="PRD file, overriding --rfc-run-dir's raw/prd.md. With no RFC the suite is "
+                                 "generated from the PRD (and any --jira / --brief) alone.")
+    g.add_argument("--rfc", help="RFC file, overriding --rfc-run-dir's out/rfc.md. Optional.")
+    g.add_argument("--jira", help="Jira key(s), comma-separated (CWB-1831,CWB-1832): each ticket is fetched byte-exact "
+                                  "through rfc-agent Scope's Atlassian session and becomes a source.")
+    g.add_argument("--brief", help="A short text saying what to test, kept verbatim as a source.")
     g.add_argument("--contract", help="API contract file. The only source with exact routes.")
     g.add_argument("--plan", help="Implementation plan file (its CHANGE blocks carry `verify:` lines).")
     g.add_argument("--figma", help="Figma export/markdown file.")
@@ -157,7 +161,7 @@ def add_inputs(parser) -> None:
 
 def resolve_inputs(args) -> dict:
     """argparse Namespace -> RunContext.inputs. Only this workflow's vocabulary."""
-    keys = ("feature", "rfc_run_dir", "prd", "rfc", "contract", "plan", "figma", "test_data",
+    keys = ("feature", "rfc_run_dir", "prd", "rfc", "jira", "brief", "contract", "plan", "figma", "test_data",
             "curl", "env", "build", "route_map", "from_cases", "base_url", "ui_auth", "ui_login", "maestro_report",
             "maestro_flows", "maestro_map", "maestro_blocked")
     return {k: getattr(args, k, None) for k in keys}
