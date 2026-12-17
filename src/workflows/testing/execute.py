@@ -45,6 +45,7 @@ if __package__ in (None, ""):  # run as a script: make `workflows.testing` impor
 
 from harness.cli_errors import FriendlyParser
 from workflows.testing.preflight import load_config, resolved_flags  # noqa: E402
+from workflows.testing.store import launched_by_qsphere  # noqa: E402
 
 PROJECT = Path(__file__).resolve().parents[3]
 KINDS = {"web": (("derive_ui", "execute_web"), "testing.execute_web", "qa/ui/results.json"),
@@ -116,7 +117,8 @@ def command(kind: str, run_dir: Path, *, env: str = "", build: str = "", headed:
             browser: str = "", read_only: bool = False, parallel: int = 0, production: bool = False,
             test_account: bool = False, untagged: str = "", android_mode: str = "", app_variant: str = "",
             devices: str = "", maestro_repo: str = "", device_roles: str = "", allow: str = "",
-            include_manual: bool = False, ids: list[str] | None = None) -> list[str]:
+            include_manual: bool = False, ids: list[str] | None = None,
+            sets: list[str] | None = None) -> list[str]:
     """The harness command line for one kind, or SystemExit naming what is missing."""
     stages, enable, results = KINDS[kind]
     if kind == "web" and only_existing:
@@ -196,6 +198,11 @@ def command(kind: str, run_dir: Path, *, env: str = "", build: str = "", headed:
         cmd += ["--set", f"testing.maestro_repo={Path(maestro_repo).expanduser()}"]
     # QSphere's flow / attempt / job ids (O1-7), passed on as the harness's own flags
     cmd += list(ids or ())
+    # F3: QSphere seeds the cases into <run dir>/store and reads results from there, so a run it started always
+    # uses the JSON store, whatever TESTING.storage says in this machine's config.json (kiwi on a /test machine).
+    # store.get_store enforces it in every process; the flag also makes the launched command say so.
+    if launched_by_qsphere():
+        cmd += ["--set", "testing.storage=json"]
     if kind == "android":
         if android_mode:
             cmd += ["--set", f"testing.android_mode={android_mode}"]
@@ -205,6 +212,10 @@ def command(kind: str, run_dir: Path, *, env: str = "", build: str = "", headed:
             cmd += ["--enable", "testing.agent_production"]
             if test_account:
                 cmd += ["--enable", "testing.agent_test_account"]
+    # F1: the caller's own `--set NAME=VALUE`, passed on as they are and last, so on a clash the caller's value
+    # wins. Names are not checked here: the harness refuses an unknown flag with its own message.
+    for item in sets or ():
+        cmd += ["--set", item]
     return cmd
 
 
@@ -556,6 +567,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--device-roles", default="",
                     help="android: serial=role,... — guest, an account profile (kept signed in) or pool")
     ap.add_argument("--maestro-repo", default="", help="android: the maestro-automation checkout")
+    ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE", dest="sets",
+                    help="a harness flag for every launch, e.g. testing.ui_device= (repeatable; the harness "
+                         "checks the name)")
     from workflows.testing import add_qsphere_ids, qsphere_id_args
 
     add_qsphere_ids(ap)
@@ -614,7 +628,8 @@ def main(argv: list[str] | None = None) -> int:
                       else test_account,
                       untagged=args.untagged, android_mode=args.android_mode, app_variant=args.app_variant,
                       devices=args.devices, maestro_repo=args.maestro_repo, device_roles=args.device_roles,
-                      allow=args.allow, include_manual=args.include_manual, ids=qsphere_id_args(args))
+                      allow=args.allow, include_manual=args.include_manual, ids=qsphere_id_args(args),
+                      sets=args.sets)
         print(" ".join(shlex.quote(c) for c in cmd), flush=True)
         if not args.print_only:
             log = run_dir / "logs" / f"run.{kind}.out"  # one log per launch, as /test-agent:test writes them

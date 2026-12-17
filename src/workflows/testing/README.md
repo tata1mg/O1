@@ -329,7 +329,7 @@ a change here reaches QSphere only after it merges to `main` *and* QSphere bumps
 `tests/testing/test_qsphere_contract.py` checks every item below against O1's real parsers, store and stages,
 using QSphere-shaped inputs. `tests/testing/qsphere_worker.py` holds the worker's command builders and readers,
 copied verbatim from QSphere `d2f790f`. A change that breaks one of these breaks QSphere. A contract item O1 does
-not meet today is a strict `xfail` named after its finding (F1–F4).
+does not meet is a strict `xfail` named after its finding: only F2, which stays open by design.
 `tests/testing/test_qsphere_smoke.py` runs the worker's exact command lines as subprocesses on the replay
 engine. Each run gets a sandboxed `HOME`, a local Langfuse stand-in, and no device tools on `PATH`.
 
@@ -339,17 +339,21 @@ engine. Each run gets a sandboxed `HOME`, a local Langfuse stand-in, and no devi
 | Reads `R/qa/cases.json` (a list; at most 300 rows) | Each row has `id title priority surface precondition steps test_data expected execution module scenario_id`. The `generate_cases` gate enforces these keys |
 | **Seed:** `JsonCaseStore(R/store, upload_status="CONFIRMED").upsert_cases(F, rows)`, then appends `account:<profile>` to `data[extid]["tags"]` in the file at `summary["path"]`. It also writes `R/qa/sources.json` = `{feature, rfc_run_dir: "", sources: [], origin: "qsphere"}` | The summary carries `path`. The file is a dict keyed by extid, and each entry has a `tags` list. The executors' JSON store is `R/store`. `account:<profile>` is the profile `execute_app` signs the device in with (`app_agent.profile_of`) |
 | **Android:** `python -m workflows.testing.execute android --run-dir R --env E --android-mode agent --app-variant debug\|dev-release\|prod --engine axon [--maestro-repo M] [--production --test-account]` | Parses. Writes `qa/android/results.json` `results[]` with `extid status reason cause`, `qa/android/<extid>/verdict.json`, and `qa/android/<extid>/draft.yaml` for a PASS |
-| **Web:** `… execute ui-agent --platform web --run-dir R --env E --build B --base-url U --hosts H --set testing.ui_device=<Pixel 7\|""> --engine axon [--ui-auth S]` | **F1:** `execute` has no `--set`, so this command is rejected today. Without `--set`, it writes `qa/agent/results.json` and `qa/agent/<extid>/verdict.json` as above |
+| **Web:** `… execute ui-agent --platform web --run-dir R --env E --build B --base-url U --hosts H --set testing.ui_device=<Pixel 7\|""> --engine axon [--ui-auth S]` | **F1 (fixed in O1):** `execute` takes `--set NAME=VALUE` (repeatable) and passes it to every harness launch, after its own flags, so the caller's value wins. `execute` does not check the name; the harness refuses an unknown one. It writes `qa/agent/results.json` and `qa/agent/<extid>/verdict.json` as above |
 | Live progress: the `qa/<android\|agent>/<extid>/` folders, and `verdict.json` `status`/`verdict`/`result` = PASS, FAIL, BLOCKED or ERROR | Kept |
 | **Convert:** `… execute convert --run-dir R --engine axon --app-variant V [--maestro-repo M]` (no `--env`), then reads `qa/android/conversions.json` | Takes `--env` from the Android run's `qa/android/results.json` in the same folder (on its own it stops with "missing --env"). `results[]` has `extid`, `state` (green, stuck or rejected), `flow` and, when it is not green, `why` |
 | **Review:** a folder with `qa/sources/prd.md`, `qa/sources.json` (`origin: "qsphere"`, one PRD row), `qa/cases.json` and `qa/scenarios.json`; runs `python -m workflows.testing.evaluation --run-dir R --engine axon` | Accepted. Writes `qa/eval.json` and `qa/eval.mechanical.json` |
 | Cost: the sum of `cost_usd_total` (else `cost_usd`) over the `manifest.json` entries that have a `status` | Kept (the same sum as `runner.run_totals`) |
 | Progress: the last line of `logs/activity.log`, with its `[time] [label]` prefixes removed | Kept |
-| Environment: removes `QSPHERE*` and `WORKER_*`. Sets `O1_LAUNCHER=qsphere`, `TASK`, and `HARNESS_AXON_MODELS` (JSON, the `axon.models` flag). Expects Langfuse keys in the environment or in `config.json` | O1 reads nothing named `QSPHERE*` or `WORKER_*`. `HARNESS_AXON_MODELS` is the axon model map. **F4:** QSphere also accepts a flat `"LANGFUSE.PUBLIC_KEY"` key, which O1 does not read |
-| Reviewer notes: written between `<!-- qsphere:begin -->` and `<!-- qsphere:end -->` in `~/.config/rfc-agent/memory/generate_cases.md` and `evaluate.md` for the length of a job | `rfc_agent.memory.load_notes` reads them. **F2:** the testing stages never add memory notes to their prompts, so the notes have no effect today |
+| Environment: removes `QSPHERE*` and `WORKER_*`. Sets `O1_LAUNCHER=qsphere`, `TASK`, and `HARNESS_AXON_MODELS` (JSON, the `axon.models` flag). Expects Langfuse keys in the environment or in `config.json` | O1 reads nothing named `QSPHERE*` or `WORKER_*`. `HARNESS_AXON_MODELS` is the axon model map. **F4 (fixed in O1):** QSphere also accepts a flat `"LANGFUSE.PUBLIC_KEY"` key; `Config.get` reads that spelling when the nested `LANGFUSE.PUBLIC_KEY` is absent (the nested form wins) |
+| Reviewer notes: written between `<!-- qsphere:begin -->` and `<!-- qsphere:end -->` in `~/.config/rfc-agent/memory/generate_cases.md` and `evaluate.md` for the length of a job | `rfc_agent.memory.load_notes` reads them. **F2 (open by design):** memory notes are an rfc-agent feature only. The testing stages never add them to their prompts, so QSphere's reviewer notes have no effect in O1 |
 
-**F3:** `execute` never sets `testing.storage`. On a machine whose `config.json` has `TESTING.storage=kiwi`,
-the executors read Kiwi, not the store QSphere seeded.
+**F3 (fixed in O1):** in a process QSphere started (`O1_LAUNCHER=qsphere`, which the worker sets on every O1
+process), `store.get_store` always returns the JSON store at `<run dir>/store`, whatever `TESTING.storage` in
+`config.json` or a `--set` says, so nothing QSphere starts reads or writes Kiwi. `execute` also adds
+`--set testing.storage=json` to the commands it launches, so the logged command line says so. A person's own runs
+still follow `config.json`. The worker can also set `HARNESS_TESTING_STORAGE=json` itself, which works on O1 commits
+without this fix.
 
 ## Inputs
 

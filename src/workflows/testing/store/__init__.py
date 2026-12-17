@@ -19,6 +19,7 @@ The read/write rules the protocol carries, because downstream depends on them:
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol, runtime_checkable
@@ -138,9 +139,22 @@ def check_scope(scope: str) -> None:
         raise ValueError(f"scope must be one of {', '.join(ATTACH_SCOPES)}, not {scope!r}")
 
 
+#: `O1_LAUNCHER` value QSphere's worker sets on every O1 process it starts (harness.cli.QSPHERE_LAUNCHER).
+QSPHERE_LAUNCHER = "qsphere"
+
+
+def launched_by_qsphere() -> bool:
+    """True in a process QSphere's worker started. QSphere seeds the cases into `<run dir>/store` and reads the
+    results back from there, so such a run always uses the JSON store (F3)."""
+    return os.environ.get("O1_LAUNCHER") == QSPHERE_LAUNCHER
+
+
 def get_store(ctx) -> CaseStore:
-    """Resolve the backend from flag `testing.storage`. Kiwi's deps are imported only if chosen."""
-    backend = ctx.flag("testing.storage", "json")
+    """Resolve the backend from flag `testing.storage`. Kiwi's deps are imported only if chosen.
+
+    A run QSphere started (`O1_LAUNCHER=qsphere`) always gets the JSON store, whatever `config.json` or a `--set`
+    says: QSphere is the case store for that run, and nothing it starts may read or write Kiwi."""
+    backend = "json" if launched_by_qsphere() else ctx.flag("testing.storage", "json")
     upload_status = str(ctx.flag("testing.upload_status", "PROPOSED"))
     if upload_status not in UPLOAD_STATUSES:
         raise PipelineConfigError(f"testing.upload_status={upload_status!r}; known: {list(UPLOAD_STATUSES)}")

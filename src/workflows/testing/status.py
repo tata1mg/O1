@@ -72,8 +72,23 @@ def cases_summary(run_dir: Path) -> dict:
     cases = _load(run_dir / "qa/cases.json", []) or []
     cases = [c for c in cases if isinstance(c, dict)]
     count = lambda key: dict(Counter(str(c.get(key) or "?") for c in cases).most_common())  # noqa: E731
+    # `assumed`: cases a no-RFC generation marked as resting on a guess (`qa_comment` starts "ASSUMED:")
+    assumed = sum(1 for c in cases if str(c.get("qa_comment") or "").lstrip().upper().startswith("ASSUMED:"))
     return {"total": len(cases), "execution": count("execution"), "surface": count("surface"),
-            "priority": count("priority"), "modules": len({c.get("module") for c in cases})}
+            "priority": count("priority"), "modules": len({c.get("module") for c in cases}), "assumed": assumed}
+
+
+def origin_summary(run_dir: Path) -> dict:
+    """Where the suite came from: `origin` (kiwi-direct, qsphere, or "" for a generated run), `grounding`
+    ("no-rfc" for a suite generated without an RFC, else "rfc"), the source kinds present and the Jira keys."""
+    from .stages.sources import jira_keys_of, no_rfc
+
+    inv = _load(run_dir / "qa/sources.json", {}) or {}
+    inv = inv if isinstance(inv, dict) else {}
+    present = [str(r.get("key")) for r in inv.get("sources") or []
+               if isinstance(r, dict) and r.get("status") == "present"]
+    return {"origin": str(inv.get("origin") or ""), "grounding": "no-rfc" if no_rfc(inv) else "rfc",
+            "sources": present, "jira": jira_keys_of(inv)}
 
 
 def eval_summary(run_dir: Path) -> dict | None:
@@ -105,6 +120,8 @@ def prerequisites_summary(run_dir: Path) -> dict | None:
     def unknown(item: dict) -> bool:
         return str(item.get("how_to_create", "")).lower().startswith("unknown")
 
+    if doc.get("skipped"):
+        return {"skipped": str(doc["skipped"]), "md": str(run_dir / "qa/prerequisites.md")}
     fixtures = [f for f in doc.get("fixtures") or [] if isinstance(f, dict)]
     # The likeliest first-run blockers: the fixtures the most cases need, ones nobody knows how to create first.
     blockers = sorted(fixtures, key=lambda f: (-len(f.get("used_by") or []), not unknown(f)))[:3]
@@ -315,7 +332,8 @@ def report(run_dir: Path, *, kiwi: bool = False) -> dict:
     feature = _feature(run_dir)
     out = {
         "run_dir": str(run_dir), "feature": feature, "stages": st, "next": next_step(st, store),
-        "cases": cases_summary(run_dir), "eval": eval_summary(run_dir), "store": store,
+        "source": origin_summary(run_dir), "cases": cases_summary(run_dir), "eval": eval_summary(run_dir),
+        "store": store,
         "prerequisites": prerequisites_summary(run_dir), "test_data_supplied": test_data_supplied(run_dir),
         "results": results_summary(run_dir),
         "results_web": results_summary(run_dir, RESULTS["web"]),

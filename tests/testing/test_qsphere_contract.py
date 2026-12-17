@@ -10,10 +10,12 @@ needs and marked `xfail(strict=True)` with the finding id, so the suite stays gr
 day O1 meets it the xfail turns into a failure telling whoever fixed it to drop the marker. Findings (see the
 README's "QSphere contract"):
 
-  F1  `execute ui-agent` has no `--set`, so QSphere's web command (`--set testing.ui_device=…`) is rejected.
-  F2  The testing stages do not read `~/.config/rfc-agent/memory/<stage>.md`; QSphere's reviewer notes do nothing.
-  F3  `execute` never pins `testing.storage=json`; a machine whose config says kiwi ignores QSphere's seeded store.
-  F4  A flat `"LANGFUSE.PUBLIC_KEY"` key in config.json counts as configured for QSphere, but O1 does not read it.
+  F1  (fixed) `execute` takes `--set NAME=VALUE` and passes it to the harness, so QSphere's web command parses.
+  F2  (by design, stays open) The testing stages do not read `~/.config/rfc-agent/memory/<stage>.md`; memory notes
+      are an rfc-agent feature only, so QSphere's reviewer notes do nothing in O1.
+  F3  (fixed) a run QSphere started (`O1_LAUNCHER=qsphere`) always gets the JSON store (`store.get_store`), and
+      `execute` pins `testing.storage=json`, so a machine whose config says kiwi still uses QSphere's seeded store.
+  F4  (fixed) `Config.get` also reads a flat `"LANGFUSE.PUBLIC_KEY"` key; the nested form wins when both exist.
 """
 
 from __future__ import annotations
@@ -174,8 +176,6 @@ def test_the_web_execute_command_without_set_launches_the_browser_agent(tmp_path
     assert "testing.agent_hosts=staging.example.test" in args.set
 
 
-@pytest.mark.xfail(strict=True, reason="F1: `python -m workflows.testing.execute` has no --set, so QSphere's web "
-                                       "command (`--set testing.ui_device=…`) stops at argument parsing")
 @pytest.mark.parametrize("mobile", [False, True])
 def test_the_web_execute_command_parses_as_qsphere_builds_it(tmp_path, capsys, no_config, mobile):
     run = tmp_path / "run"
@@ -234,10 +234,11 @@ def test_the_account_tag_is_the_profile_the_android_executor_signs_in_with(tmp_p
     assert {c.extid for c in ui_agent.select_cases(store, FEATURE)} == {WEB1, WEB2}
 
 
-@pytest.mark.xfail(strict=True, reason="F3: `execute` does not pin testing.storage=json; a machine whose "
-                                       "config.json has TESTING.storage=kiwi reads Kiwi, not QSphere's seeded store")
 def test_the_executor_uses_the_seeded_json_store_whatever_the_machine_config_says(tmp_path, capsys, monkeypatch):
+    """F3, fixed on O1's side: a run QSphere started pins testing.storage=json even when config.json says kiwi."""
     from workflows.testing.preflight import resolved_flags
+
+    monkeypatch.setenv("O1_LAUNCHER", "qsphere")  # the worker sets it on every O1 process
 
     class Cfg:
         def get(self, key, default=None):
@@ -250,6 +251,16 @@ def test_the_executor_uses_the_seeded_json_store_whatever_the_machine_config_say
     args = harness_args(printed_harness_command(execute.main, argv, capsys))
     pinned = "testing.storage=json" in (args.set or [])
     assert pinned or resolved_flags(Cfg()).get("testing.storage") == "json"
+
+
+def test_a_person_s_execute_still_follows_the_machine_config(tmp_path, capsys, monkeypatch):
+    """The F3 pin applies only to QSphere's runs: `/test` on a Kiwi machine keeps using Kiwi."""
+    monkeypatch.delenv("O1_LAUNCHER", raising=False)
+    run = tmp_path / "run"
+    seed(run, qsphere_rows())
+    argv = qs.strip_uv(qs.run_command(HOME, run, "android", "staging", tmp_path / "maestro", "debug"))[1]
+    args = harness_args(printed_harness_command(execute.main, argv, capsys))
+    assert "testing.storage=json" not in (args.set or [])
 
 
 # ---- 3. generate output ----------------------------------------------------------------------------------------
@@ -469,9 +480,9 @@ def test_qsphere_memory_notes_reach_o1s_memory_reader(memory_dir):
         assert "empty-cart message" in load_notes(stage)
 
 
-@pytest.mark.xfail(strict=True, reason="F2: the testing stages build their prompt with stage.build_prompt only "
-                                       "(stages.run_engine_stage); memory notes are added by rfc_agent's "
-                                       "assemble_prompt, which testing stages never call")
+@pytest.mark.xfail(strict=True, reason="F2, by design: memory notes are an rfc-agent feature only. The testing "
+                                       "stages build their prompt with stage.build_prompt (stages.run_engine_stage) "
+                                       "and never add notes, so QSphere's reviewer notes have no effect in O1")
 @pytest.mark.parametrize("stage_name", qs.MEMORY_STAGES)
 def test_qsphere_memory_notes_reach_the_testing_stage_prompt(memory_dir, sourced_ctx, stage_name):
     from test_pipeline import FakeEngine, eval_json
@@ -507,8 +518,6 @@ def test_langfuse_keys_are_found_in_the_config_file_or_the_environment(tmp_path,
     assert (cfg.get("LANGFUSE.PUBLIC_KEY"), cfg.get("LANGFUSE.SECRET_KEY")) == ("pk-env", "sk-env")
 
 
-@pytest.mark.xfail(strict=True, reason="F4: QSphere's tracing check accepts a flat 'LANGFUSE.PUBLIC_KEY' key in "
-                                       "config.json; O1's Config reads only the nested LANGFUSE.PUBLIC_KEY")
 def test_a_flat_langfuse_key_counts_for_o1_as_it_does_for_qsphere(tmp_path, monkeypatch):
     from rfc_agent.config import Config
 
@@ -557,3 +566,67 @@ def test_the_generate_pipeline_runs_green_with_and_without_rfc_and_keeps_the_row
     assert {k: v["status"] for k, v in manifest.items() if isinstance(v, dict) and "status" in v} == \
         dict.fromkeys(("sources", "generate_cases", "render_xlsx"), "ok")
     assert qs.run_cost(ctx.run_dir) == 0.25                 # the fake engine's one call
+
+
+# ---- O1-side fixes: F1 (--set), F3 (JSON store under QSphere), F4 (flat config keys) -----------------------------
+
+
+def test_execute_passes_every_set_on_last_so_the_caller_wins(tmp_path, capsys, no_config, monkeypatch):
+    """F1: `--set` is passed on unchanged and after execute's own flags; the harness keeps the last value."""
+    monkeypatch.delenv("O1_LAUNCHER", raising=False)
+    run = tmp_path / "run"
+    seed(run, qsphere_rows())
+    argv = ["ui-agent", "--platform", "web", "--run-dir", str(run), "--env", "staging", "--build", "b1",
+            "--hosts", "staging.example.test", "--set", "testing.agent_hosts=other.example.test",
+            "--set", "testing.ui_device="]
+    line = printed_harness_command(execute.main, argv, capsys)
+    args = harness_args(line)
+    assert args.set[-2:] == ["testing.agent_hosts=other.example.test", "testing.ui_device="]
+    assert harness_cli.cli_sets(args)["testing.agent_hosts"] == "other.example.test"
+
+
+def test_execute_leaves_checking_a_set_name_to_the_harness(tmp_path, capsys, no_config, monkeypatch):
+    """F1: execute does not keep its own list of flag names; an unknown one reaches the harness, which refuses it."""
+    monkeypatch.delenv("O1_LAUNCHER", raising=False)
+    run = tmp_path / "run"
+    seed(run, qsphere_rows())
+    argv = qs.strip_uv(qs.run_command(HOME, run, "android", "staging", tmp_path / "maestro", "debug"))[1]
+    args = harness_args(printed_harness_command(execute.main, [*argv, "--set", "testing.no_such_flag=1"], capsys))
+    assert "testing.no_such_flag=1" in args.set
+    harness_cli.load_registries()
+    with pytest.raises(ValueError):
+        flagmod.resolve(cli_sets=harness_cli.cli_sets(args), env={})
+
+
+@pytest.mark.parametrize("asked", ["kiwi", None])
+def test_a_qsphere_process_always_gets_the_json_store(tmp_path, ctx_factory, monkeypatch, asked):
+    """F3: under O1_LAUNCHER=qsphere the store is JSON even when the flags (config.json or --set) say kiwi."""
+    from workflows.testing.store import get_store
+    from workflows.testing.store.json_store import JsonCaseStore
+
+    monkeypatch.setenv("O1_LAUNCHER", "qsphere")
+    flags = {"testing.storage": asked} if asked else {}
+    store = get_store(ctx_factory(tmp_path / "run", inputs={"feature": FEATURE}, flags=flags))
+    assert isinstance(store, JsonCaseStore) and Path(store.root) == tmp_path / "run" / "store"
+
+
+def test_outside_qsphere_the_storage_flag_still_decides(tmp_path, ctx_factory, monkeypatch):
+    from workflows.testing.store import get_store
+
+    monkeypatch.delenv("O1_LAUNCHER", raising=False)
+    with pytest.raises(ValueError, match="unknown testing.storage"):
+        get_store(ctx_factory(tmp_path / "run", flags={"testing.storage": "nope"}))
+
+
+def test_the_nested_langfuse_key_wins_over_the_flat_one(tmp_path, monkeypatch):
+    """F4: the flat spelling is a fallback only."""
+    from rfc_agent.config import Config
+
+    for var in ("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    local = tmp_path / "config.json"
+    local.write_text(json.dumps({"LANGFUSE": {"PUBLIC_KEY": "nested"}, "LANGFUSE.PUBLIC_KEY": "flat",
+                                 "LANGFUSE.SECRET_KEY": "flat-sk"}))
+    cfg = Config(local=local)
+    assert cfg.get("LANGFUSE.PUBLIC_KEY") == "nested" and cfg.get("LANGFUSE.SECRET_KEY") == "flat-sk"
+    assert cfg.get("LANGFUSE.HOST", "dflt") == "dflt"

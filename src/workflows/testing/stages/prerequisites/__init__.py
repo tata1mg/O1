@@ -20,7 +20,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from harness.contracts import RunContext, Stage
+from harness.contracts import RunContext, Stage, StageResult
 
 from ... import prereqs
 from .. import feature_of, guidance_note, read_json, read_json_gated, run_engine_stage, write_json
@@ -32,6 +32,10 @@ FACTS_OUT = "qa/prerequisites.facts.json"
 DOC_OUT = "qa/prerequisites.json"
 MD_OUT = "qa/prerequisites.md"
 TEMPLATE_OUT = "qa/test_data.template.yaml"
+#: Why a suite generated without an RFC gets no prerequisites list: the stage reads the implementation plan and
+#: the contract, and without them it could only list guesses as things to deploy.
+NO_RFC_REASON = ("skipped: the suite was generated without an RFC, so there is no implementation plan to read "
+                 "the prerequisites from")
 
 
 def _sources(ctx: RunContext) -> dict[str, dict]:
@@ -96,12 +100,28 @@ def _build_prompt(ctx: RunContext) -> str:
 
 
 def _engine(stage: Stage, ctx: RunContext):
+    from ..sources import no_rfc
+
     # Facts first, in this process: the prompt quotes them and the gate needs them on disk.
     facts = _facts(ctx)
     write_json(ctx.path(FACTS_OUT), facts)
+    if no_rfc(read_json(ctx.path("qa/sources.json"), {}) or {}):
+        return _skip(ctx)
     result = run_engine_stage(stage, ctx, SKILL_PATH)
     _render(ctx, facts)
     return result
+
+
+def _skip(ctx: RunContext) -> StageResult:
+    """A no-RFC suite: no model call. The outputs say why, so the gate, `status` and a reader all see it."""
+    from rfc_agent import decisions
+
+    write_json(ctx.path(DOC_OUT), {"skipped": NO_RFC_REASON})
+    ctx.path(MD_OUT).write_text(f"# Prerequisites — {feature_of(ctx)}\n\n{NO_RFC_REASON[0].upper()}"
+                                f"{NO_RFC_REASON[1:]}.\n", encoding="utf-8")
+    ctx.path(TEMPLATE_OUT).write_text(f"# {NO_RFC_REASON}\n", encoding="utf-8")
+    decisions.record(ctx, "prerequisites", "prerequisites_skipped", why=NO_RFC_REASON)
+    return StageResult(final_text=NO_RFC_REASON, engine_desc="python")
 
 
 def _render(ctx: RunContext, facts: dict) -> None:
@@ -127,6 +147,8 @@ def _gate(ctx: RunContext) -> list[str]:
     facts, bad = read_json_gated(ctx.path(FACTS_OUT), expect=dict)
     if bad:
         return bad
+    if doc.get("skipped"):  # a no-RFC suite (see _skip): only the files must be there
+        return [f"{rel} was not written" for rel in (MD_OUT, TEMPLATE_OUT) if not ctx.path(rel).exists()]
     cases = read_json(ctx.path("qa/cases.json"), []) or []
     out = prereqs.validate(doc, cases, facts)
     out += [f"{rel} was not rendered" for rel in (MD_OUT, TEMPLATE_OUT) if not ctx.path(rel).exists()]

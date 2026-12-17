@@ -310,3 +310,46 @@ def test_harness_run_testing_takes_jira_and_brief():
     inputs = resolve_inputs(args)
     assert inputs["jira"] == "CWB-1,CWB-2" and inputs["brief"] == "cancel journey"
     assert inputs["prd"] is None and inputs["rfc"] is None
+
+
+# ---- prerequisites and status on a no-RFC suite ---------------------------------------------------------------------
+
+
+def test_a_no_rfc_suite_skips_prerequisites_without_a_model_call(ctx, clean_cases):
+    from workflows.testing.stages import prerequisites as prereq
+
+    ctx.inputs["brief"] = "the cart page"
+    run_sources(ctx)
+    write_json(ctx.path("qa/cases.json"), clean_cases)
+    ctx.engine = None                                      # any model call would fail on this
+    result = prereq.STAGE.engine(prereq.STAGE, ctx)
+    assert result.engine_desc == "python" and "without an RFC" in result.final_text
+    assert prereq.STAGE.gate(ctx) == []
+    assert json.loads(ctx.path(prereq.DOC_OUT).read_text()) == {"skipped": prereq.NO_RFC_REASON}
+    assert "without an RFC" in ctx.path(prereq.MD_OUT).read_text()
+
+
+def test_an_rfc_suite_still_runs_prerequisites_through_the_model(ctx_factory, tmp_path, clean_cases, monkeypatch):
+    from workflows.testing.stages import prerequisites as prereq
+
+    ctx, _ = _prd_rfc_ctx(ctx_factory, tmp_path)
+    run_sources(ctx)
+    write_json(ctx.path("qa/cases.json"), clean_cases)
+    called = []
+    monkeypatch.setattr(prereq, "run_engine_stage", lambda stage, c, skill: called.append(stage.name))
+    prereq.STAGE.engine(prereq.STAGE, ctx)
+    assert called == ["prerequisites"]
+
+
+def test_status_says_where_the_suite_came_from_and_how_many_cases_rest_on_a_guess(ctx, clean_cases, fake_jira):
+    from workflows.testing import status
+
+    ctx.inputs.update({"jira": "CWB-1831", "brief": "cancel flow"})
+    run_sources(ctx)
+    cases = [dict(c) for c in clean_cases]
+    cases[0]["qa_comment"] = "ASSUMED: the button is called Cancel plan"
+    write_json(ctx.path("qa/cases.json"), cases)
+    out = status.report(ctx.run_dir)
+    assert out["source"] == {"origin": "", "grounding": "no-rfc", "sources": ["jira", "brief"],
+                             "jira": ["CWB-1831"]}
+    assert out["cases"]["assumed"] == 1

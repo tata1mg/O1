@@ -15,6 +15,15 @@ versions match `.claude-plugin/plugin.json`.
 
 ### Changed
 
+- **test-agent: QSphere contract fixes (F1, F3, F4).** `execute` takes `--set NAME=VALUE` and passes it to every
+  harness launch (the harness checks the name), so QSphere's web run parses. A process QSphere started
+  (`O1_LAUNCHER=qsphere`) always uses the JSON case store, whatever `config.json` says, so a QSphere run never
+  reads or writes Kiwi. `config.json` keys may also be spelled flat (`"LANGFUSE.PUBLIC_KEY": …`); the nested form
+  wins. F2 stays open on purpose: memory notes are an rfc-agent feature, and the testing stages do not read them.
+- **test-agent: suites without an RFC.** `prerequisites` is skipped, with the reason in its outputs and no model
+  call, for a suite generated without an RFC: it reads the implementation plan, and without one it could only list
+  guesses. `status --json` adds `source` (origin, grounding, source kinds, Jira keys) and `cases.assumed` (cases
+  whose QA comment starts `ASSUMED:`).
 - **Mind1 code context.** Direct connections now use `MCP.mcpServers.mind1` at
   `https://mind1.1mg.com/mcp`. Axon still prefers its managed Mind1 gateway; `mind1-direct` explicitly
   selects HTTP. See [CONFIG.md](CONFIG.md#5-connections) for upgrading a direct connection.

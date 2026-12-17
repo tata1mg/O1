@@ -17,6 +17,7 @@ from __future__ import annotations
 import http.server
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import threading
@@ -272,29 +273,41 @@ def test_c_android_execute_reads_the_seeded_store_and_stops_at_the_missing_devic
     assert json.loads((run / "identity.json").read_text())["workstream_id"] == "flow-42"
 
 
-def test_c_qspheres_web_execute_command_is_rejected_at_parsing_finding_f1(sandbox):
+@pytest.mark.parametrize("mobile", [False, True])
+def test_c_qspheres_web_execute_command_reaches_the_browser_stage(sandbox, mobile):
+    """QSphere's exact web command (with its `--set testing.ui_device=…`, F1) goes as far as it can without a
+    browser: the harness starts, the seeded store is read, the CONFIRMED web cases are selected (an empty selection
+    would end green with an empty results file) and the stage stops at its browser precondition — Playwright MCP
+    needs Node, which the sandbox PATH does not have — before any browser or agent session starts."""
     run = seeded(sandbox)
-    done = o1(sandbox, qs.web_command(REPO, run, "staging", "web", "https://staging.example.test", True))
-    assert done.returncode == 2 and "Invalid parameter found: --set" in done.stderr
-    assert not (run / "logs").exists()                              # nothing started
-
-
-def test_c_the_web_execute_command_without_set_reaches_the_browser_stage(sandbox):
-    """F1 aside, the web path goes as far as it can without a browser: the harness starts, the seeded store is read,
-    the CONFIRMED web cases are selected (an empty selection would end green with an empty results file) and the
-    stage stops at its browser precondition — Playwright MCP needs Node, which the sandbox PATH does not have — before
-    any browser or agent session starts."""
-    run = seeded(sandbox)
-    argv = qs.web_command(REPO, run, "staging", "web", "https://staging.example.test", False)
-    i = argv.index("--set")
-    argv = argv[:i] + argv[i + 2:]
-    done = o1(sandbox, [*argv, *IDS])
-    assert done.returncode != 0
+    done = o1(sandbox, [*qs.web_command(REPO, run, "staging", "web", "https://staging.example.test", mobile), *IDS])
+    assert done.returncode != 0 and "Invalid parameter" not in done.stderr
     log = (run / "logs" / "run.ui-agent.out").read_text()
+    launched = done.stdout.splitlines()[0]                         # execute prints the harness line it starts
+    assert f"testing.ui_device={'Pixel 7' if mobile else ''}" in shlex.split(launched)
     assert "-> execute_ui_agent" in log and "[execute_ui_agent] starting" in log
     assert "ENGINE FAILURE: execute_ui_agent: node is not installed" in log
     assert not (run / qs.RESULT_FILES["web"]).exists() and not (run / "qa" / "agent").exists()
     assert json.loads((run / "identity.json").read_text())["qsphere_job_id"] == "job-9"
+
+
+def test_c_on_a_machine_set_up_for_kiwi_a_qsphere_run_still_reads_the_seeded_store(sandbox):
+    """F3: config.json says TESTING.storage=kiwi (what `preflight setup-kiwi` writes), with a Kiwi that does not
+    exist. The Android job still selects the cases QSphere seeded and stops only at the device check."""
+    cfg = json.loads(sandbox["config"].read_text())
+    cfg["TESTING"] = {"storage": "kiwi", "kiwi_url": "https://127.0.0.1:9/xml-rpc/", "kiwi_web": "https://127.0.0.1:9"}
+    sandbox["config"].write_text(json.dumps(cfg))
+    run = seeded(sandbox)
+    maestro = sandbox["root"] / "maestro-automation"
+    (maestro / ".maestro" / "flows").mkdir(parents=True)
+    (maestro / "scripts").mkdir()
+    (maestro / "scripts" / "ensure_account.sh").write_text("#!/bin/sh\n")
+    done = o1(sandbox, [*qs.run_command(REPO, run, "android", "staging", maestro, "debug"), *IDS])
+    assert done.returncode != 0
+    log = (run / "logs" / "run.android.out").read_text()
+    assert "testing.storage=json" in done.stdout                    # the launched command says so
+    assert "[execute_app] starting" in log and "kiwi" not in log.lower().replace("kiwi-direct", "")
+    assert "execute_app: the Maestro CLI is not installed" in log or "execute_app: adb is not installed" in log
 
 
 # ---- d. the review job -----------------------------------------------------------------------------------------------
@@ -313,6 +326,24 @@ def test_d_qspheres_review_command_writes_both_eval_files(sandbox, rec, tmp_path
     assert "overall_score" in ev and mech["counts"]["cases"] == 4
     assert qs.run_cost(run) == 0.42
     assert json.loads((run / "identity.json").read_text())["attempt_id"] == "att-7"
+    assert b"flow:flow-42" in traced(sandbox)
+
+
+def test_d_flat_langfuse_keys_are_enough_to_start_and_trace_a_qsphere_run(sandbox, rec):
+    """F4: QSphere counts `"LANGFUSE.PUBLIC_KEY"` spelled flat as configured; O1 now reads it too, so the run that
+    must be traced starts, and its trace reaches the (local) Langfuse."""
+    from test_qsphere_contract import review_folder
+
+    cfg = json.loads(sandbox["config"].read_text())
+    lf = cfg.pop("LANGFUSE")
+    cfg.update({f"LANGFUSE.{k}": v for k, v in lf.items()})
+    sandbox["config"].write_text(json.dumps(cfg))
+    assert qs.tracing_configured({}, sandbox["config"])
+    run = review_folder(sandbox["root"])
+    sandbox["env"]["HARNESS_REPLAY_RECORDING"] = str(rec)
+    argv = qs.review_command(REPO, run)
+    argv[argv.index("axon")] = "replay"
+    ok(o1(sandbox, [*argv, *IDS]))
     assert b"flow:flow-42" in traced(sandbox)
 
 
