@@ -1,0 +1,26 @@
+tests/testing/qsphere_worker.py
+  s_ccd84a4d5157e1::t_86d0e4cf08fd4f 1-199
+  s_ccd84a4d5157e1::t_47c54551b399f5 200-201
+tests/testing/test_qsphere_contract.py
+  s_ccd84a4d5157e1::t_3fe62f143f646a 1-149,152-154,159-160,162-527
+  s_ccd84a4d5157e1::t_ab96c6a6b4f684 150-151,155-158,161
+  s_ccd84a4d5157e1::t_8f3495dd6e17e3 528-529
+src/workflows/testing/README.md
+  s_ccd84a4d5157e1::t_225e60dde3257c 322-351
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0336abee8ef923792c85324256e202c27ddeb07d",
+  "prompts": {},
+  "sessions": {
+    "s_ccd84a4d5157e1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "02f86655-990d-4209-9ea3-d841ce094fbe",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhashish S.Wasu <prabhashish.wasu@1mg.com>"
+    }
+  }
+}
