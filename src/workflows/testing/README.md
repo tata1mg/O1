@@ -358,11 +358,46 @@ sources.
 |---|---|
 | `--feature` | The store's product key, the run-dir name and the xlsx filename stem. NOT the ID prefix inside case ids — the generator picks that mnemonic itself |
 | `--rfc-run-dir` | A completed RFC run dir. `sources` reads `raw/prd.md`, `out/rfc.md`, `out/contract.md`, `out/detail/plan.md` and `raw/figma.md` (or `raw/figma_index.md`) from it. Current rfc-agent runs have no contract or plan file: they are sections 5 and 6 of `out/rfc.md`, so `sources` cuts the `## … API contract` and `## … Implementation plan` sections out of the RFC instead and records a `source_extracted` decision |
-| `--prd` `--rfc` `--contract` `--plan` `--figma` `--test-data` | Explicit paths, each overriding the corresponding file in `--rfc-run-dir` |
+| `--prd` `--rfc` `--contract` `--plan` `--figma` `--test-data` | Explicit paths, each overriding the corresponding file in `--rfc-run-dir`. The RFC is optional (see below) |
+| `--jira KEY[,KEY]` | Jira tickets as sources. Each is fetched exactly as rfc-agent's Scope fetches one (its Atlassian session, Axon's on Axon), byte for byte, into `inputs/jira-<KEY>.md`. A resumed run does not fetch again. Needs `ATLASSIAN.SITE` |
+| `--brief TEXT` | A short text saying what to test, kept verbatim as `inputs/brief.md` |
+| `--flow-id` `--attempt-id` `--qsphere-job` | QSphere's ids (see below). Also on `python -m workflows.testing.execute` and `python -m workflows.testing.evaluation`, which pass them on |
 | `--from-cases` | Skip generation: load an existing `cases.json` or `.xlsx` as the suite. It is still held to the full `generate_cases` gate |
 | `--curl` `--env` `--build` `--route-map` | `execute_be` only (`--env` and `--build` name the run for every executor) |
 | `--base-url` `--ui-login` `--ui-auth` | `execute_web` |
 | `--maestro-report` `--maestro-flows` `--maestro-map` `--maestro-blocked` | `publish_app` |
+
+### Without an RFC: `--prd`, `--jira`, `--brief`
+
+A suite needs a PRD, a Jira ticket or a brief. The RFC is optional. `--prd P --rfc P` works exactly as before:
+the same inventory, a byte-identical prompt (pinned by golden files) and the same tags. A run with no RFC:
+
+- is marked `grounding: no-rfc` in `qa/sources.json`;
+- gets a generator prompt without the RFC paragraphs. Every detail the sources do not state is marked `ASSUMED:`
+  in `qa_comment`. No route, URL or field name is invented, and backend cases are `manual` unless there is a
+  `--contract`;
+- tags every case `source:prd|jira|brief` and `jira:<KEY>` (and `source:rfc` when an RFC run also takes
+  `--jira` or `--brief`). Both stores manage these prefixes, so a later RFC run's suite drops them. A plain
+  PRD+RFC run gets none of them;
+- warns in preflight about the missing RFC instead of failing;
+- leaves its web cases to the browser agent. `derive_ui` skips each one, and says it runs through
+  `execute ui-agent` (unless `testing.ui_source_roots` names the front-end checkout).
+
+A source that was named but is not there (a mistyped path, an empty file, a ticket that cannot be read) still
+stops the run.
+
+### QSphere's ids: `--flow-id`, `--attempt-id`, `--qsphere-job`
+
+QSphere must pass these as command-line flags, because its worker strips every `QSPHERE*` and `WORKER_*`
+environment variable before it starts O1. `identity.json` records `workstream_id = flow_id`, with
+`workstream_uuid` derived as before, plus `attempt_id` and `qsphere_job_id`. The root trace gets the tags
+`flow:`, `attempt:` and `qsphere_job:`, with the same values as metadata. **The Langfuse session stays the run
+folder.** `rfc --flow-id --attempt-id` records the same ids for an RFC run.
+
+A run QSphere started (`O1_LAUNCHER=qsphere`, or any of the three flags) must be traced. Without Langfuse keys
+it stops before spending anything. `--disable obs_required` is the explicit way out. Each per-case agent
+session of `execute_ui_agent` and `execute_app` gets its own observation under the stage span
+(`EngineRequest.obs_parent`).
 
 ## Flags
 
