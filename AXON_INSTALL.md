@@ -4,7 +4,7 @@ This puts two commands into Axon, the org's managed Pi, on a Mac:
 
 - **`/rfc`** turns a PRD into a grounded tech RFC: `/rfc --prd <confluence-url>` runs the whole pipeline with its
   agents on Axon, shows progress above the editor, and asks each pause as a question in the session.
-- **`/test`** writes QA test cases into Kiwi and runs the confirmed ones: backend, web (Playwright tests, or an
+- **`/test`** writes QA test cases into Kiwi (or QSphere, for review there) and runs the confirmed Kiwi ones: backend, web (Playwright tests, or an
   agent in a browser) and Android. It runs on rfc-agent's code and settings, so both are installed together.
 
 You don't need Claude Code. It takes about 20 minutes.
@@ -51,7 +51,7 @@ For testing:
 
 | What | Why | Where to get it |
 |---|---|---|
-| A **Kiwi TCMS** login, and the team's Kiwi URL and product prefix | Test cases and results live there | Your team |
+| A **Kiwi TCMS** login, and the team's Kiwi URL and product prefix — **or** a QSphere agent token (write access) and the QSphere service to file cases under | Test cases (and, with Kiwi, results) live there | Your team; the token from QSphere → Configuration → Agent access |
 | **Node 18+** (22 recommended) | Web cases run through Playwright | nodejs.org |
 | The VPN, if Kiwi or the test environments are internal | Runs reach them from your Mac | — |
 | For Android only: `adb`, the Maestro CLI, Java, an emulator with the app, and access to the `maestro-automation` repo | Android cases run their Maestro flow, or an agent, on the emulator | Your team |
@@ -91,7 +91,7 @@ and that approving it is safe for the commands in this guide.
 | 6 Team values and Mind1 access | yes | skip |
 | 7 Atlassian | yes | skip |
 | 8 Figma | if PRDs link designs | skip |
-| 9 Testing: Kiwi and Playwright | skip | yes |
+| 9 Testing: Kiwi or QSphere, and Playwright | skip | yes |
 | 10 Android | skip | if they want it |
 | 11 Final check and hand-over | yes | yes |
 
@@ -298,7 +298,10 @@ uv run --project ~/.axon/pi/git/github.com/tata1mg/O1 python -c "from rfc_agent.
 from manifest…** and pick the `manifest:` path that was printed. **Plugins → Development** should then list
 **rfc-agent Figma snapshot**. Check again.
 
-### Step 9 — Testing: Kiwi and Playwright — CRITICAL for testing
+### Step 9 — Testing: Kiwi or QSphere, and Playwright — CRITICAL for testing
+
+Generated cases go to Kiwi or to QSphere for review. With QSphere, `/test` uploads them as drafts there; running
+them from Axon and sending results back to QSphere is not built yet (run approved cases from QSphere itself).
 
 **Check** (needs no feature or RFC run, prints no secret). Each row has `id`, `level`, `msg` and `fix`; a failing
 row also has `kind`: `setup` (not done yet) or `error` (broken). The JSON's `summary` has `ready`, `to_set_up`,
@@ -310,11 +313,35 @@ uv run --project ~/.axon/pi/git/github.com/tata1mg/O1 python -m workflows.testin
 
 Go through the rows that aren't `ok`:
 
-- **`kiwi` with "testing.storage is …"** — Kiwi isn't set up here. Ask for the Kiwi web URL, the product prefix
-  (e.g. `Sandbox / `) and the Kiwi user the agent records as (team values, not secrets), then:
+- **`kiwi` with "testing.storage is …"** — no case store is set up here. Ask **"Where should generated test
+  cases go for review: Kiwi or QSphere?"**
+  - **Kiwi:** ask for the Kiwi web URL, the product prefix (e.g. `Sandbox / `) and the Kiwi user the agent
+    records as (team values, not secrets), then:
+    ```bash
+    uv run --project ~/.axon/pi/git/github.com/tata1mg/O1 python -m workflows.testing.preflight setup-kiwi --kiwi-web <kiwi url> --product-prefix "<prefix>" --kiwi-user <user>
+    ```
+  - **QSphere:** ask for QSphere's API root (staging: `https://stagqsphere.1mg.com/api/v1`) and the QSphere
+    service the cases are filed under (it must already exist), then:
+    ```bash
+    uv run --project ~/.axon/pi/git/github.com/tata1mg/O1 python -m workflows.testing.preflight setup-qsphere --url <qsphere api root> --service "<service>"
+    ```
+- **`qsphere_token` missing** — the QSphere agent token is a secret, so the user saves it. Run these, one at a
+  time:
   ```bash
-  uv run --project ~/.axon/pi/git/github.com/tata1mg/O1 python -m workflows.testing.preflight setup-kiwi --kiwi-web <kiwi url> --product-prefix "<prefix>" --kiwi-user <user>
+  touch ~/.config/rfc-agent/qsphere.token
   ```
+  ```bash
+  chmod 600 ~/.config/rfc-agent/qsphere.token
+  ```
+  ```bash
+  open -t ~/.config/rfc-agent/qsphere.token
+  ```
+  **User:** make a token with **write** access in QSphere (Configuration → Agent access), paste it as the only
+  line, and save.
+- **`qsphere`** — relay its message and fix: a refused token (HTTP 401: make a new one; 403: no write access), a
+  service QSphere doesn't have (the fix lists the ones it has; run `setup-qsphere` again with one), or QSphere
+  unreachable (VPN or the server).
+- **`qsphere_conf`** — the URL or service is missing: the QSphere branch above.
 - **`kiwi_conf` missing** — the Kiwi login is a password, so the user creates the file. Run these, one at a time:
   ```bash
   touch ~/.tcms.conf
@@ -575,6 +602,7 @@ axon pi remove git:github.com/tata1mg/O1
 | `Langfuse observability is ON but the Langfuse keys are missing` | Paste the keys from the vault into the config file |
 | A repo shows `no access` or `clone failed` | Check you can `git clone` that repo yourself, and fix your git credentials for its host |
 | `/test`: `there is no Kiwi login` / `testing.storage is 'json'` | Step 9 above, or ask Axon to "set up test-agent" again |
+| `/test`: `no QSphere token` / `HTTP 401: the token was refused` | Step 9's `qsphere_token` row: save a new write token in `~/.config/rfc-agent/qsphere.token` |
 | `/test`: `tcms-api is not installed` | `uv sync --project ~/.axon/pi/git/github.com/tata1mg/O1 --extra testing` |
 | `execute_ui_agent needs an engine with MCP` | The run was started with `--engine pi`. Drop it: `/test` uses Axon by default |
 | `no Android device is ready` / `no maestro-automation checkout` | Boot the emulator with the app installed; Step 10 sets up the checkout |

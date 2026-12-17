@@ -191,7 +191,8 @@ def check_kiwi(flags, *, network: bool = True) -> list[dict]:
     if storage != "kiwi":
         return [_check("kiwi", "fail", f"testing.storage is {storage!r}: cases would stay in a local JSON "
                        "store, with no Kiwi review and nothing to confirm",
-                       "run `preflight setup-kiwi` once (writes TESTING in config.json)", kind="setup")]
+                       "run `preflight setup-kiwi` (Kiwi) or `preflight setup-qsphere` (QSphere) once (writes "
+                       "TESTING in config.json)", kind="setup")]
     out = []
     web = flags.get("testing.kiwi_web")
     explicit = all(flags.get(f"testing.{k}") for k in ("kiwi_url", "kiwi_user", "kiwi_password"))

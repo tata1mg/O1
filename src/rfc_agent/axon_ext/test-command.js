@@ -3,8 +3,8 @@
  * `test-agent` runs it (/test-agent:test, /test-agent:execute, /test-agent:evaluate).
  *
  *   /test [--feature K] [--rfc-run-dir D] [--run-dir R] [--contract F] [--plan F] [--test-data F] [--figma F]
- *        phase A (generate → Kiwi → prerequisites), the review handoff, then phase B (execute) when the user says
- *        the cases are confirmed in Kiwi
+ *        phase A (generate → Kiwi or QSphere → prerequisites), the review handoff, then phase B (execute) when the
+ *        user says the cases are confirmed in Kiwi (with QSphere, approved cases run from QSphere itself)
  *   /test execute [web|backend|all] [--only-existing] [--run-dir R] [--env E] [--build B] [--headed] [--cases …] [--curl F]
  *   /test evaluate [--run-dir R]
  *   /test status [run dir]  ·  /test attach <run dir>  ·  /test doctor
@@ -86,13 +86,17 @@ export function triageChecks(checks) {
     kiwiSetup: !!kiwi && /testing\.storage is 'json'/.test(kiwi.msg),
     kiwiConf: failed.some((c) => c.id === "kiwi_conf"),
     kiwiDown: !!kiwi && !/testing\.storage is 'json'/.test(kiwi.msg),
+    // testing.storage=qsphere: QSphere's rows instead of Kiwi's
+    qsphereSetup: failed.some((c) => c.id === "qsphere_conf"),
+    qsphereToken: failed.find((c) => c.id === "qsphere_token") || null,
+    qsphereDown: failed.find((c) => c.id === "qsphere") || null,
     warnings: (checks || []).filter((c) => c.level === "warn"),
   };
 }
 
 const STAGE_WHAT = {
   sources: "collecting inputs", generate_cases: "writing the suite, the long one, ~20 min",
-  render_xlsx: "workbook", store_cases: "uploading to Kiwi", prerequisites: "what prestag needs",
+  render_xlsx: "workbook", store_cases: "uploading the cases for review", prerequisites: "what prestag needs",
   evaluate: "scoring the suite, ~15 min", derive_spec: "deriving the request spec", execute_be: "sending the requests",
   derive_ui: "writing the Playwright tests", execute_web: "running the browser tests",
   execute_ui_agent: "an agent drives a browser through each case", execute_app: "flows and agents on the emulator",
@@ -142,7 +146,13 @@ export function handoffText(st) {
     out.push("2. Quality: not scored yet — /test evaluate rates it against the rubric and the 14 compliance checks (~15 min), any time.");
   }
   const s = st.store || {};
-  if (s.total) {
+  const qsphere = s.backend === "qsphere";
+  if (qsphere) {
+    let line = `3. In QSphere: ${s.total} cases as drafts in service ${s.service}, requirement ${s.requirement} ` +
+      `(${s.created || 0} new, ${s.updated || 0} updated)`;
+    if (s.protected) line += `. ${s.protected} were already reviewed or edited in QSphere and were left as they are`;
+    out.push(line + ".");
+  } else if (s.total) {
     let line = `3. In Kiwi: ${s.total} cases in ${s.product} as PROPOSED — ${s.plan_url}`;
     if (s.protected) line += `. ${s.protected} were already reviewed and were left as they are (a suggestion comment shows what changed)`;
     const stale = Object.values((st.kiwi || {}).stale || {}).reduce((a, b) => a + (Array.isArray(b) ? b.length : Number(b) || 0), 0);
@@ -160,9 +170,14 @@ export function handoffText(st) {
       (top ? `. Top blockers: ${top}` : "") + `. Full checklist: ${path.join(st.run_dir, "qa/prerequisites.md")}`);
   }
   if (st.test_data_supplied === false) {
-    out.push(`5. Test data: the suite uses invented values. To use real ones, fill ${path.join(st.run_dir, "qa/test_data.template.yaml")} and re-run with --test-data <file> (reviewed cases stay protected), or correct the values in Kiwi.`);
+    out.push(`5. Test data: the suite uses invented values. To use real ones, fill ${path.join(st.run_dir, "qa/test_data.template.yaml")} and re-run with --test-data <file> (reviewed cases stay protected), or correct the values in ${qsphere ? "QSphere" : "Kiwi"}.`);
   }
   if (st.xlsx) out.push(`Workbook: ${st.xlsx}`);
+  if (qsphere) {
+    out.push("Now: review the cases in QSphere and approve the ones that are right (reject the others). Approved cases are run from " +
+      "QSphere itself (its Run button): running them from Axon and sending the results back to QSphere is not built yet.");
+    return out.join("\n");
+  }
   out.push("Now: review the cases in Kiwi and set the ones you approve to CONFIRMED (reject with DISABLED). Only CONFIRMED cases run: " +
     "http cases against the API, web ui cases in a browser (Playwright), app ui cases from a Maestro run on your device. " +
     "manual cases are yours to run by hand in the Kiwi test run.");
@@ -607,8 +622,36 @@ export default function make(pi, { project, uv = "uv" } = {}) {
         return post("test: there is no Kiwi login. Create ~/.tcms.conf yourself ([tcms] url / username / password, then chmod 600 ~/.tcms.conf) — " +
           "never paste the password here — then run /test again.");
       }
+      if (t.qsphereToken) {
+        return post(`test: ${t.qsphereToken.msg}. Make a token with write access in QSphere (Configuration → Agent access) and save it ` +
+          `yourself — ${t.qsphereToken.fix}. Never paste the token here. Then run /test again.`);
+      }
+      if (t.qsphereDown) {
+        post(checkLine(t.qsphereDown));
+        const RETRY = "Retry";
+        const LATER = "Generate now, store later";
+        const c = await pick("QSphere did not accept the check — how do you want to go on?", [RETRY, LATER, "Stop"]);
+        if (c === RETRY) continue;
+        if (c !== LATER) return;
+        noStore = true;
+      }
+      let store = t.qsphereSetup ? "QSphere" : undefined;
       if (t.kiwiSetup) {
-        const web = await ask("Kiwi is not set up on this machine. Kiwi web URL (e.g. https://kiwi.example.com)");
+        store = await pick("No case store is set up on this machine. Where should generated cases go for review?",
+          ["Kiwi", "QSphere (review there; execution from QSphere itself)"]);
+        if (store === undefined) return;
+        if (store.startsWith("QSphere")) store = "QSphere";
+      }
+      if (store === "QSphere") {
+        const url = await ask("QSphere API root", "https://stagqsphere.1mg.com/api/v1");
+        const service = url && (await ask("The QSphere service the cases are filed under (it must exist there)"));
+        if (!url || !service) return;
+        const r = await ctl.uvRun(helper("preflight", ["setup-qsphere", "--url", url, "--service", service]));
+        post((r.out + r.err).trim() || "wrote the TESTING QSphere settings to config.json");
+        continue;
+      }
+      if (t.kiwiSetup) {
+        const web = await ask("Kiwi web URL (e.g. https://kiwi.example.com)");
         const prefix = web && (await ask("Kiwi product prefix (e.g. Sandbox / )", "Sandbox / "));
         const user = web && (await ask("The agent's Kiwi username (empty to skip)"));
         if (!web || prefix === undefined) return;
@@ -659,7 +702,7 @@ export default function make(pi, { project, uv = "uv" } = {}) {
       argv: harnessCmd("store", { feature: o.feature, rfcRunDir: o.rfcRunDir, runDir: o.dir, engine: o.engine }),
       logName: "run.store.out", onDone: () => afterPhaseA(o),
     });
-    if (job) post(`Uploading to Kiwi and writing the prerequisites: ${o.dir}`);
+    if (job) post(`Uploading the cases for review and writing the prerequisites: ${o.dir}`);
   }
 
   function runInfo(dir) {
@@ -708,8 +751,9 @@ export default function make(pi, { project, uv = "uv" } = {}) {
   async function storeAgain(o) {
     const v = await ctl.json(helper("preflight", ["check", "--feature", o.feature, ...(o.rfcRunDir ? ["--rfc-run-dir", o.rfcRunDir] : []),
       "--engine", engineFor(o.engine) || "claude-code", "--json"]));
-    if ((v.checks || []).some((c) => c.id === "kiwi" && c.level === "fail")) {
-      return post(`Kiwi is still unreachable. Resume later with /test --run-dir ${o.dir}`);
+    const down = (v.checks || []).find((c) => ["kiwi", "qsphere", "qsphere_token", "qsphere_conf"].includes(c.id) && c.level === "fail");
+    if (down) {
+      return post(`${down.id === "kiwi" ? "Kiwi is still unreachable" : `QSphere: ${down.msg}`}. Resume later with /test --run-dir ${o.dir}`);
     }
     launchStore(o);
   }
@@ -736,6 +780,7 @@ export default function make(pi, { project, uv = "uv" } = {}) {
     const st = await ctl.statusJson(o.dir, true);
     if (st._error) return post(`test: could not read the run's status — ${st._error}`);
     post(handoffText(st));
+    if (st.store?.backend === "qsphere") return post(`Come back any time with /test --run-dir ${o.dir}.`);
     return readyQuestion(o);
   }
 

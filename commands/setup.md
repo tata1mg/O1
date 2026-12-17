@@ -41,7 +41,7 @@ If the user already said (the install guide passes it on: "for testing", "for RF
 (AskUserQuestion) **"What will you use it for?"**:
 - `Both (Recommended)` — every step below.
 - `RFCs from PRDs` — steps 1–9; skip 10–11.
-- `Testing only (Kiwi cases, web and Android runs)` — skip steps 5, 6, 7 and 9, and step 4's REPOS_ROOT is
+- `Testing only (Kiwi or QSphere cases, web and Android runs)` — skip steps 5, 6, 7 and 9, and step 4's REPOS_ROOT is
   optional. Say in one line that `/rfc-agent:rfc` won't be ready, and that setup can be run again to add it.
 
 | Step | RFCs | Testing |
@@ -49,7 +49,7 @@ If the user already said (the install guide passes it on: "for testing", "for RF
 | 1 Tools · 2 CLI sign-in · 3 Config · 8 Langfuse | CRITICAL | CRITICAL |
 | 4 Folders | CRITICAL | RUNS_ROOT only |
 | 5 Repo access · 6 Atlassian · 7 Mind1 · 9 Figma | as below | skipped |
-| 10 Testing (Kiwi, Playwright) | skipped | CRITICAL |
+| 10 Testing (Kiwi or QSphere, Playwright) | skipped | CRITICAL |
 | 11 Android | skipped | OPTIONAL, asked |
 
 Mark a skipped step `skipped — not needed for <choice>` in the report.
@@ -255,10 +255,12 @@ uv run --project "$PROJ" python -c "from rfc_agent.scope import figma; missing, 
   re-check. If it still says `NOT imported` but the user sees the entry, accept it and note "confirmed by the
   user" (Figma may write its settings file later).
 
-## 10. Testing: Kiwi and Playwright (test-agent) — CRITICAL for testing
+## 10. Testing: Kiwi or QSphere, and Playwright (test-agent) — CRITICAL for testing
 
-Test cases live in the team's Kiwi TCMS; web cases run through Playwright (tools/ui-runner) and the ui-agent
-drives a browser through Playwright MCP.
+Generated test cases go to a case store for review: the team's Kiwi TCMS, or QSphere (the in-house TCMS). Web
+cases run through Playwright (tools/ui-runner) and the ui-agent drives a browser through Playwright MCP.
+With QSphere, `/test-agent:test` uploads the cases as drafts for review there; running them from the terminal
+and sending results back to QSphere is not built yet (run approved cases from QSphere itself).
 
 **Check** (no feature or RFC run needed; prints no secret):
 `uv run --project "$TP" python -m workflows.testing.preflight testing --json` (through `TP`, the folder
@@ -269,10 +271,25 @@ broken now), and the `next` step. Never repeat "not ready" on its own. `notes` (
 warning) are not problems.
 Go through the rows that aren't `ok`:
 
-- **`kiwi` with "testing.storage is …"** — Kiwi isn't set up here. Ask (AskUserQuestion; team values, not
-  secrets) for the Kiwi web URL, the product prefix (e.g. `Sandbox / `) and the Kiwi username the agent records
-  as, then run `… preflight setup-kiwi --kiwi-web <url> --product-prefix "<prefix>" --kiwi-user <user>`. It
-  writes `TESTING` in `CFG`. Re-check.
+- **`kiwi` with "testing.storage is …"** — no case store is set up here. Ask (AskUserQuestion) **"Where should
+  generated test cases go for review?"** with `Kiwi` (results and execution from the terminal work today) and
+  `QSphere` (review in QSphere; execution from QSphere itself).
+  - `Kiwi` → ask (team values, not secrets) for the Kiwi web URL, the product prefix (e.g. `Sandbox / `) and the
+    Kiwi username the agent records as, then run `… preflight setup-kiwi --kiwi-web <url> --product-prefix
+    "<prefix>" --kiwi-user <user>`. It writes `TESTING` in `CFG`. Re-check.
+  - `QSphere` → ask for QSphere's API root (staging: `https://stagqsphere.1mg.com/api/v1`) and the QSphere
+    service the cases are filed under (it must already exist there), then run `… preflight setup-qsphere --url
+    <url> --service "<service>"`. It writes `TESTING` in `CFG`, never a token. Re-check.
+- **`qsphere_token` missing** — the QSphere agent token is a secret, so the user saves it (rule 3: never through
+  the chat or on a command line). They make a token with **write** access in QSphere (Configuration → Agent
+  access). Create the empty file and open it for them: `mkdir -p ~/.config/rfc-agent && touch
+  ~/.config/rfc-agent/qsphere.token && chmod 600 ~/.config/rfc-agent/qsphere.token && open -t
+  ~/.config/rfc-agent/qsphere.token`. Ask them to paste the token as the only line and save. Ask "Done?", then
+  re-check. A `warn` that it's readable by others → `chmod 600 ~/.config/rfc-agent/qsphere.token`.
+- **`qsphere`** — relay its `msg` and `fix`: a refused token (HTTP 401: make a new one; 403: it has no write
+  access), a service QSphere doesn't have (the `fix` lists the ones it has: re-run `setup-qsphere` with one of
+  them), or QSphere unreachable (VPN or the server). It stays BLOCKED until it answers.
+- **`qsphere_conf`** — the URL or service is missing: the `QSphere` branch above.
 - **`kiwi_conf` missing** — the Kiwi login is a password, so the user creates the file (rule 3: never through
   the chat, and not on a command line either, where it stays in shell history). Create the empty file and open
   it for them: `touch ~/.tcms.conf && chmod 600 ~/.tcms.conf && open -t ~/.tcms.conf`. Ask them to type these
