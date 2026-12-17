@@ -45,6 +45,7 @@ from ...store import get_store
 from .. import (
     _stage_persona,
     agent_grants,
+    case_observation,
     checks_on_write,
     engine_name,
     feature_of,
@@ -54,6 +55,7 @@ from .. import (
     read_json,
     read_json_gated,
     recovered_summary,
+    stage_context,
     write_json,
 )
 
@@ -162,7 +164,7 @@ def flow_comment(extid: str, verdict: dict, run: dict | None, flow, header: dict
 
 
 def run_agent_case(stage: Stage, ctx: RunContext, case, folder: Path, label: str, settings: dict,
-                   serial: str, notes: str, repo: Path) -> dict:
+                   serial: str, notes: str, repo: Path, obs_parent=None) -> dict:
     """One agent session for one case on one device -> its verdict (the agent's when it stands, else Python's)."""
     from harness.engines import Containment, EngineRequest
     from harness.events import events_path
@@ -178,7 +180,7 @@ def run_agent_case(stage: Stage, ctx: RunContext, case, folder: Path, label: str
                                       "" if checks_on_write(ctx) else CHECK_VERDICT, VERDICT_EVERY),
         cwd=ctx.run_dir, label=label, trace_path=events_path(ctx.run_dir, label),
         timeout_s=settings["case_timeout_s"] + GRACE_S, skill_path=SKILL_PATH,
-        model=(ctx.flag("model", "") or None), live=False,
+        model=(ctx.flag("model", "") or None), live=False, obs_parent=obs_parent,
         env={gd.SERIAL_ENV: serial, gd.APP_ID_ENV: settings["app_id"], gd.CASE_DIR_ENV: str(folder),
              gd.SUBFLOWS_ENV: str(repo / ".maestro" / "flows"), gd.LINK_SCHEMES_ENV: LINK_SCHEMES,
              gd.LINK_HOSTS_ENV: LINK_HOSTS, gd.MAX_ACTIONS_ENV: str(settings["max_actions"]),
@@ -259,11 +261,11 @@ def draft_state(folder: Path, verdict: dict, app_id: str) -> dict:
     return {"state": "ready", "path": str(path), "warnings": warnings}
 
 
-def confirm_agent_fail(stage, ctx, case, first: dict, settings, serial, repo) -> dict:
+def confirm_agent_fail(stage, ctx, case, first: dict, settings, serial, repo, obs_parent=None) -> dict:
     """Run an agent FAIL once more on the same device. The status stays FAIL either way."""
     folder = ctx.path(app_agent.APP_DIR) / f"{case.extid}.confirm"
     second = run_agent_case(stage, ctx, case, folder, f"{stage.name}.{case.extid}.confirm", settings, serial,
-                            "", repo)
+                            "", repo, obs_parent=obs_parent)
     if second["status"] == ui_agent.FAIL:
         note, confirmed = "FAIL again — confirmed", True
     elif second["status"] == ui_agent.PASS:
@@ -372,6 +374,7 @@ def _engine(stage: Stage, ctx: RunContext) -> StageResult:
         [("agent", None, [case]) for case in agent_cases]
 
     lock = threading.Lock()
+    stage_otel = stage_context()
     results, tally, cost = [], {}, 0.0
     tool_calls, unpriced = [], []
     profiles: dict[str, str] = {}
@@ -485,10 +488,13 @@ def _engine(stage: Stage, ctx: RunContext) -> StageResult:
             return
         case_settings = {**settings, "profile": profile}
         folder = app_agent.case_dir(ctx.run_dir, case.extid)
-        verdict = run_agent_case(stage, ctx, case, folder, f"{stage.name}.{case.extid}", case_settings, serial,
-                                 notes_now(), repo)
-        if verdict["status"] == ui_agent.FAIL and settings["confirm"]:
-            verdict = confirm_agent_fail(stage, ctx, case, verdict, case_settings, serial, repo)
+        # its own observation under this stage's span: the device thread has no tracing context of its own
+        with case_observation(ctx, f"case:{case.extid}", stage_otel, case.extid) as parent:
+            verdict = run_agent_case(stage, ctx, case, folder, f"{stage.name}.{case.extid}", case_settings, serial,
+                                     notes_now(), repo, obs_parent=parent)
+            if verdict["status"] == ui_agent.FAIL and settings["confirm"]:
+                verdict = confirm_agent_fail(stage, ctx, case, verdict, case_settings, serial, repo,
+                                             obs_parent=parent)
         verdict["profile"] = profile
         merge_notes(folder)
         record(verdict, ui_agent.kiwi_comment(verdict, _agent_header(header, serial)), _agent_shot(verdict))

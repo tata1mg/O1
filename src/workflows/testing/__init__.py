@@ -153,15 +153,40 @@ def add_inputs(parser) -> None:
                    help="publish_app: JSON {flow: [case ids]} overriding the derived mapping.")
     g.add_argument("--maestro-blocked", dest="maestro_blocked",
                    help="publish_app: curated exclusions, `TC-…  reason` per line.")
+    add_qsphere_ids(g)
     g.add_argument("--from-cases", dest="from_cases",
                    help="Skip generation: load an existing cases.json or .xlsx as the suite. The xlsx "
                         "reader keeps the Execution column (test_agent's importer dropped it, so every "
                         "imported case was unrunnable).")
 
 
+#: QSphere's ids (O1-7), as command-line flags — never environment variables: QSphere's worker strips every
+#: `QSPHERE*` / `WORKER_*` variable before it starts O1. Each lands in `identity.json` and on the trace.
+QSPHERE_ID_FLAGS: tuple[tuple[str, str, str], ...] = (
+    ("--flow-id", "flow_id", "QSphere flow id: becomes the run's workstream_id (the session stays the run folder)"),
+    ("--attempt-id", "attempt_id", "QSphere attempt id: recorded in identity.json and on the trace"),
+    ("--qsphere-job", "qsphere_job", "QSphere job id: recorded in identity.json and on the trace"),
+)
+
+
+def add_qsphere_ids(parser) -> None:
+    for flag, dest, help_ in QSPHERE_ID_FLAGS:
+        parser.add_argument(flag, dest=dest, default=None, help=help_)
+
+
+def qsphere_id_args(args) -> list[str]:
+    """The ID flags given on `args`, ready to pass on to the harness command line a launcher builds."""
+    out: list[str] = []
+    for flag, dest, _ in QSPHERE_ID_FLAGS:
+        if getattr(args, dest, None):
+            out += [flag, str(getattr(args, dest))]
+    return out
+
+
 def resolve_inputs(args) -> dict:
     """argparse Namespace -> RunContext.inputs. Only this workflow's vocabulary."""
-    keys = ("feature", "rfc_run_dir", "prd", "rfc", "jira", "brief", "contract", "plan", "figma", "test_data",
+    keys = ("feature", "rfc_run_dir", "prd", "rfc", "jira", "brief", "flow_id", "attempt_id", "qsphere_job",
+            "contract", "plan", "figma", "test_data",
             "curl", "env", "build", "route_map", "from_cases", "base_url", "ui_auth", "ui_login", "maestro_report",
             "maestro_flows", "maestro_map", "maestro_blocked")
     return {k: getattr(args, k, None) for k in keys}

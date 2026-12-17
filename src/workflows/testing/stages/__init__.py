@@ -14,6 +14,7 @@ Two kinds of stage live here:
 
 from __future__ import annotations
 
+import contextlib
 import shutil
 import time
 from pathlib import Path
@@ -105,6 +106,44 @@ def python_stage(fn):
 #: The built-in tools a case's agent needs beside its MCP tools (Claude spellings; each adapter maps them).
 #: No shell: the one command a case's agent runs on claude-code, its verdict check, is a write check here.
 AGENT_BUILTINS = ("Read", "Write", "Edit", "Grep", "Glob", "LS")
+
+
+def stage_context():
+    """The OpenTelemetry context of the running stage span, captured in the stage's OWN thread. A per-case worker
+    thread starts with an empty context, so an observation opened there would land outside the stage."""
+    try:
+        from opentelemetry import context
+
+        return context.get_current()
+    except Exception:  # noqa: BLE001 — observability never fails a run
+        return None
+
+
+@contextlib.contextmanager
+def case_observation(ctx: RunContext, name: str, parent_ctx=None, detail: str = ""):
+    """One per-case agent session's observation, nested under the stage span (`parent_ctx` from `stage_context`)
+    and handed to the session as `EngineRequest.obs_parent`. Yields the handle, or None when tracing is off."""
+    from rfc_agent import obs
+
+    handle, token = None, None
+    try:
+        if parent_ctx is not None:
+            from opentelemetry import context
+
+            token = context.attach(parent_ctx)
+        handle = obs.subagent_span(ctx, name, detail)
+    except Exception:  # noqa: BLE001 — observability never fails a run
+        handle = None
+    finally:
+        if token is not None:
+            with contextlib.suppress(Exception):
+                from opentelemetry import context
+
+                context.detach(token)
+    try:
+        yield handle
+    finally:
+        obs.subagent_finished(handle, output="case finished")
 
 
 def engine_name(ctx: RunContext) -> str:

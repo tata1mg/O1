@@ -61,6 +61,10 @@ def trace_name(ctx) -> str:
     wf = getattr(ctx, "workflow", "") or ""
     return "rfc-run" if wf in ("", "rfc") else f"{wf}-run"
 FILENAME = "identity.json"
+#: `workstream_source` of a run QSphere started for a flow (`--flow-id`).
+FLOW_SOURCE = "qsphere_flow"
+#: QSphere's ids: identity.json key -> trace tag prefix. Tags and metadata only — the session stays the run folder.
+QSPHERE_IDS = {"flow_id": "flow", "attempt_id": "attempt", "qsphere_job_id": "qsphere_job"}
 
 _cache: dict[str, dict] = {}  # every field is stable, but load() still must not re-count resumes
 
@@ -115,14 +119,19 @@ def _mint(ctx: RunContext) -> dict:
                 stored = loaded if isinstance(loaded, dict) else {}
 
         session_id = stored.get("session_id") or ctx.run_dir.name
+        inputs = ctx.inputs or {}
+        # A QSphere flow (`--flow-id`, O1-7/O1-9) IS the workstream: every attempt QSphere makes at one flow —
+        # generate, execute, review — shares its workstream id, while each run folder stays its own session.
+        # Given explicitly, so it wins over a stored or ticket-derived id.
+        flow = str(inputs.get("flow_id") or "").strip()
         # the ticket is the business identifier when we have one (Temporal: prefer a business id over
         # a generated uuid — humans search it); otherwise the session label stands in
-        jira = (ctx.inputs or {}).get("jira")
-        workstream_id = stored.get("workstream_id") or jira or session_id
+        jira = inputs.get("jira")
+        workstream_id = flow or stored.get("workstream_id") or jira or session_id
         # provenance, not inference: run dirs are routinely NAMED after the ticket (PROJ-3394 with
         # --jira PROJ-3394), so "workstream_id != session_id" is not a usable test for "this is a real
         # ticket" — it silently fails on exactly the runs where the ticket matters most
-        source = stored.get("workstream_source") or ("jira" if jira else "label")
+        source = FLOW_SOURCE if flow else (stored.get("workstream_source") or ("jira" if jira else "label"))
 
         ident = {
             "workstream_id": workstream_id,
@@ -137,6 +146,12 @@ def _mint(ctx: RunContext) -> dict:
             "run_count": (stored.get("run_count") or 0) + 1,
             "created_at": stored.get("created_at") or datetime.now(UTC).isoformat(timespec="seconds"),
         }
+        # QSphere's ids, only when given (an ordinary run's identity.json has exactly the keys it always had)
+        for key, given in (("flow_id", flow), ("attempt_id", inputs.get("attempt_id")),
+                           ("qsphere_job_id", inputs.get("qsphere_job"))):
+            value = str(given or "").strip() or stored.get(key)
+            if value:
+                ident[key] = value
 
         # every field is stable now — persist the record verbatim (rewriting also sheds the
         # pre-0.22.63 chain keys: root_run_id, last_run_id)
@@ -164,5 +179,11 @@ def trace_metadata(ident: dict) -> dict:
         "run_count": ident.get("run_count"),
         # a degraded (fallback) identity previously looked NORMAL on the trace — surface it
         "identity_degraded": ident.get("degraded"),
+        **{key: ident.get(key) for key in QSPHERE_IDS},
     }
     return {k: v for k, v in out.items() if v is not None}
+
+
+def qsphere_tags(ident: dict) -> list[str]:
+    """`flow:<id>`, `attempt:<id>`, `qsphere_job:<id>` for the ids this run was given — Langfuse filter chips."""
+    return [f"{tag}:{ident[key]}" for key, tag in QSPHERE_IDS.items() if ident.get(key)]

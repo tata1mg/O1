@@ -116,7 +116,7 @@ def command(kind: str, run_dir: Path, *, env: str = "", build: str = "", headed:
             browser: str = "", read_only: bool = False, parallel: int = 0, production: bool = False,
             test_account: bool = False, untagged: str = "", android_mode: str = "", app_variant: str = "",
             devices: str = "", maestro_repo: str = "", device_roles: str = "", allow: str = "",
-            include_manual: bool = False) -> list[str]:
+            include_manual: bool = False, ids: list[str] | None = None) -> list[str]:
     """The harness command line for one kind, or SystemExit naming what is missing."""
     stages, enable, results = KINDS[kind]
     if kind == "web" and only_existing:
@@ -194,6 +194,8 @@ def command(kind: str, run_dir: Path, *, env: str = "", build: str = "", headed:
         cmd += ["--set", f"testing.device_roles={device_roles}"]
     if kind in ("android", "convert") and maestro_repo:
         cmd += ["--set", f"testing.maestro_repo={Path(maestro_repo).expanduser()}"]
+    # QSphere's flow / attempt / job ids (O1-7), passed on as the harness's own flags
+    cmd += list(ids or ())
     if kind == "android":
         if android_mode:
             cmd += ["--set", f"testing.android_mode={android_mode}"]
@@ -554,6 +556,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--device-roles", default="",
                     help="android: serial=role,... — guest, an account profile (kept signed in) or pool")
     ap.add_argument("--maestro-repo", default="", help="android: the maestro-automation checkout")
+    from workflows.testing import add_qsphere_ids, qsphere_id_args
+
+    add_qsphere_ids(ap)
     args = ap.parse_args(argv)
     cfg = load_config()
     if args.lookup or args.resolve_cases:
@@ -609,7 +614,7 @@ def main(argv: list[str] | None = None) -> int:
                       else test_account,
                       untagged=args.untagged, android_mode=args.android_mode, app_variant=args.app_variant,
                       devices=args.devices, maestro_repo=args.maestro_repo, device_roles=args.device_roles,
-                      allow=args.allow, include_manual=args.include_manual)
+                      allow=args.allow, include_manual=args.include_manual, ids=qsphere_id_args(args))
         print(" ".join(shlex.quote(c) for c in cmd), flush=True)
         if not args.print_only:
             log = run_dir / "logs" / f"run.{kind}.out"  # one log per launch, as /test-agent:test writes them
