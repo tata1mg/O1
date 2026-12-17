@@ -115,7 +115,7 @@ def store(url: str, **kw) -> QSphereCaseStore:
 
 def qflags(url: str, token_file: Path, **extra) -> dict:
     return {"testing.storage": "qsphere", "testing.qsphere_url": url, "testing.qsphere_service": SERVICE,
-            "testing.qsphere_source": "o1", "testing.qsphere_auth_file": str(token_file), **extra}
+            "testing.qsphere_source": "test-agent", "testing.qsphere_auth_file": str(token_file), **extra}
 
 
 # ---- the mapping -------------------------------------------------------------------------------------------------
@@ -127,32 +127,34 @@ def test_a_case_maps_the_way_qspheres_own_import_maps_it():
             "precondition": "Signed in; cart empty", "steps": "1. Open the cart.\n2. Read the message.\n\n- Done",
             "test_data": "N/A", "expected": "The cart says it is empty.", "qa_comment": "ASSUMED: the wording",
             "type": "Negative", "requirement": "REQ-2"}
-    row = qmod.imported_case(case, "o1", ("source:prd", "jira:CWB-1"))
+    row = qmod.imported_case(case, "test-agent", ("source:prd", "jira:CWB-1"))
     assert set(row) <= IMPORTED_CASE_FIELDS
     assert row == {"external_id": "TC-LABSCART-CART-NEG-02", "title": "An empty cart says so", "priority": "high",
                    "category": "negative", "platform": "web", "preconditions": ["Signed in; cart empty"],
                    "steps": ["Open the cart.", "Read the message.", "Done"], "test_data": [],
                    "expected_result": "The cart says it is empty.",
-                   "tags": ["o1", "exec:ui", "surface:web", "scenario:TS-LABSCART-CART-NEG-02", "neg", "source:prd",
-                            "jira:CWB-1"],
+                   "tags": ["test-agent", "exec:ui", "surface:web", "scenario:TS-LABSCART-CART-NEG-02", "neg",
+                            "source:prd", "jira:CWB-1"],
                    "kiwi_category": "Cart", "reference": "ASSUMED: the wording"}
 
 
 def test_only_eight_tags_go_most_useful_first():
     case = {"id": "TC-F-M-FUNC-01", "scenario_id": "TS-F-M-FUNC-01", "execution": "http", "surface": "backend"}
-    tags = qmod.case_tags(case, "o1", ("source:prd", "source:jira", "jira:A-1", "jira:A-2", "jira:A-3"))
-    assert len(tags) == 8 and tags[:5] == ["o1", "exec:http", "surface:backend", "scenario:TS-F-M-FUNC-01", "func"]
+    tags = qmod.case_tags(case, "test-agent", ("source:prd", "source:jira", "jira:A-1", "jira:A-2", "jira:A-3"))
+    assert len(tags) == 8
+    assert tags[:5] == ["test-agent", "exec:http", "surface:backend", "scenario:TS-F-M-FUNC-01", "func"]
 
 
 def test_backend_is_api_and_an_unknown_surface_is_cross_platform():
-    assert qmod.imported_case({"id": "TC-F-M-API-01", "title": "abc", "surface": "backend"}, "o1")["platform"] == "api"
-    assert qmod.imported_case({"id": "TC-F-M-X-01", "title": "abc", "surface": "tv"}, "o1")["platform"] == \
+    case = {"id": "TC-F-M-API-01", "title": "abc", "surface": "backend"}
+    assert qmod.imported_case(case, "test-agent")["platform"] == "api"
+    assert qmod.imported_case({"id": "TC-F-M-X-01", "title": "abc", "surface": "tv"}, "test-agent")["platform"] == \
         "cross_platform"
 
 
 def test_fields_are_cut_to_qspheres_limits():
     row = qmod.imported_case({"id": "TC-F-M-FUNC-01", "title": "t" * 500, "steps": "\n".join(["s"] * 300),
-                              "module": "m" * 400, "qa_comment": "q" * 900}, "o1")
+                              "module": "m" * 400, "qa_comment": "q" * 900}, "test-agent")
     assert len(row["title"]) == 240 and len(row["steps"]) == 200
     assert len(row["kiwi_category"]) == 300 and len(row["reference"]) == 400
 
@@ -167,7 +169,7 @@ def test_the_first_upload_creates_drafts_under_a_requirement_named_after_the_fea
     assert (summary["backend"], summary["service"], summary["requirement"]) == ("qsphere", SERVICE, "LABSCART")
     assert fake.requirements == {(SERVICE, "LABSCART")}
     path, headers, body = fake.requests[-1]
-    assert path == "/api/v1/worker/import/cases" and body["source"] == "o1"
+    assert path == "/api/v1/worker/import/cases" and body["source"] == "test-agent"
     assert {c["external_id"] for c in body["cases"]} == {c["id"] for c in clean_cases}
 
 
@@ -176,7 +178,7 @@ def test_a_second_upload_updates_drafts_and_keeps_reviewed_cases(qsphere, clean_
     s = store(url)
     s.upsert_cases("LABSCART", clean_cases)
     reviewed = clean_cases[0]["id"]
-    fake.cases[(SERVICE, "o1", reviewed)]["review_status"] = "approved"
+    fake.cases[(SERVICE, "test-agent", reviewed)]["review_status"] = "approved"
     summary = s.upsert_cases("LABSCART", clean_cases)
     assert (summary["created"], summary["updated"], summary["protected"]) == (0, len(clean_cases) - 1, 1)
     assert sum(summary[k] for k in ("created", "updated", "unchanged", "protected")) == summary["total"]
@@ -313,7 +315,7 @@ def test_status_says_where_the_drafts_are(tmp_path):
     run = tmp_path / "run"
     write_json(run / "qa" / "store.json", {"backend": "qsphere", "total": 3, "created": 3, "updated": 0,
                                            "unchanged": 0, "protected": 0, "status": "PROPOSED",
-                                           "service": SERVICE, "requirement": "LABSCART", "source": "o1",
+                                           "service": SERVICE, "requirement": "LABSCART", "source": "test-agent",
                                            "url": "https://q.example.test/api/v1"})
     got = status.store_summary(run)
     assert (got["service"], got["requirement"]) == (SERVICE, "LABSCART")

@@ -373,7 +373,7 @@ QSphere and the service with QSphere's read-only MCP `list_services`.
 | What | How |
 |---|---|
 | Route | `POST <url>/worker/import/cases` (only on QSphere `master`; `main` has no such route) |
-| Identity of a case | service + `testing.qsphere_source` (default `o1`) + the case id. A later upload updates an unedited draft and leaves a case reviewed or edited in QSphere alone (counted as `protected`) |
+| Identity of a case | service + `testing.qsphere_source` (default `test-agent`, the source QSphere's own worker uses, so O1 and QSphere keep one set of cases per PRD) + the case id. A later upload updates an unedited draft and leaves a case reviewed or edited in QSphere alone (counted as `protected`) |
 | Mapping | as QSphere's own `testagent_cases.cases_from_rows`: id → `external_id`; the id's code → category; surface → platform (`backend` → `api`); module → group; QA comment → reference; steps one per line |
 | Tags | at most 8 (QSphere keeps no more): source, `exec:`, `surface:`, `scenario:`, the code, then `source:` / `jira:` |
 | Not supported | reading cases back, runs, executions, attachments, comments (flow 2): those calls raise, naming the store. Approved cases run from QSphere itself |

@@ -142,12 +142,12 @@ class QSphereCaseStore:
 
     name = "qsphere"
 
-    def __init__(self, *, url: str, token: str, service: str, source: str = "o1",
+    def __init__(self, *, url: str, token: str, service: str, source: str = "test-agent",
                  upload_status: str = "PROPOSED", opener=None) -> None:
         self.url = (url or "").rstrip("/")
         self._token = token
         self.service = (service or "").strip()
-        self.source = (source or "o1").strip()
+        self.source = (source or "test-agent").strip()
         self.upload_status = upload_status
         self._open = opener or urllib.request.urlopen
 

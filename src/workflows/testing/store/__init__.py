@@ -190,6 +190,6 @@ def get_store(ctx) -> CaseStore:
         return QSphereCaseStore(url=str(ctx.flag("testing.qsphere_url", "") or ""),
                                 token=read_token(str(ctx.flag("testing.qsphere_auth_file", "") or "")),
                                 service=str(ctx.flag("testing.qsphere_service", "") or ""),
-                                source=str(ctx.flag("testing.qsphere_source", "o1") or "o1"),
+                                source=str(ctx.flag("testing.qsphere_source", "test-agent") or "test-agent"),
                                 upload_status=upload_status)
     raise ValueError(f"unknown testing.storage {backend!r}; known: json, kiwi, qsphere")

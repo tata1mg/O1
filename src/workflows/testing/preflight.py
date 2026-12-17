@@ -783,7 +783,7 @@ def main(argv: list[str] | None = None) -> int:
     q = sub.add_parser("setup-qsphere", help="store generated cases in QSphere (no token: that goes in its file)")
     q.add_argument("--url", required=True, help="QSphere's API root, e.g. https://stagqsphere.1mg.com/api/v1")
     q.add_argument("--service", required=True, help="the QSphere service the cases are filed under")
-    q.add_argument("--source", help="the source QSphere files them under (default o1)")
+    q.add_argument("--source", help="the source QSphere files them under (default test-agent, as QSphere's own worker)")
     q.add_argument("--auth-file", help="where the token is kept (default ~/.config/rfc-agent/qsphere.token)")
     s = sub.add_parser("setup-kiwi")
     s.add_argument("--kiwi-web", required=True)
