@@ -13,6 +13,14 @@ versions match `.claude-plugin/plugin.json`.
   runs, scrollable. A failed agent raises a notice. The `/rfc` messages in the conversation (started, finished,
   stopped, help, doctor) are styled. Reads the same `logs/agents/*.log` Claude Code's cards use.
 
+### Added
+
+- **test-agent: cases to QSphere for review (`testing.storage=qsphere`).** `/test-agent:test` can upload the
+  generated suite to QSphere as drafts, under a service and a requirement named after the feature, through
+  QSphere's `/worker/import/cases` with an agent token kept in `~/.config/rfc-agent/qsphere.token`. Set up with
+  `preflight setup-qsphere`; `preflight check` probes the token, QSphere and the service. Generation only:
+  execution and reading the review back stay with QSphere.
+
 ### Changed
 
 - **test-agent: QSphere contract fixes (F1, F3, F4).** `execute` takes `--set NAME=VALUE` and passes it to every

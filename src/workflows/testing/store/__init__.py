@@ -57,7 +57,8 @@ class Run:
 
 @runtime_checkable
 class CaseStore(Protocol):
-    """Every storage operation the testing workflow performs. Implementations: kiwi.py, json_store.py."""
+    """Every storage operation the testing workflow performs. Implementations: kiwi.py, json_store.py, qsphere.py
+    (generation only)."""
 
     name: str
 
@@ -183,4 +184,12 @@ def get_store(ctx) -> CaseStore:
             direct=bool(ctx.flag("testing.kiwi_direct", False)),
             direct_surface=str(ctx.flag("testing.kiwi_direct_surface", "web") or "web"),
         )
-    raise ValueError(f"unknown testing.storage {backend!r}; known: json, kiwi")
+    if backend == "qsphere":
+        from .qsphere import QSphereCaseStore, read_token
+
+        return QSphereCaseStore(url=str(ctx.flag("testing.qsphere_url", "") or ""),
+                                token=read_token(str(ctx.flag("testing.qsphere_auth_file", "") or "")),
+                                service=str(ctx.flag("testing.qsphere_service", "") or ""),
+                                source=str(ctx.flag("testing.qsphere_source", "o1") or "o1"),
+                                upload_status=upload_status)
+    raise ValueError(f"unknown testing.storage {backend!r}; known: json, kiwi, qsphere")

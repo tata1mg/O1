@@ -16,6 +16,14 @@ YOU are its progress view and its question UI. The run has two phases split by a
 
 Ask with AskUserQuestion, never in prose. Never answer a question for the user. No browser pane.
 
+**QSphere instead of Kiwi.** When the check's `resolved.storage` is `qsphere`, the cases are uploaded to QSphere
+(service `resolved.qsphere_service`) as **drafts** for review, under a requirement named after the feature.
+Everything below holds with these changes: read "Kiwi" as "QSphere" in what you say; the preflight rows are
+`qsphere_conf`, `qsphere_token` and `qsphere` (section 2's table); the handoff (section 5) says where the drafts
+are and that they are reviewed and approved **in QSphere**; and phase B is not available from here — O1 does not
+read QSphere's review back, so the closing question is only `Later`, with one line that approved cases are run
+from QSphere itself (its Run button). Never offer `I've confirmed — execute` or `Check Kiwi status` on a QSphere run.
+
 ## 0. Locate the plugin's project
 
 This plugin runs the harness shipped by the `rfc-agent` plugin of the same marketplace. Resolve it once:
@@ -72,6 +80,9 @@ An argument given with no value (`--feature` alone) counts as not given.
 | `config`, `claude`, `langfuse`, `kiwi_client`, `rfc`, `prd`, `rfc_run_dir` | Relay its `fix` and stop. Nothing has run. |
 | `kiwi` with "testing.storage is 'json'" | Kiwi is not set up on this machine. Ask for the Kiwi web URL and the product prefix (e.g. `Sandbox / `), and the agent's Kiwi username, then run `… preflight setup-kiwi --kiwi-web URL --product-prefix "P" [--kiwi-user U]`. It writes those non-secret settings to `TESTING` in config.json — say so. Then re-run the check. |
 | `kiwi_conf` | There is no Kiwi login. The user creates `~/.tcms.conf` themselves (`[tcms]` url / username / password, then `chmod 600`). **Never** ask for, read, write or echo the password. Stop until they say it is done, then re-run the check. |
+| `qsphere_conf` | QSphere is not set up. Ask for QSphere's API root (e.g. `https://stagqsphere.1mg.com/api/v1`) and the QSphere service to file the cases under, then run `… preflight setup-qsphere --url URL --service "S"`. It writes those non-secret settings to `TESTING` in config.json — say so. Then re-run the check. |
+| `qsphere_token` | There is no QSphere token. The user makes a **write** agent token in QSphere (Configuration → Agent access) and saves it themselves in the file the check names, then `chmod 600` it. **Never** ask for, read, write or echo the token. Stop until they say it is done, then re-run the check. |
+| `qsphere` | Relay its message and `fix` (a refused token, an unknown service — the check lists the services there are — or QSphere unreachable). Offer `Retry`, `Generate now, store later` (as for Kiwi), `Stop`. |
 | `kiwi` unreachable | Ask **"Kiwi is unreachable — how do you want to go on?"** with: `Retry` (after connecting the VPN; re-run the check), `Generate now, store later` (phase A without the upload — section 3 with `--disable testing.store`; the handoff offers the upload), `Stop`. |
 
    Warnings do not stop the run. Say in one line what each costs: no contract → backend cases come out
@@ -164,7 +175,10 @@ From `… status <R> --kiwi --json`, post ONE message, in this order:
    words (`structural_completeness` → "some preconditions are a bare n/a"). Otherwise one line: *"Not scored
    yet — `/test-agent:evaluate` rates it against the rubric and the 14 compliance checks (~15 min), any
    time."*
-3. **In Kiwi.** `<store.total>` cases in `<store.product>` as PROPOSED — link `store.plan_url`. If
+3. **In Kiwi.** (QSphere run: **In QSphere.** `<store.total>` cases as drafts in service `<store.service>`,
+   requirement `<store.requirement>` (`store.created` new, `store.updated` updated; `store.protected` already
+   reviewed or edited there were left as they are). There is no link: open the service, then the requirement.)
+   `<store.total>` cases in `<store.product>` as PROPOSED — link `store.plan_url`. If
    `store.protected` > 0: that many cases were already reviewed and were left as they are (a suggestion
    comment shows what changed). If `kiwi.stale` is non-empty: the plan also holds that many cases from
    earlier runs that this suite no longer has — they can be set to DISABLED.

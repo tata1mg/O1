@@ -355,6 +355,33 @@ process), `store.get_store` always returns the JSON store at `<run dir>/store`, 
 still follow `config.json`. The worker can also set `HARNESS_TESTING_STORAGE=json` itself, which works on O1 commits
 without this fix.
 
+## Storing cases in QSphere
+
+`testing.storage=qsphere` sends the generated suite to QSphere (way 1, flow 1): `/test-agent:test` generates, and
+`store_cases` uploads the cases as **drafts** for review in QSphere, under the service `testing.qsphere_service`
+and a requirement named after the feature (created when missing). Set it up once:
+
+```
+python -m workflows.testing.preflight setup-qsphere --url https://stagqsphere.1mg.com/api/v1 --service "<service>"
+```
+
+and save a QSphere agent token (`qsp_…`, **write** access, Configuration → Agent access) yourself in
+`~/.config/rfc-agent/qsphere.token` (`testing.qsphere_auth_file`), then `chmod 600` it. `O1_QSPHERE_TOKEN` wins over
+the file. The token is never written to `config.json`, `flags.json` or a log. `preflight check` probes the token,
+QSphere and the service with QSphere's read-only MCP `list_services`.
+
+| What | How |
+|---|---|
+| Route | `POST <url>/worker/import/cases` (only on QSphere `master`; `main` has no such route) |
+| Identity of a case | service + `testing.qsphere_source` (default `o1`) + the case id. A later upload updates an unedited draft and leaves a case reviewed or edited in QSphere alone (counted as `protected`) |
+| Mapping | as QSphere's own `testagent_cases.cases_from_rows`: id → `external_id`; the id's code → category; surface → platform (`backend` → `api`); module → group; QA comment → reference; steps one per line |
+| Tags | at most 8 (QSphere keeps no more): source, `exec:`, `surface:`, `scenario:`, the code, then `source:` / `jira:` |
+| Not supported | reading cases back, runs, executions, attachments, comments (flow 2): those calls raise, naming the store. Approved cases run from QSphere itself |
+| Runs QSphere starts | never upload: `O1_LAUNCHER=qsphere` always gets the JSON store (F3) |
+
+`tests/testing/test_qsphere_store.py` checks all of this against a local stand-in with QSphere's rules, and runs
+`harness run testing` on the replay engine against it. No real QSphere is called.
+
 ## Inputs
 
 `--feature` is required. Everything else is optional, and `--rfc-run-dir` is the normal way to supply the
@@ -426,7 +453,7 @@ drops `derive_spec` and `execute_be`, since both read from the store. The harnes
 
 | Flag | Type | Default | What it is for |
 |---|---|---|---|
-| `testing.storage` | `json`\|`kiwi` | `json` | Case store backend. `json` lives under `<run_dir>/store/` and never opens a socket |
+| `testing.storage` | `json`\|`kiwi`\|`qsphere` | `json` | Case store backend. `json` lives under `<run_dir>/store/` and never opens a socket; `qsphere` uploads generated cases to QSphere as drafts (see [Storing cases in QSphere](#storing-cases-in-qsphere)) |
 | `testing.feature` | str | `""` | Pinned feature key when `--feature` is not passed on the CLI |
 | `testing.product_prefix` | str | `"Diagno / "` | Store product-name prefix |
 | `testing.plan_template` | str | `"{feature} — imported test cases"` | Test-plan name |

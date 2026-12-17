@@ -50,8 +50,21 @@ NAMES = (
     # ---- storage ------------------------------------------------------------------------------------
     _f("storage", str, "json",
        "Case store backend. 'json' keeps everything under <run_dir>/store/ and never touches the network; "
-       "'kiwi' talks XML-RPC to a Kiwi TCMS instance (needs tcms-api + a reachable server).",
-       choices=("json", "kiwi")),
+       "'kiwi' talks XML-RPC to a Kiwi TCMS instance (needs tcms-api + a reachable server); 'qsphere' uploads "
+       "the generated cases to QSphere as drafts for review (testing.qsphere_*; generation only, no execution).",
+       choices=("json", "kiwi", "qsphere")),
+    _f("qsphere_url", str, "",
+       "storage=qsphere: QSphere's API root, e.g. https://stagqsphere.1mg.com/api/v1 (cases go to "
+       "<url>/worker/import/cases, the preflight probe to <url>/mcp). Set with `preflight setup-qsphere`."),
+    _f("qsphere_service", str, "",
+       "storage=qsphere: the QSphere service (name or id) the cases are filed under. It must exist in QSphere."),
+    _f("qsphere_source", str, "o1",
+       "storage=qsphere: the `source` QSphere files the cases under. A case is the same case on a later upload "
+       "when service + source + case id match, so changing it starts a second set."),
+    _f("qsphere_auth_file", str, "~/.config/rfc-agent/qsphere.token",
+       "storage=qsphere: a file (chmod 600) holding the QSphere agent token (`qsp_…`, write access, from "
+       "Configuration -> Agent access). The env var O1_QSPHERE_TOKEN wins over it. Never put the token in "
+       "config.json."),
     _f("feature", str, "",
        "Feature key: the store's product key, the run-dir name and the xlsx filename stem. "
        "Normally set from --feature; the flag exists so a config file can pin it."),

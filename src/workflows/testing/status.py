@@ -107,8 +107,10 @@ def store_summary(run_dir: Path) -> dict | None:
     st = _load(run_dir / "qa/store.json")
     if not isinstance(st, dict):
         return None
-    return {k: st.get(k) for k in ("backend", "total", "created", "updated", "unchanged", "protected",
-                                   "product", "plan_url", "status")}
+    keys = ("backend", "total", "created", "updated", "unchanged", "protected", "product", "plan_url", "status")
+    if st.get("backend") == "qsphere":  # where in QSphere the drafts are: service -> requirement
+        keys += ("service", "requirement", "source", "url")
+    return {k: st.get(k) for k in keys}
 
 
 def prerequisites_summary(run_dir: Path) -> dict | None:
@@ -284,6 +286,9 @@ def kiwi_counts(feature: str, run_dir: Path) -> dict:
     from .preflight import KIWI_TIMEOUT_S, load_config, resolved_flags, store_for
 
     flags = resolved_flags(load_config())
+    if flags.get("testing.storage") == "qsphere":
+        return {"error": "testing.storage is 'qsphere': review status is kept in QSphere and O1 does not read it "
+                         "back; open the requirement in QSphere", "qsphere": True}
     if flags.get("testing.storage") != "kiwi":
         return {"error": f"testing.storage is {flags.get('testing.storage')!r}, not kiwi"}
     previous = socket.getdefaulttimeout()
