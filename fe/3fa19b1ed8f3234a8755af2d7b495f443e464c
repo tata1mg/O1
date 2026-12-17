@@ -1,0 +1,27 @@
+AXON_INSTALL.md
+  s_ccd84a4d5157e1::t_940172a0491042 7,54,94,301-304,316-335,337,339-344,605
+tests/fixtures/axon/test_command_cases.mjs
+  s_ccd84a4d5157e1::t_064232f2022671 32-40
+src/rfc_agent/axon_ext/test-command.js
+  s_ccd84a4d5157e1::t_064232f2022671 6-7,89-92,99,149-155,173,176-180,625-652,654,705,754-756,783
+src/workflows/testing/preflight.py
+  s_ccd84a4d5157e1::t_c5d14220865dc0 194-195
+commands/setup.md
+  s_ccd84a4d5157e1::t_c5d14220865dc0 44,52,258,260-263,274-292
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fe3fa19b1ed8f3234a8755af2d7b495f443e464c",
+  "prompts": {},
+  "sessions": {
+    "s_ccd84a4d5157e1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "02f86655-990d-4209-9ea3-d841ce094fbe",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhashish S.Wasu <prabhashish.wasu@1mg.com>"
+    }
+  }
+}
