@@ -1,0 +1,23 @@
+src/rfc_agent/observe.py
+  s_ccd84a4d5157e1::t_e76062347f923c 263-264,267-268,386-387,392
+src/rfc_agent/run.py
+  s_ccd84a4d5157e1::t_b735c9489c303c 167-170,327-331
+tests/rfc/test_run_qsphere_ids.py
+  s_ccd84a4d5157e1::t_3add03778684a4 1-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f4b436c37c63644f86475278330316b1552037a4",
+  "prompts": {},
+  "sessions": {
+    "s_ccd84a4d5157e1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "02f86655-990d-4209-9ea3-d841ce094fbe",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhashish S.Wasu <prabhashish.wasu@1mg.com>"
+    }
+  }
+}
