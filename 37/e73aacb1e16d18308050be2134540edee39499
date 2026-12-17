@@ -1,0 +1,49 @@
+src/workflows/testing/jira.py
+  s_ccd84a4d5157e1::t_0c5b56647c5c41 1-88
+tests/testing/test_generate_from_text.py
+  s_ccd84a4d5157e1::t_27284ea0ba6b9b 1-312
+tests/testing/test_stages_python.py
+  s_ccd84a4d5157e1::t_b62595c1feaf30 62-64,69-75,77
+src/workflows/testing/__init__.py
+  s_ccd84a4d5157e1::t_de734a6361d8c9 125-130,164
+src/workflows/testing/preflight.py
+  s_ccd84a4d5157e1::t_c83cabf85a976f 162-182,690,794-795
+src/workflows/testing/schema.py
+  s_ccd84a4d5157e1::t_46d89746abe99b 241-248,258
+src/workflows/testing/stages/derive_ui/__init__.py
+  s_ccd84a4d5157e1::t_0502fbfe37f267 110-143,147-149,221-225
+src/workflows/testing/stages/generate_cases/__init__.py
+  s_ccd84a4d5157e1::t_fe92f4c1e924a7 31-47,49-50,53-55,74-82,94-99,115-121
+src/workflows/testing/stages/sources/__init__.py
+  s_ccd84a4d5157e1::t_2a43f9e78f49bd 55-56,58-62,139-229,236,264-276
+src/workflows/testing/stages/store_cases/__init__.py
+  s_ccd84a4d5157e1::t_a201139f5307bc 35-36,38-40
+src/workflows/testing/store/__init__.py
+  s_ccd84a4d5157e1::t_98fff0f037b3f4 63-65
+src/workflows/testing/store/json_store.py
+  s_ccd84a4d5157e1::t_c4a3077a715b73 29,38-42,68,84,101
+src/workflows/testing/store/kiwi.py
+  s_ccd84a4d5157e1::t_33203dfc7b1905 105,292,354
+tests/testing/fixtures/prompts/generate_cases.rfc_bare.txt
+  s_ccd84a4d5157e1::t_324daf2f0cda49 1-53
+tests/testing/fixtures/prompts/generate_cases.rfc_contract_plan.txt
+  s_ccd84a4d5157e1::t_f9825c3d655012 1-60
+tests/testing/test_qsphere_contract.py
+  s_ccd84a4d5157e1::t_3d059689711fd6 30,531-559
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "37e73aacb1e16d18308050be2134540edee39499",
+  "prompts": {},
+  "sessions": {
+    "s_ccd84a4d5157e1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "02f86655-990d-4209-9ea3-d841ce094fbe",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhashish S.Wasu <prabhashish.wasu@1mg.com>"
+    }
+  }
+}
