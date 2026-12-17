@@ -1,0 +1,30 @@
+src/workflows/testing/flags.py
+  s_ccd84a4d5157e1::t_9dce4cb5d6aaca 61-64
+src/workflows/testing/store/__init__.py
+  s_ccd84a4d5157e1::t_af8b063b6aefaf 193
+src/workflows/testing/README.md
+  s_ccd84a4d5157e1::t_af8b063b6aefaf 376
+src/workflows/testing/preflight.py
+  s_ccd84a4d5157e1::t_af8b063b6aefaf 786
+src/workflows/testing/store/qsphere.py
+  s_ccd84a4d5157e1::t_af8b063b6aefaf 145,150
+tests/testing/test_qsphere_store.py
+  s_ccd84a4d5157e1::t_af8b063b6aefaf 118,130,143,151,157,172,181,318
+  s_ccd84a4d5157e1::t_9e484d38cfcb06 136-137,144-145,149-150
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e571ff6006d354fac76b9efd0ec13905278d1303",
+  "prompts": {},
+  "sessions": {
+    "s_ccd84a4d5157e1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "02f86655-990d-4209-9ea3-d841ce094fbe",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhashish S.Wasu <prabhashish.wasu@1mg.com>"
+    }
+  }
+}
