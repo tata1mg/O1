@@ -1,0 +1,37 @@
+tests/testing/test_qsphere_ids.py
+  s_ccd84a4d5157e1::t_95999193899992 1-273
+src/harness/cli.py
+  s_ccd84a4d5157e1::t_d4736fd58e0219 29,187-221,245-246,249
+src/rfc_agent/identity.py
+  s_ccd84a4d5157e1::t_41b8477cd2d8b7 64-67,122-126,129-130,134,149-154,182,185-189
+src/rfc_agent/obs.py
+  s_ccd84a4d5157e1::t_7b90b26074c61a 355-358
+src/workflows/testing/__init__.py
+  s_ccd84a4d5157e1::t_419d41fa6877ea 156,163-185,188-189
+src/workflows/testing/evaluation.py
+  s_ccd84a4d5157e1::t_e6b1778ee390b2 30,46,54-56,61
+src/workflows/testing/execute.py
+  s_ccd84a4d5157e1::t_6f28f18b8ea754 119,197-198,559-561,617
+src/workflows/testing/stages/__init__.py
+  s_ccd84a4d5157e1::t_0fef964b1bd1b8 17,111-148
+src/workflows/testing/stages/execute_app/__init__.py
+  s_ccd84a4d5157e1::t_6cbe09509da071 48,58,167,183,264,268,377,491-497
+src/workflows/testing/stages/execute_ui_agent/__init__.py
+  s_ccd84a4d5157e1::t_555a43df3802b4 48,58,225,245,347-348,362-363,508,516-521
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f2d7a634bad422f5d63abb69e9391db64d4e8844",
+  "prompts": {},
+  "sessions": {
+    "s_ccd84a4d5157e1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "02f86655-990d-4209-9ea3-d841ce094fbe",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhashish S.Wasu <prabhashish.wasu@1mg.com>"
+    }
+  }
+}
