@@ -1,0 +1,24 @@
+tests/testing/test_qsphere_smoke.py
+  s_ccd84a4d5157e1::t_3d203d42f9bc5e 1-321
+  s_ccd84a4d5157e1::t_aee2183620998c 322-327
+src/workflows/testing/README.md
+  s_ccd84a4d5157e1::t_ce209badfe41e3 333-334
+src/workflows/testing/jira.py
+  s_ccd84a4d5157e1::t_79d9d35c6e80cd 62,75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "02f0467f81fda0f89d9c03cd864faa94f7bc0e5d",
+  "prompts": {},
+  "sessions": {
+    "s_ccd84a4d5157e1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "02f86655-990d-4209-9ea3-d841ce094fbe",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhashish S.Wasu <prabhashish.wasu@1mg.com>"
+    }
+  }
+}
