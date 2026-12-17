@@ -41,7 +41,7 @@ from pathlib import Path
 from harness.contracts import EngineFailure, RunContext, Stage, StageResult
 
 from ... import ui_agent, ui_record
-from ...store import get_store
+from ...store import finish_run, get_store
 from .. import (
     _stage_persona,
     agent_grants,
@@ -551,6 +551,10 @@ def _engine(stage: Stage, ctx: RunContext) -> StageResult:
                                  why=ui_agent.summary(verdict), extid=verdict["extid"],
                                  status=verdict["status"], cause=verdict.get("cause"))
         save()
+    closed = finish_run(store, run.run_id)
+    if closed:
+        decisions.record(ctx, stage.name, "finish_run_failed", why="the store run could not be closed; every "
+                         "verdict is recorded", run_id=run.run_id, error=closed)
     text = "  ".join(f"{k}={v}" for k, v in sorted(tally.items())) or "no case could be executed"
     text += f"  ·  {parts_met} of {parts_total} parts met"
     if not_executed:

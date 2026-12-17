@@ -150,6 +150,27 @@ def launched_by_qsphere() -> bool:
     return os.environ.get("O1_LAUNCHER") == QSPHERE_LAUNCHER
 
 
+def upload_limit(store, default: int) -> int:
+    """The largest evidence file a stage uploads: the store's own ceiling when it declares one (`max_attachment`),
+    else the stage's default (sized for Kiwi: 700 KB screenshots, 8 MB Maestro artifacts). A larger file stays in
+    the run folder and the comment names it."""
+    own = getattr(store, "max_attachment", None)
+    return int(own) if own else default
+
+
+def finish_run(store, run_id: str) -> str:
+    """Close the run on a store that keeps runs open until told (QSphere); Kiwi and JSON have nothing to close.
+    -> "" or why it failed. Never raises: every verdict is already recorded and on disk."""
+    close = getattr(store, "finish_run", None)
+    if not callable(close) or not run_id:
+        return ""
+    try:
+        close(run_id)
+    except Exception as exc:  # report, never raise
+        return f"{type(exc).__name__}: {exc}"
+    return ""
+
+
 def get_store(ctx) -> CaseStore:
     """Resolve the backend from flag `testing.storage`. Kiwi's deps are imported only if chosen.
 

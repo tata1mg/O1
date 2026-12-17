@@ -31,7 +31,8 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-from . import Run
+from ..schema import TYPE_CODES, render_text
+from . import Case, Run
 
 TOKEN_ENV = "O1_QSPHERE_TOKEN"
 TIMEOUT_S = 60
@@ -80,10 +81,25 @@ def _text(value) -> str:
     return str(value or "").strip()
 
 
+_STEP_START = re.compile(r"^\s*\d+[.)]\s*")
+
+
 def _lines(value, limit: int) -> list[str]:
-    """Steps as QSphere's `_lines` reads them: one per line, numbering and bullets removed, empty lines dropped."""
-    out = [_NUMBERING.sub("", line).strip() for line in _text(value).replace("\r", "").split("\n")]
-    return [line[:MAX_TEXT] for line in out if line][:limit]
+    """O1's numbered steps as QSphere's list of steps, numbering removed. A line that does not start a new number
+    belongs to the step above (a pretty-printed JSON request body), so it is kept inside that step: split into
+    steps of its own, `be_spec` could not put the body back together after a round trip. Steps with no numbering
+    at all are one per line, bullets removed."""
+    raw = [line for line in _text(value).replace("\r", "").split("\n")]
+    if not any(_STEP_START.match(line) for line in raw):
+        out = [_NUMBERING.sub("", line).strip() for line in raw]
+        return [line[:MAX_TEXT] for line in out if line][:limit]
+    steps: list[str] = []
+    for line in raw:
+        if _STEP_START.match(line) or re.match(r"^\s*[-*]\s+", line) or not steps:
+            steps.append(_NUMBERING.sub("", line).strip())
+        elif line.strip():
+            steps[-1] += "\n" + line.rstrip()
+    return [step[:MAX_TEXT] for step in steps if step.strip()][:limit]
 
 
 def _single(value) -> list[str]:
@@ -135,6 +151,61 @@ def imported_case(case: dict, source: str, extra: tuple[str, ...] = ()) -> dict:
         "reference": None if not note or note.lower() == "n/a" or _UUID_ONLY.match(note) else note[:MAX_REFERENCE],
     }
     return {k: v for k, v in row.items() if v is not None}
+
+
+# ---- reading cases back (flow 2) -------------------------------------------------------------------------------
+
+#: QSphere review status -> the store status O1's stages gate on (only CONFIRMED cases run)
+REVIEW = {"approved": "CONFIRMED", "draft": "PROPOSED", "rejected": "DISABLED"}
+#: QSphere platform -> O1 surface (`cross_platform` has none)
+SURFACE = {"api": "backend", "android": "android", "ios": "ios", "web": "web", "mobile_web": "web"}
+_TYPE_OF_CODE = {code: name for name, code in TYPE_CODES.items()}
+#: what QSphere writes when a list is empty (`_case_fields`: ["None."]), and O1's own empty marker
+_EMPTY = {"", "none", "none.", "n/a", "na"}
+
+
+def _joined(values, numbered: bool = False) -> str:
+    items = [str(v).strip() for v in (values if isinstance(values, list) else [values]) if v is not None]
+    items = [v for v in items if v.lower() not in _EMPTY]
+    return "\n".join(f"{i}. {v}" for i, v in enumerate(items, 1)) if numbered else "\n".join(items)
+
+
+def case_from_qsphere(row: dict) -> Case:
+    """One QSphere case (its ManualTestCase fields, as QX-1 returns them) as O1's `Case`.
+
+    The canonical dict is rebuilt so `render_text`, `be_spec.parse_case` and the agents read it as they read a
+    case O1 wrote: steps numbered one per line, QSphere's "None." placeholders back to "n/a". `exec:` and
+    `surface:` come from the case's tags, which O1 uploads among the 8 QSphere keeps; when a person removed them,
+    the surface is taken from the platform and the execution is `manual` (nothing runs it automatically)."""
+    extid = str(row.get("external_id") or "").strip()
+    tags = [str(t) for t in row.get("tags") or [] if str(t).strip()]
+    execution = next((t.split(":", 1)[1] for t in tags if t.startswith("exec:")), "") or "manual"
+    surface = next((t.split(":", 1)[1] for t in tags if t.startswith("surface:")), "") or \
+        SURFACE.get(str(row.get("platform") or "").lower(), "")
+    for tag in (f"exec:{execution}", f"surface:{surface}" if surface else ""):
+        if tag and tag not in tags:
+            tags.append(tag)
+    code = code_of(extid)
+    parts = extid.split("-")
+    case = {
+        "id": extid,
+        "scenario_id": next((t.split(":", 1)[1] for t in tags if t.startswith("scenario:")), ""),
+        "module": str(row.get("group_name") or "").strip() or (parts[2] if len(parts) > 4 else ""),
+        "title": str(row.get("title") or "").strip(),
+        "priority": str(row.get("priority") or "medium").strip().capitalize(),
+        "execution": execution, "surface": surface,
+        "precondition": _joined(row.get("preconditions")) or "n/a",
+        "steps": _joined(row.get("steps"), numbered=True),
+        "test_data": _joined(row.get("test_data")) or "n/a",
+        "expected": str(row.get("expected_result") or "").strip(),
+        "type": _TYPE_OF_CODE.get(code, "Functional"),
+        "status": "Not Tested", "qa_comment": "n/a",
+    }
+    return Case(extid=extid, text=render_text(case), status=REVIEW.get(str(row.get("review_status") or ""),
+                                                                       "PROPOSED"),
+                tags=tuple(tags), summary=case["title"], priority=case["priority"], case=case)
+    # store_id stays "": the stages read it as Kiwi's case number (Maestro flows named `KIWI-<n>`, "Kiwi #<n>"),
+    # which a QSphere id is not. The store keeps QSphere's own ids itself.
 
 
 class QSphereCaseStore:
@@ -230,6 +301,24 @@ class QSphereCaseStore:
             "source": self.source, "url": self.url,
         }
 
+    #: the routes running cases from the terminal needs (proposal QX-1..QX-5); `execution_available` checks them
+    EXECUTION_ROUTES = ("/worker/cases", "/worker/executions")
+
+    def execution_available(self) -> bool:
+        """Whether this QSphere has the routes flow 2 needs. An OPTIONS request answers 405 for a route that exists
+        and 404 for one that does not, with no token and nothing read or written."""
+        for path in self.EXECUTION_ROUTES:
+            req = urllib.request.Request(f"{self.url}{path}", method="OPTIONS")
+            try:
+                with self._open(req, timeout=TIMEOUT_S):
+                    pass
+            except urllib.error.HTTPError as exc:
+                if exc.code == 404:
+                    return False
+            except (urllib.error.URLError, OSError):
+                return False
+        return True
+
     def health(self) -> dict:
         """Token, reachability and the service, through the read-only MCP tool `list_services`."""
         missing = self._missing()
@@ -254,7 +343,8 @@ class QSphereCaseStore:
                       (str(s.get("id") or "").lower(), str(s.get("name") or "").strip().lower())), None)
         if match is None:
             return {"ok": False, "error": f"QSphere has no service {self.service!r}", "services": names}
-        return {"ok": True, "service": str(match.get("name") or self.service), "url": self.url}
+        return {"ok": True, "service": str(match.get("name") or self.service), "url": self.url,
+                "execute": self.execution_available()}
 
     # ---- CaseStore: not supported (flow 2) ------------------------------------------------------------------
 

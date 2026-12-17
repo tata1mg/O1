@@ -21,8 +21,20 @@ versions match `.claude-plugin/plugin.json`.
   `preflight setup-qsphere`; `preflight check` probes the token, QSphere and the service. Generation only:
   execution and reading the review back stay with QSphere.
 
+### Fixed
+
+- **test-agent: a JSON-store run keeps the cases it already has.** A stage that attaches its `exec:ui` cases and
+  then its `exec:manual` ones (`--include-manual`) could not record the UI cases, because the second attach
+  replaced them. It now adds to the run, as Kiwi does.
+- **test-agent: QSphere upload keeps a multi-line request body inside its step**, so the case still parses after
+  it comes back from QSphere.
+
 ### Changed
 
+- **test-agent: groundwork for running QSphere cases from the terminal.** QSphere cases map back to O1 cases;
+  a store may set its own evidence size limit; executing stages close their run on stores that keep runs open;
+  preflight says whether a QSphere server has the execution routes yet. No QSphere execution call is made
+  until QSphere has those routes (`PLAN-qsphere-execute.md`).
 - **test-agent: QSphere contract fixes (F1, F3, F4).** `execute` takes `--set NAME=VALUE` and passes it to every
   harness launch (the harness checks the name), so QSphere's web run parses. A process QSphere started
   (`O1_LAUNCHER=qsphere`) always uses the JSON case store, whatever `config.json` says, so a QSphere run never

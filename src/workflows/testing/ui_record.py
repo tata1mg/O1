@@ -19,6 +19,7 @@ from pathlib import Path
 from harness.contracts import RunContext
 
 from . import ui_web
+from .store import upload_limit
 
 #: Playwright attachment name -> the file name it is stored under on the execution. The screenshot only: a
 #: trace is 1-2 MB, which XML-RPC sends base64 in one request, and plutokiwi-agent answered such an upload
@@ -58,7 +59,7 @@ def record_row(ctx: RunContext, stage_name: str, store, run_id: str, row: dict, 
             continue
         data, ext = ui_web.compact_screenshot(path)
         name += ext
-        if len(data) > ui_web.MAX_ATTACH:
+        if len(data) > upload_limit(store, ui_web.MAX_ATTACH):
             too_big.append(path)
             continue
         if store.attach("execution", execution_id, name, data, replace=True):

@@ -51,6 +51,12 @@ class FakeQSphere(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
+    routes = ("/worker/import/cases", "/mcp")
+
+    def do_OPTIONS(self):  # noqa: N802  FastAPI: 405 for a route that exists, 404 for one that does not
+        known = any(self.path.split("?")[0].endswith(r) for r in self.routes)
+        self._reply(405 if known else 404, {"detail": "Method Not Allowed" if known else "Not Found"})
+
     def do_POST(self):  # noqa: N802
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
         type(self).requests.append((self.path, dict(self.headers), body))
@@ -97,6 +103,7 @@ class FakeQSphere(http.server.BaseHTTPRequestHandler):
 @pytest.fixture
 def qsphere():
     FakeQSphere.cases, FakeQSphere.requirements, FakeQSphere.requests = {}, set(), []
+    FakeQSphere.routes = ("/worker/import/cases", "/mcp")
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeQSphere)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}/api/v1", FakeQSphere
@@ -362,3 +369,102 @@ def test_generate_on_replay_uploads_the_suite_to_qsphere(qsphere, tmp_path, clea
     assert {k[2] for k in fake.cases} == {c["id"] for c in clean_cases}
     assert all(v["review_status"] == "draft" and v["requirement"] == "LABSCART" for v in fake.cases.values())
     assert not (run / "store").exists()                                  # nothing went to the local JSON store
+
+
+# ---- flow 2 building blocks that do not wait on QSphere's routes -----------------------------------------------
+
+
+def test_an_approved_qsphere_case_reads_back_as_a_confirmed_o1_case():
+    row = {"id": "u-1", "external_id": "TC-LABSCART-CART-NEG-02", "review_status": "approved", "title": "Empty cart",
+           "priority": "high", "platform": "web", "group_name": "Cart",
+           "tags": ["test-agent", "exec:ui", "surface:web", "scenario:TS-LABSCART-CART-NEG-02", "neg"],
+           "preconditions": ["None."], "steps": ["Open the cart", "Read the message"], "test_data": ["None."],
+           "expected_result": "The cart says it is empty."}
+    case = qmod.case_from_qsphere(row)
+    assert (case.extid, case.status, case.store_id, case.priority) == ("TC-LABSCART-CART-NEG-02", "CONFIRMED", "",
+                                                                      "High")
+    assert case.case["steps"] == "1. Open the cart\n2. Read the message"
+    assert case.case["precondition"] == "n/a" and case.case["type"] == "Negative" and case.case["module"] == "Cart"
+    assert "**Expected Result**\n\nThe cart says it is empty." in case.text
+
+
+@pytest.mark.parametrize("review, status", [("draft", "PROPOSED"), ("rejected", "DISABLED"), ("odd", "PROPOSED")])
+def test_review_status_maps_to_the_store_status(review, status):
+    assert qmod.case_from_qsphere({"external_id": "TC-F-M-FUNC-01", "review_status": review}).status == status
+
+
+def test_a_case_whose_tags_a_person_removed_still_has_a_surface_and_runs_as_manual():
+    case = qmod.case_from_qsphere({"external_id": "TC-F-M-API-01", "platform": "api", "tags": ["smoke"]})
+    assert "surface:backend" in case.tags and "exec:manual" in case.tags
+    assert (case.case["surface"], case.case["execution"]) == ("backend", "manual")
+
+
+def test_an_uploaded_case_reads_back_the_same(clean_cases):
+    """What O1 uploads and QSphere stores comes back with the same execution, surface, steps and expected result."""
+    for original in clean_cases:
+        sent = qmod.imported_case(original, "test-agent")
+        stored = {**sent, "review_status": "approved", "group_name": sent.get("kiwi_category"),
+                  "preconditions": sent["preconditions"] or ["None."], "test_data": sent["test_data"] or ["None."]}
+        back = qmod.case_from_qsphere(stored).case
+        assert (back["execution"], back["surface"]) == (original["execution"], original["surface"])
+        assert back["expected"] == original["expected"].strip()
+        assert [line.split(". ", 1)[1] for line in back["steps"].splitlines()] == sent["steps"]
+
+
+def test_upload_limit_is_the_stores_own_when_it_declares_one():
+    from workflows.testing.store import upload_limit
+
+    class Small:
+        max_attachment = 1024
+
+    assert upload_limit(Small(), 700 * 1024) == 1024
+    assert upload_limit(object(), 700 * 1024) == 700 * 1024
+
+
+def test_finish_run_closes_only_stores_that_keep_runs_open_and_never_raises():
+    from workflows.testing.store import finish_run
+
+    closed = []
+
+    class Open:
+        def finish_run(self, run_id):
+            closed.append(run_id)
+
+    class Broken:
+        def finish_run(self, run_id):
+            raise QSphereError("HTTP 404")
+
+    assert finish_run(Open(), "r1") == "" and closed == ["r1"]
+    assert finish_run(object(), "r1") == "" and finish_run(None, "r1") == ""
+    assert "HTTP 404" in finish_run(Broken(), "r1")
+
+
+def test_preflight_says_whether_this_qsphere_can_take_executions(qsphere, tmp_path):
+    url, fake = qsphere
+    token_file = tmp_path / "qsphere.token"
+    token_file.write_text(TOKEN)
+    os.chmod(token_file, 0o600)
+    assert rows(preflight.check_store(qflags(url, token_file)))["qsphere_execute"]["level"] == "info"
+    fake.routes = (*fake.routes, "/worker/cases", "/worker/executions")
+    assert rows(preflight.check_store(qflags(url, token_file)))["qsphere_execute"]["level"] == "ok"
+
+
+def test_a_pretty_printed_request_body_stays_inside_its_step_and_parses_after_a_round_trip():
+    from workflows.testing import be_spec
+
+    steps = ('1. POST /v1/cart with body:\n{\n  "sku": "LAB-1",\n  "qty": 2\n}\n'
+             "2. Check the response status is 200.")
+    sent = qmod.imported_case({"id": "TC-F-M-FUNC-01", "title": "Add to cart", "steps": steps}, "test-agent")
+    assert len(sent["steps"]) == 2 and sent["steps"][0].endswith("}")
+    back = qmod.case_from_qsphere({**sent, "review_status": "approved"}).case["steps"]
+    assert be_spec._numbered_steps(back)[0].replace(" ", "") == be_spec._numbered_steps(steps)[0].replace(" ", "")
+
+
+def test_the_json_store_adds_cases_to_a_run_it_reuses(tmp_path, clean_cases):
+    """A stage attaches its exec:ui cases, then its exec:manual ones, and records both under the first run id."""
+    s = JsonCaseStore(tmp_path / "store", upload_status="CONFIRMED")
+    s.upsert_cases("F", clean_cases)
+    ui = s.create_run("F", "b", "e", require_tag="exec:ui")
+    manual = s.create_run("F", "b", "e", require_tag="exec:manual")
+    for extid in [*ui.attached, *manual.attached]:
+        s.record_execution(ui.run_id, extid, "PASS")

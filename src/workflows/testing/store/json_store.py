@@ -127,7 +127,9 @@ class JsonCaseStore:
                    require_tag: str | None = None) -> Run:
         path = self._run_path(feature, env, build)
         attached, unconfirmed, wrong_exec = [], [], []
-        for case in self.list_cases(feature):
+        cases = self.list_cases(feature)
+        confirmed = {c.extid for c in cases if c.status == "CONFIRMED"}
+        for case in cases:
             if extids is not None and case.extid not in extids:
                 continue
             if case.status != "CONFIRMED":
@@ -141,12 +143,18 @@ class JsonCaseStore:
         with locked(path):
             existing = self._read(path)
             run_id = existing.get("run_id") or f"{_slug(feature)}__{_slug(env)}__{_slug(build)}"
+            # A stage that attaches its `exec:ui` cases and then its `exec:manual` ones (the same selection, another
+            # tag) records both under the first run id, as with Kiwi: a case attached earlier stays when this call
+            # selected it too and it is still CONFIRMED. A rerun narrowed to fewer cases still drops the others.
+            chosen = set(extids) if extids is not None else None
+            everything = attached + [e for e in existing.get("attached") or []
+                                     if e in confirmed and e not in attached and (chosen is None or e in chosen)]
             # Re-running the same build reuses the run and KEEPS its executions, but only for cases still
             # attached: an execution for an extid this run no longer contains would sit in the file with
             # no corresponding results row, reading as evidence for a case nobody ran.
-            kept = {k: v for k, v in (existing.get("executions") or {}).items() if k in set(attached)}
+            kept = {k: v for k, v in (existing.get("executions") or {}).items() if k in set(everything)}
             data = {"run_id": run_id, "feature": feature, "environment": env, "build": build,
-                    "attached": attached, "skipped_unconfirmed": unconfirmed,
+                    "attached": everything, "skipped_unconfirmed": unconfirmed,
                     "skipped_wrong_execution": wrong_exec,
                     "executions": kept}
             self._write(path, data)

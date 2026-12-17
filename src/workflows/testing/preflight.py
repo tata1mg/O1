@@ -12,7 +12,7 @@ turn into a checklist and a question, not six ad-hoc greps.
     python -m workflows.testing.preflight features --rfc-run-dir D [--json]
     python -m workflows.testing.preflight setup-kiwi --kiwi-web URL --product-prefix P [--kiwi-user U]
                                                     [--kiwi-url X] [--insecure-tls true|false]
-    python -m workflows.testing.preflight setup-qsphere --url URL --service S [--source o1] [--auth-file F]
+    python -m workflows.testing.preflight setup-qsphere --url URL --service S [--source test-agent] [--auth-file F]
     python -m workflows.testing.preflight setup-web [--environments a,b,c] [--base-url-template T]
                                                    [--ui-login FILE] [--curl FILE] [--env E] [--build B]
                                                    [--production-base-url URL] [--sessions-dir DIR]
@@ -265,8 +265,12 @@ def check_qsphere(flags, *, network: bool = True) -> list[dict]:
         return out + [_check("qsphere", "warn", f"QSphere at {url} not probed (--no-network)")]
     health = store_for(flags, Path.cwd()).health()
     if health.get("ok"):
-        return out + [_check("qsphere", "ok", f"QSphere reachable at {url}; cases go to service "
-                             f"{health.get('service')!r} as drafts")]
+        out.append(_check("qsphere", "ok", f"QSphere reachable at {url}; cases go to service "
+                          f"{health.get('service')!r} as drafts"))
+        return out + [_check("qsphere_execute", "ok" if health.get("execute") else "info",
+                             "running approved cases from the terminal: available" if health.get("execute") else
+                             "running approved cases from the terminal: not on this QSphere yet (it needs the "
+                             "execution routes); run them from QSphere itself")]
     error = str(health.get("error", "?"))
     known = health.get("services")
     fix = (f"set testing.qsphere_service to one of: {', '.join(known)}" if known else
@@ -593,7 +597,8 @@ def testing_setup(*, network: bool = True, engine: str = "") -> dict:
 _LABEL = {"config": "config.json", "claude": "claude CLI", "engine": "engine", "kiwi": "Kiwi", "kiwi_conf": "Kiwi",
           "kiwi_client": "Kiwi", "langfuse": "Langfuse keys", "playwright": "Playwright (web runs)",
           "agent_browser": "ui-agent browser", "android": "Android", "maestro": "Maestro",
-          "qsphere": "QSphere", "qsphere_conf": "QSphere", "qsphere_token": "QSphere"}
+          "qsphere": "QSphere", "qsphere_conf": "QSphere", "qsphere_token": "QSphere",
+          "qsphere_execute": "QSphere"}
 
 
 def summarize(checks: list[dict]) -> dict:

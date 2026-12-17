@@ -26,7 +26,7 @@ from pathlib import Path
 from harness.contracts import EngineFailure, GateFailure, RunContext, Stage
 
 from ... import maestro
-from ...store import get_store
+from ...store import finish_run, get_store, upload_limit
 from .. import feature_of, python_stage, read_json_gated, write_json
 
 RESULTS_OUT = "qa/app/results.json"
@@ -132,8 +132,10 @@ def _run(stage: Stage, ctx: RunContext) -> str:
             _evidence(ctx, stage.name, store, decisions, execution_id, cid, src, claims, build, env_name,
                       report.name)
 
+    closed = finish_run(store, run.run_id)
     write_json(ctx.path(RESULTS_OUT), {
         "feature": feature, "environment": env_name, "build": build, "device": device,
+        **({"finish_run_error": closed} if closed else {}),
         "report": str(report), "flows_root": str(flows_root), "run_id": run.run_id, "run_url": run.url,
         "results": results, "tally": tally, "unmatched_flows": unmatched, "flows_claiming_nothing": no_claim,
         "unenriched_flows": unenriched, "not_attached": sorted(set(agg) - attached),
@@ -154,7 +156,7 @@ def _evidence(ctx, stage_name, store, decisions, execution_id, cid, src, claims,
     for key in ("screenshot", "log", "commands"):
         raw = r_ev["fields"].get(key)
         path = Path(raw) if raw else None
-        if not path or not path.is_file() or path.stat().st_size > maestro.MAX_ATTACH:
+        if not path or not path.is_file() or path.stat().st_size > upload_limit(store, maestro.MAX_ATTACH):
             continue
         name = maestro.run_attachment_name(cid, r_ev["flow"], path)
         if store.attach("execution", execution_id, name, path.read_bytes()):

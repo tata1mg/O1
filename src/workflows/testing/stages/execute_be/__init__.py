@@ -25,7 +25,7 @@ from pathlib import Path
 from harness.contracts import EngineFailure, GateFailure, RunContext, Stage
 
 from ... import be_execute, route_map
-from ...store import get_store
+from ...store import finish_run, get_store
 from .. import feature_of, python_stage, read_json, read_json_gated, write_json
 
 RESULTS_OUT = "qa/results.json"
@@ -149,7 +149,9 @@ def _run(stage: Stage, ctx: RunContext) -> str:
                     decisions.record(ctx, stage.name, "response_attached",
                                      why="full response body kept as evidence beside the execution",
                                      extid=c["extid"], name=name, bytes=len(body))
-    write_json(ctx.path(RESULTS_OUT), {**header, "results": results, "tally": tally})
+    closed = finish_run(store, header.get("run_id", ""))
+    write_json(ctx.path(RESULTS_OUT), {**header, "results": results, "tally": tally,
+                                       **({"finish_run_error": closed} if closed else {})})
     return "  ".join(f"{k}={v}" for k, v in sorted(tally.items()))
 
 

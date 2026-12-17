@@ -454,6 +454,10 @@ def lookup(flags, run_dir: Path, plan_id: str = "", store=None) -> dict:
     if store is None and str(flags.get("testing.storage") or "json") == "json":
         out["error"] = "the case store is JSON (testing.storage=json): there are no Kiwi plans to list"
         return out
+    if store is None and str(flags.get("testing.storage") or "") == "qsphere":
+        out["error"] = ("the case store is QSphere (testing.storage=qsphere): its cases are run from QSphere for now; "
+                        "running them from here needs QSphere's execution routes")
+        return out
     previous = socket.getdefaulttimeout()
     socket.setdefaulttimeout(KIWI_TIMEOUT_S)
     try:

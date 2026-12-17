@@ -41,7 +41,7 @@ from harness.contracts import EngineFailure, RunContext, Stage, StageResult
 
 from ... import app_agent, devices, maestro, maestro_index, ui_agent, ui_record
 from ...devices import SKIPPED_EXIT, Android, DeviceLock
-from ...store import get_store
+from ...store import finish_run, get_store
 from .. import (
     _stage_persona,
     agent_grants,
@@ -528,6 +528,10 @@ def _engine(stage: Stage, ctx: RunContext) -> StageResult:
     for t in threads:
         t.join()
     save()
+    closed = finish_run(store, run.run_id)
+    if closed:
+        decisions.record(ctx, stage.name, "finish_run_failed", why="the store run could not be closed; every "
+                         "verdict is recorded", run_id=run.run_id, error=closed)
     keep_dated(ctx, started, (RESULTS_OUT, TABLE_OUT))
     text = "  ".join(f"{k}={v}" for k, v in sorted(tally.items())) or "no case could be executed"
     drafts = [r["extid"] for r in results if (r.get("draft") or {}).get("state") == "ready"]
