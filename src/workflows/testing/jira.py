@@ -59,7 +59,7 @@ def _connect(stack, run_dir: Path, cfg):
     return session
 
 
-def fetch(run_dir: Path, wanted: list[str], cfg, *, connect=_connect) -> list[Path]:
+def fetch(run_dir: Path, wanted: list[str], cfg, *, connect=None) -> list[Path]:
     """Fetch each ticket not already in the run into `inputs/jira-<KEY>.md`. -> every ticket's path, in order.
 
     Raises `AtlassianError` (from Scope) when the session cannot be opened or a ticket comes back as an error or
@@ -72,7 +72,7 @@ def fetch(run_dir: Path, wanted: list[str], cfg, *, connect=_connect) -> list[Pa
     if not todo:
         return paths
     with contextlib.ExitStack() as stack:
-        session = connect(stack, Path(run_dir), cfg)
+        session = (connect or _connect)(stack, Path(run_dir), cfg)
         res = session.fetch(jira=todo)
     got = {c.target.upper(): c for c in res.calls if c.name == "getJiraIssue" and c.target}
     for key in todo:

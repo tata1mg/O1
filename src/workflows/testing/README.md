@@ -330,6 +330,8 @@ a change here reaches QSphere only after it merges to `main` *and* QSphere bumps
 using QSphere-shaped inputs. `tests/testing/qsphere_worker.py` holds the worker's command builders and readers,
 copied verbatim from QSphere `d2f790f`. A change that breaks one of these breaks QSphere. A contract item O1 does
 not meet today is a strict `xfail` named after its finding (F1–F4).
+`tests/testing/test_qsphere_smoke.py` runs the worker's exact command lines as subprocesses on the replay
+engine. Each run gets a sandboxed `HOME`, a local Langfuse stand-in, and no device tools on `PATH`.
 
 | What QSphere does | What O1 must keep |
 |---|---|
