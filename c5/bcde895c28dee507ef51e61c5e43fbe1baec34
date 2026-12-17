@@ -1,0 +1,43 @@
+src/workflows/testing/flags.py
+  s_ccd84a4d5157e1::t_5375a192e2567b 53-63,65-67
+  s_ccd84a4d5157e1::t_5072760bdc6b65 64
+src/workflows/testing/status.py
+  s_ccd84a4d5157e1::t_0d7952b8cd6780 110-113,289-291
+src/workflows/testing/store/__init__.py
+  s_ccd84a4d5157e1::t_23c9816013d67d 60-61,187-190,192-195
+  s_ccd84a4d5157e1::t_5072760bdc6b65 191
+src/workflows/testing/preflight.py
+  s_ccd84a4d5157e1::t_7198ed67d6f6bd 233-242,244-245,247-257,261-277,371,385-386,570,594-595,783-786,835-838,840-842
+  s_ccd84a4d5157e1::t_a3c771f4b12c93 259-260
+  s_ccd84a4d5157e1::t_47e5299bfb881b 243
+  s_ccd84a4d5157e1::t_5072760bdc6b65 15,61-62,246,258,787,839
+tests/testing/test_qsphere_store.py
+  s_ccd84a4d5157e1::t_39f9b3b9326bbf 1-117,119-305,307-338,340-362
+  s_ccd84a4d5157e1::t_5072760bdc6b65 118,339
+  s_ccd84a4d5157e1::t_47e5299bfb881b 306
+src/workflows/testing/store/qsphere.py
+  s_ccd84a4d5157e1::t_5c3122773805f4 1-17,19-71,73-157,159-285
+  s_ccd84a4d5157e1::t_5072760bdc6b65 18,72,158
+plugins/test-agent/commands/test.md
+  s_ccd84a4d5157e1::t_674ef0b48c78eb 19-26,83-85,178-181
+CHANGELOG.md
+  s_ccd84a4d5157e1::t_977611b492a4ee 16-23
+src/workflows/testing/README.md
+  s_ccd84a4d5157e1::t_977611b492a4ee 358-384,456
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c5bcde895c28dee507ef51e61c5e43fbe1baec34",
+  "prompts": {},
+  "sessions": {
+    "s_ccd84a4d5157e1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "02f86655-990d-4209-9ea3-d841ce094fbe",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhashish S.Wasu <prabhashish.wasu@1mg.com>"
+    }
+  }
+}
