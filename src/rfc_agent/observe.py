@@ -260,9 +260,12 @@ def _end(handle, **update) -> None:
 class _IdCtx:
     """The fields identity.load and obs._user_id read off a RunContext."""
 
-    def __init__(self, run_dir: Path, jira: str | None, config=None) -> None:
+    def __init__(self, run_dir: Path, jira: str | None, config=None, flow_id: str | None = None,
+                 attempt_id: str | None = None) -> None:
         self.run_dir = run_dir
         self.inputs = {"jira": jira} if jira else {}
+        # QSphere's ids (`rfc --flow-id --attempt-id`, O1-9): only when given, so identity is unchanged without them
+        self.inputs |= {k: v for k, v in (("flow_id", flow_id), ("attempt_id", attempt_id)) if v}
         self.config = config
 
 
@@ -380,11 +383,13 @@ def _open_root(cfg, run_dir: Path | None, entry: str, argv: list[str]):
         tags = []
         session = None
         if run_dir is not None:
-            ident = identity.load(_IdCtx(run_dir, jira))
+            ident = identity.load(_IdCtx(run_dir, jira, flow_id=_arg(argv, "--flow-id"),
+                                         attempt_id=_arg(argv, "--attempt-id")))
             session = ident["session_id"]
             md |= {"run_dir": str(run_dir), **identity.trace_metadata(ident)}
             if ident.get("workstream_source") == "jira":
                 tags.append(f"ticket:{ident['workstream_id']}")
+            tags += identity.qsphere_tags(ident)  # flow: / attempt: — tags and metadata only, never the session
         mode = _arg(argv, "--input-mode") or "flags"  # a free-text prompt is told apart from explicit flags
         md["input_mode"] = mode
         if mode == "prompt":

@@ -164,6 +164,10 @@ def build_parser() -> argparse.ArgumentParser:
     from .axon_agent import add_engine_args
 
     add_engine_args(p.add_argument_group("engine (claude-code | axon)"))
+    g = p.add_argument_group("QSphere")
+    g.add_argument("--flow-id", help="QSphere flow id: the run's workstream_id in identity.json and on the trace "
+                                     "(the session stays the run folder)")
+    g.add_argument("--attempt-id", help="QSphere attempt id: recorded in identity.json and on the trace")
     g = p.add_argument_group("observability (Langfuse)")
     g.add_argument(
         observe.VERBOSE_FLAG,
@@ -320,6 +324,11 @@ def main(argv: list[str] | None = None) -> int:
         (run_dir / "logs" / "run_args.json").write_text(json.dumps(saved, indent=2), encoding="utf-8")
     with contextlib.suppress(Exception):  # a status view must never stop a run
         _write_run_pid(run_dir, args.prd)
+    if args.flow_id or args.attempt_id:  # QSphere's ids (O1-9): into identity.json even when tracing is off
+        from . import identity
+
+        with contextlib.suppress(Exception):
+            identity.load(observe._IdCtx(run_dir, args.jira, flow_id=args.flow_id, attempt_id=args.attempt_id))
     print(f"  [rfc] {'resuming' if existed else 'new run'}: {run_dir}", file=sys.stderr, flush=True)
     from harness.provenance import code_version, label
 
