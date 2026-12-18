@@ -20,9 +20,18 @@ Ask with AskUserQuestion, never in prose. Never answer a question for the user. 
 (service `resolved.qsphere_service`) as **drafts** for review, under a requirement named after the feature.
 Everything below holds with these changes: read "Kiwi" as "QSphere" in what you say; the preflight rows are
 `qsphere_conf`, `qsphere_token` and `qsphere` (section 2's table); the handoff (section 5) says where the drafts
-are and that they are reviewed and approved **in QSphere**; and phase B is not available from here — O1 does not
-read QSphere's review back, so the closing question is only `Later`, with one line that approved cases are run
-from QSphere itself (its Run button). Never offer `I've confirmed — execute` or `Check Kiwi status` on a QSphere run.
+are and that they are reviewed and approved **in QSphere**. Phase B reads the approved cases back over QSphere's
+MCP execution tools: when `… status <R> --kiwi --json` returns `kiwi` without an `error`, the closing question is
+**"Ready to execute the approved cases?"** with `I've approved — execute`, `Check QSphere status`, `Later` (the
+`kiwi.*` counts are QSphere's: approved = CONFIRMED). When `kiwi.error` is set (a QSphere without those tools, or
+unreachable), say so in one line, say approved cases are run from QSphere itself (its Run button), and offer only
+`Later`. Each stage run is **one QSphere execution** with a result per case and its evidence (response JSON,
+screenshots, logs) on that result; there is no run link to give (QSphere returns none yet), so name the
+service and requirement instead. `kiwi.incomplete` > 0 → one line: that many approved cases had steps moved into
+a QSphere reusable step, which QSphere does not return yet, so they are **not run** (each run lists them among
+its skipped). An O1
+ERROR shows in QSphere as blocked with a reason starting "harness error:". Never offer `Check Kiwi status` on a
+QSphere run.
 
 ## 0. Locate the plugin's project
 

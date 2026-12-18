@@ -1,19 +1,26 @@
 """Way 1, flow 1 — `testing.storage=qsphere`: generated cases uploaded to QSphere as drafts for review.
 
-A local stand-in plays QSphere's two routes the store uses, with QSphere's own rules (origin/master 3747ad3):
+Flow 2 — the approved cases read back, run, recorded and their evidence kept, over QSphere's MCP execution tools.
+
+A local stand-in plays the QSphere routes the store uses, with QSphere's own rules (origin/master 0c46c03):
 `POST /worker/import/cases` (agent token with write access; the service must exist; the requirement is created
 when missing; a case is the same case when service + source + external_id match; an unedited draft is updated,
-a reviewed one is kept) and `POST /mcp` `tools/call list_services` (read-only, for the preflight probe). No real
-QSphere is called. The last test runs `harness run testing` on the replay engine against the stand-in.
+a reviewed one is kept; 15 tags kept), `POST /mcp` (`list_services`, `list_requirements`,
+`get_requirement_cases`, `create_execution`, `post_case_result`, `upload_evidence`, `finish_execution`, as
+mcp_execution.py has them) and `POST /mcp/evidence/{execution_id}` (the raw body). No real QSphere is called.
+Two tests run `harness run testing` and `execute_be` on the replay engine against the stand-in.
 """
 
 from __future__ import annotations
 
+import base64
 import http.server
 import json
 import os
 import shutil
 import threading
+import urllib.parse
+import uuid
 from pathlib import Path
 
 import pytest
@@ -33,12 +40,16 @@ IMPORTED_CASE_FIELDS = {"external_id", "title", "priority", "category", "platfor
 
 
 class FakeQSphere(http.server.BaseHTTPRequestHandler):
-    """QSphere's import and list_services, with its rules. State is on the class, reset per test."""
+    """QSphere's import, its MCP tools O1 calls and the raw evidence route, with QSphere's rules. State is on the
+    class, reset per test."""
 
     services = [{"id": "11111111-2222-3333-4444-555555555555", "name": SERVICE}]
-    cases: dict = {}          # (service, source, external_id) -> {"case", "requirement", "review_status"}
+    cases: dict = {}          # (service, source, external_id) -> {"id", "case", "requirement", "review_status", ...}
     requirements: set = set()
     requests: list = []
+    executions: dict = {}     # execution id -> {"service", "args", "results": {case id: args}, "evidence": [], "done"}
+    tools = ("list_services", "list_requirements", "get_requirement_cases", "create_execution", "post_case_result",
+             "upload_evidence", "finish_execution")
 
     def log_message(self, *a):  # quiet
         pass
@@ -57,19 +68,125 @@ class FakeQSphere(http.server.BaseHTTPRequestHandler):
         known = any(self.path.split("?")[0].endswith(r) for r in self.routes)
         self._reply(405 if known else 404, {"detail": "Method Not Allowed" if known else "Not Found"})
 
+    # ---- the MCP tools (mcp_tools.py / mcp_execution.py) --------------------------------------------------------
+
+    def _case(self, service: str, ref: str) -> dict:
+        """mcp_execution._case: id, external_id or exact title, across the whole service."""
+        for c in self.cases.values():
+            if c["service"] == service and ref.lower() in (c["id"], c["case"]["external_id"].lower(),
+                                                           c["case"]["title"].lower()):
+                return c
+        raise ValueError(f"No test case '{ref}' in this service.")
+
+    def _tool(self, name: str, args: dict):
+        if name not in self.tools:
+            raise ValueError(f"Unknown tool '{name}'.")
+        if name == "list_services":
+            return [{**s, "requirements": 0, "test_cases": 0} for s in self.services]
+        service = None
+        if "service" in args:
+            service = next((s["name"] for s in self.services if s["name"].lower() == str(args["service"]).lower()
+                            or s["id"] == args["service"]), None)
+            if service is None:
+                raise ValueError(f"No service '{args['service']}'.")
+        if name == "list_requirements":
+            return [{"id": f"req-{r}", "title": r} for s, r in sorted(self.requirements) if s == service]
+        if name == "get_requirement_cases":
+            if (service, args.get("requirement")) not in self.requirements:
+                raise ValueError("Say which requirement (its title or id). list_requirements shows them.")
+            rows = [c for c in self.cases.values() if c["service"] == service and
+                    c["requirement"] == args["requirement"] and (args.get("include_rejected") or
+                                                                 c["review_status"] != "rejected")]
+            return {"service": service, "requirement": {"title": args["requirement"]}, "total": len(rows),
+                    "test_cases": [{**c["case"], "id": c["id"], "review_status": c["review_status"],
+                                    "group_name": c["case"].get("kiwi_category"), "flow_refs": c["flow_refs"],
+                                    "preconditions": c["case"].get("preconditions") or ["None."],
+                                    "test_data": c["case"].get("test_data") or ["None."]} for c in rows]}
+        if name == "create_execution":
+            eid = str(uuid.uuid4())
+            self.executions[eid] = {"service": service, "args": args, "results": {}, "evidence": [], "done": False}
+            return {"execution_id": eid, "service": service, "status": "running"}
+        execution = self.executions.get(str(args.get("execution_id")))
+        if execution is None:
+            raise ValueError("No execution with that id. Call create_execution first.")
+        if name == "post_case_result":
+            if execution["done"]:
+                raise ValueError("This execution is finished. Create a new one to post more results.")
+            case = self._case(execution["service"], str(args.get("case") or ""))
+            if args.get("status") not in ("passed", "failed", "blocked", "skipped"):
+                raise ValueError("status must be one of: passed, failed, blocked, skipped.")
+            if args["status"] in ("failed", "blocked") and not str(args.get("reason") or "").strip():
+                raise ValueError("Say why the case " + args["status"] + " (reason).")
+            assert len(str(args.get("reason") or "")) <= 4000 and len(str(args.get("output") or "")) <= 20000
+            execution["results"][case["id"]] = args   # posting again replaces the result in place
+            return {"result_id": case["id"], "case": case["case"]["title"], "status": args["status"]}
+        if name == "upload_evidence":
+            data = base64.b64decode(args["content_base64"], validate=True)
+            return self._evidence(execution, args.get("case"), args["kind"], args.get("filename"), data)
+        if name == "finish_execution":
+            execution["done"] = True
+            tally: dict = {}
+            for r in execution["results"].values():
+                tally[r["status"]] = tally.get(r["status"], 0) + 1
+            return {"status": "completed_with_failures" if {"failed", "blocked"} & set(tally) else "completed",
+                    "results": len(execution["results"]), "tally": tally}
+        raise ValueError(name)
+
+    def _evidence(self, execution: dict, case_ref, kind: str, filename, data: bytes) -> dict:
+        """mcp_execution.store_evidence: the kind's limit and content are checked; a named case needs its result."""
+        limits = {"screenshot": 10_000_000, "json": 10_000_000, "log": 10_000_000, "video": 100_000_000,
+                  "trace": 100_000_000}
+        if kind not in limits or not data or len(data) > limits[kind]:
+            raise ValueError("kind, empty file or too big")
+        if kind == "json":
+            try:
+                json.loads(data.decode())
+            except ValueError:
+                raise ValueError("That is not valid JSON.") from None
+        if kind == "screenshot" and not data.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")):
+            raise ValueError("A screenshot must be a PNG or JPEG picture.")
+        case_id = None
+        if case_ref:
+            case_id = self._case(execution["service"], str(case_ref))["id"]
+            if case_id not in execution["results"]:
+                raise ValueError("Post that case's result first (post_case_result), then upload its evidence.")
+        execution["evidence"].append({"case": case_id, "kind": kind, "filename": filename, "size": len(data)})
+        return {"evidence_id": str(uuid.uuid4()), "kind": kind, "filename": filename, "size_bytes": len(data),
+                "url": f"/services/x/execution-evidence/{len(execution['evidence'])}"}
+
     def do_POST(self):  # noqa: N802
-        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
-        type(self).requests.append((self.path, dict(self.headers), body))
+        raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        path = self.path.split("?")[0]
+        raw_evidence = "/mcp/evidence/" in path
+        body = {} if raw_evidence else json.loads(raw or b"{}")
+        type(self).requests.append((self.path, dict(self.headers), body if not raw_evidence else len(raw)))
         if self.headers.get("Authorization") != f"Bearer {TOKEN}":
             return self._reply(401, {"detail": "Send 'Authorization: Bearer <token>' with an agent token that has "
                                                "write access."})
-        if self.path.endswith("/mcp"):
-            if body.get("method") == "tools/call" and body["params"]["name"] == "list_services":
-                text = json.dumps([{**s, "requirements": 0, "test_cases": 0} for s in self.services])
-                return self._reply(200, {"jsonrpc": "2.0", "id": body.get("id"),
-                                         "result": {"content": [{"type": "text", "text": text}], "isError": False}})
-            return self._reply(200, {"jsonrpc": "2.0", "id": body.get("id"), "error": {"code": -32601}})
-        if not self.path.endswith("/worker/import/cases"):
+        if raw_evidence:
+            query = dict(urllib.parse.parse_qsl(self.path.split("?", 1)[1]))
+            execution = self.executions.get(path.rsplit("/", 1)[1])
+            try:
+                if execution is None:
+                    raise ValueError("No execution with that id.")
+                return self._reply(201, self._evidence(execution, query.get("case"), query["kind"],
+                                                       query.get("filename"), raw))
+            except ValueError as exc:
+                return self._reply(422, {"detail": str(exc)})
+        if path.endswith("/mcp"):
+            ident = body.get("id")
+            if body.get("method") == "tools/list":
+                return self._reply(200, {"jsonrpc": "2.0", "id": ident,
+                                         "result": {"tools": [{"name": t} for t in self.tools]}})
+            if body.get("method") != "tools/call":
+                return self._reply(200, {"jsonrpc": "2.0", "id": ident, "error": {"code": -32601}})
+            try:
+                text, error = json.dumps(self._tool(body["params"]["name"], body["params"].get("arguments") or {})), False
+            except ValueError as exc:
+                text, error = str(exc), True
+            return self._reply(200, {"jsonrpc": "2.0", "id": ident,
+                                     "result": {"content": [{"type": "text", "text": text}], "isError": error}})
+        if not path.endswith("/worker/import/cases"):
             return self._reply(404, {"detail": "Not Found"})
         # pydantic's limits (CasesImport / ImportedCase)
         problems = [f"{c.get('external_id')}: {k}" for c in body.get("cases") or [] for k in c
@@ -88,11 +205,12 @@ class FakeQSphere(http.server.BaseHTTPRequestHandler):
             key = (service["name"], body["source"], c["external_id"])
             current = self.cases.get(key)
             if current is None:
-                self.cases[key] = {"case": {**c, "tags": c.get("tags", [])[:8]}, "requirement": body["requirement"],
+                self.cases[key] = {"id": str(uuid.uuid4()), "service": service["name"], "flow_refs": [],
+                                   "case": {**c, "tags": c.get("tags", [])[:15]}, "requirement": body["requirement"],
                                    "review_status": "draft"}
                 created += 1
             elif current["review_status"] == "draft":
-                current["case"] = {**c, "tags": c.get("tags", [])[:8]}
+                current["case"] = {**c, "tags": c.get("tags", [])[:15]}
                 updated += 1
             else:
                 kept += 1
@@ -103,7 +221,10 @@ class FakeQSphere(http.server.BaseHTTPRequestHandler):
 @pytest.fixture
 def qsphere():
     FakeQSphere.cases, FakeQSphere.requirements, FakeQSphere.requests = {}, set(), []
+    FakeQSphere.executions = {}
     FakeQSphere.routes = ("/worker/import/cases", "/mcp")
+    FakeQSphere.tools = ("list_services", "list_requirements", "get_requirement_cases", "create_execution",
+                         "post_case_result", "upload_evidence", "finish_execution")
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeQSphere)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}/api/v1", FakeQSphere
@@ -145,10 +266,10 @@ def test_a_case_maps_the_way_qspheres_own_import_maps_it():
                    "kiwi_category": "Cart", "reference": "ASSUMED: the wording"}
 
 
-def test_only_eight_tags_go_most_useful_first():
+def test_up_to_fifteen_tags_go_most_useful_first():
     case = {"id": "TC-F-M-FUNC-01", "scenario_id": "TS-F-M-FUNC-01", "execution": "http", "surface": "backend"}
-    tags = qmod.case_tags(case, "test-agent", ("source:prd", "source:jira", "jira:A-1", "jira:A-2", "jira:A-3"))
-    assert len(tags) == 8
+    tags = qmod.case_tags(case, "test-agent", tuple(f"jira:A-{n}" for n in range(1, 13)))
+    assert len(tags) == 15
     assert tags[:5] == ["test-agent", "exec:http", "surface:backend", "scenario:TS-F-M-FUNC-01", "func"]
 
 
@@ -225,15 +346,6 @@ def test_qsphere_unreachable_says_so(clean_cases):
         store("http://127.0.0.1:9/api/v1").upsert_cases("LABSCART", clean_cases)
 
 
-def test_execution_and_reading_back_are_not_supported(qsphere):
-    s = store(qsphere[0])
-    for call in (lambda: s.list_cases("F"), lambda: s.create_run("F", "b", "e"),
-                 lambda: s.record_execution("r", "x", "PASS"), lambda: s.attach("run", "r", "n", b""),
-                 lambda: s.attachment_url("run", "r", "n"), lambda: s.comment_execution("e", "t")):
-        with pytest.raises(NotImplementedError, match="testing.storage=qsphere"):
-            call()
-
-
 # ---- choosing the store ------------------------------------------------------------------------------------------
 
 
@@ -281,7 +393,8 @@ def test_preflight_probes_qsphere_and_the_service(qsphere, tmp_path):
     os.chmod(token_file, 0o600)
     got = rows(preflight.check_store(qflags(url, token_file)))
     assert got["qsphere_token"]["level"] == "ok" and got["qsphere"]["level"] == "ok"
-    assert fake.requests[-1][2]["params"]["name"] == "list_services"       # read-only: nothing was written
+    called = [b.get("params", {}).get("name") or b.get("method") for p, _, b in fake.requests if p.endswith("/mcp")]
+    assert called == ["list_services", "tools/list"]                     # read-only: nothing was written
     bad = rows(preflight.check_store(qflags(url, token_file, **{"testing.qsphere_service": "Nope"})))
     assert bad["qsphere"]["level"] == "fail" and SERVICE in bad["qsphere"]["fix"]
 
@@ -439,16 +552,6 @@ def test_finish_run_closes_only_stores_that_keep_runs_open_and_never_raises():
     assert "HTTP 404" in finish_run(Broken(), "r1")
 
 
-def test_preflight_says_whether_this_qsphere_can_take_executions(qsphere, tmp_path):
-    url, fake = qsphere
-    token_file = tmp_path / "qsphere.token"
-    token_file.write_text(TOKEN)
-    os.chmod(token_file, 0o600)
-    assert rows(preflight.check_store(qflags(url, token_file)))["qsphere_execute"]["level"] == "info"
-    fake.routes = (*fake.routes, "/worker/cases", "/worker/executions")
-    assert rows(preflight.check_store(qflags(url, token_file)))["qsphere_execute"]["level"] == "ok"
-
-
 def test_a_pretty_printed_request_body_stays_inside_its_step_and_parses_after_a_round_trip():
     from workflows.testing import be_spec
 
@@ -468,3 +571,343 @@ def test_the_json_store_adds_cases_to_a_run_it_reuses(tmp_path, clean_cases):
     manual = s.create_run("F", "b", "e", require_tag="exec:manual")
     for extid in [*ui.attached, *manual.attached]:
         s.record_execution(ui.run_id, extid, "PASS")
+
+
+# ---- flow 2 over MCP: reading back, runs, results, evidence, comments -------------------------------------------
+
+
+def uploaded(url: str, fake, cases: list[dict], *, approve=(), reject=(), feature="LABSCART") -> QSphereCaseStore:
+    """The suite uploaded as drafts, then a person approves and rejects some in QSphere."""
+    s = store(url)
+    s.upsert_cases(feature, cases)
+    for (_, _, extid), row in fake.cases.items():
+        row["review_status"] = "approved" if extid in approve else "rejected" if extid in reject else "draft"
+    return s
+
+
+def by_tag(cases: list[dict], execution: str) -> list[str]:
+    return [c["id"] for c in cases if c["execution"] == execution]
+
+
+def results(fake) -> dict:
+    """{extid: posted args} of the only execution."""
+    (execution,) = fake.executions.values()
+    ext = {row["id"]: extid for (_, _, extid), row in fake.cases.items()}
+    return {ext[case]: args for case, args in execution["results"].items()}
+
+
+def test_preflight_says_whether_this_qsphere_can_take_executions(qsphere, tmp_path):
+    url, fake = qsphere
+    token_file = tmp_path / "qsphere.token"
+    token_file.write_text(TOKEN)
+    os.chmod(token_file, 0o600)
+    assert rows(preflight.check_store(qflags(url, token_file)))["qsphere_execute"]["level"] == "ok"
+    fake.tools = tuple(t for t in fake.tools if t != "finish_execution")   # a QSphere before c3ddded
+    got = rows(preflight.check_store(qflags(url, token_file)))["qsphere_execute"]
+    assert got["level"] == "info" and "finish_execution" in got["msg"]
+
+
+def test_only_approved_cases_with_an_o1_id_read_back_confirmed(qsphere, clean_cases):
+    url, fake = qsphere
+    first, second, third = (c["id"] for c in clean_cases[:3])
+    s = uploaded(url, fake, clean_cases, approve=(first, second), reject=(third,))
+    fake.cases[(SERVICE, "ui", "")] = {"id": "written-in-qsphere", "service": SERVICE, "flow_refs": [],
+                                       "requirement": "LABSCART", "review_status": "approved",
+                                       "case": {"external_id": "", "title": "A person's own case"}}
+    every = s.list_cases("LABSCART")
+    assert {c.extid for c in every} == {c["id"] for c in clean_cases} - {third}   # rejected and O1-less left out
+    assert {c.extid for c in s.list_cases("LABSCART", status="CONFIRMED")} == {first, second}
+    tag = f"exec:{clean_cases[0]['execution']}"
+    assert all(tag in c.tags for c in s.list_cases("LABSCART", tags=(tag,)))
+
+
+def test_a_feature_qsphere_has_no_requirement_for_has_no_cases(qsphere):
+    assert store(qsphere[0]).list_cases("NEVER-UPLOADED") == []
+
+
+def test_a_run_records_every_result_the_way_qsphere_takes_it_and_closes(qsphere, clean_cases):
+    url, fake = qsphere
+    ids = [c["id"] for c in clean_cases]
+    s = uploaded(url, fake, clean_cases, approve=ids[:4])
+    run = s.create_run("LABSCART", "b42", "staging")
+    assert sorted(run.attached) == sorted(ids[:4]) and set(run.skipped_unconfirmed) == set(ids[4:])
+    assert run.run_id in fake.executions and fake.executions[run.run_id]["args"]["environment"] == "staging"
+    a, b, c, d = run.attached
+    s.record_execution(run.run_id, a, "PASS", actual="200 OK", duration_s=1.25, props={"http_status": 200})
+    s.record_execution(run.run_id, b, "FAIL", actual="expected 200, got 500")
+    s.record_execution(run.run_id, c, "ERROR", actual="Traceback: KeyError")
+    s.record_execution(run.run_id, d, "BLOCKED")
+    got = results(fake)
+    assert {e: r["status"] for e, r in got.items()} == {a: "passed", b: "failed", c: "blocked", d: "blocked"}
+    assert got[a]["duration_ms"] == 1250 and "http_status: 200" in got[a]["output"] and "reason" not in got[a]
+    assert got[b]["reason"] == "expected 200, got 500"
+    assert got[c]["reason"].startswith("harness error: Traceback") and "O1 status: ERROR" in got[c]["output"]
+    assert got[d]["reason"] == "no detail was given"
+    assert all(r["case"] == fake.cases[(SERVICE, "test-agent", e)]["id"] for e, r in got.items())  # QSphere's id
+    assert s.finish_run(run.run_id)["status"] == "completed_with_failures"
+    with pytest.raises(QSphereError, match="finished"):
+        s.record_execution(run.run_id, a, "PASS")
+
+
+def test_a_case_that_was_not_attached_is_refused(qsphere, clean_cases):
+    url, fake = qsphere
+    http_ids = by_tag(clean_cases, "http")
+    s = uploaded(url, fake, clean_cases, approve=http_ids[:1])
+    run = s.create_run("LABSCART", "b", "e", require_tag="exec:http")
+    with pytest.raises(RuntimeError, match="was the case attached"):
+        s.record_execution(run.run_id, http_ids[1], "PASS")
+
+
+def test_ui_then_manual_cases_share_one_execution_and_a_finished_one_is_never_reused(qsphere, clean_cases):
+    url, fake = qsphere
+    s = uploaded(url, fake, clean_cases, approve=[c["id"] for c in clean_cases])
+    ui = s.create_run("LABSCART", "b", "e", require_tag="exec:ui")
+    manual = s.create_run("LABSCART", "b", "e", require_tag="exec:manual")
+    assert ui.run_id == manual.run_id and len(fake.executions) == 1
+    for extid in [*ui.attached, *manual.attached]:
+        s.record_execution(ui.run_id, extid, "PASS")
+    s.finish_run(ui.run_id)
+    again = s.create_run("LABSCART", "b", "e", require_tag="exec:ui")
+    assert again.run_id != ui.run_id and len(fake.executions) == 2
+
+
+def test_nothing_approved_opens_no_execution_and_closes_nothing(qsphere, clean_cases):
+    url, fake = qsphere
+    s = uploaded(url, fake, clean_cases)
+    run = s.create_run("LABSCART", "b", "e", require_tag="exec:http")
+    assert run.attached == () and fake.executions == {}
+    assert s.finish_run(run.run_id) == {} and fake.executions == {}
+
+
+def test_a_case_with_steps_in_a_reusable_step_is_not_run_and_is_reported(qsphere, clean_cases):
+    """QSphere returns only a reference to steps it moved into a reusable step (ask A1): running the rest of the
+    case would test something else, so it is never attached, and every run of its kind lists it among the skipped
+    even though the stage selected only CONFIRMED cases (otherwise it would vanish from the report)."""
+    url, fake = qsphere
+    http_ids = by_tag(clean_cases, "http")
+    s = uploaded(url, fake, clean_cases, approve=http_ids[:2])
+    fake.cases[(SERVICE, "test-agent", http_ids[1])]["flow_refs"] = [{"flow_id": "f-1", "position": 0}]
+    assert {c.extid: c.status for c in s.list_cases("LABSCART") if c.extid in http_ids[:2]} == \
+        {http_ids[0]: "CONFIRMED", http_ids[1]: qmod.INCOMPLETE}
+    run = s.create_run("LABSCART", "b", "e", [http_ids[0]], require_tag="exec:http")  # as a stage selects them
+    assert run.attached == (http_ids[0],)
+    assert [x for x in run.skipped_wrong_execution if x.startswith(http_ids[1])] == \
+        [f"{http_ids[1]} (not run: {qmod.INCOMPLETE_WHY})"]
+    assert set(results(fake)) == set()                                    # nothing posted for it
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 64
+
+
+def test_evidence_goes_on_the_cases_result_once_per_name(qsphere, clean_cases, monkeypatch):
+    url, fake = qsphere
+    http_ids = by_tag(clean_cases, "http")
+    s = uploaded(url, fake, clean_cases, approve=http_ids[:1])
+    run = s.create_run("LABSCART", "b", "e", require_tag="exec:http")
+    execution = s.record_execution(run.run_id, http_ids[0], "FAIL", actual="500")
+    body = json.dumps({"error": "boom"}).encode()
+    assert s.attach("execution", execution, "response-1.json", body, replace=True)
+    assert s.attach("execution", execution, "fail.png", PNG)
+    assert s.attach("execution", execution, "fail.png", PNG)                 # already there: not sent again
+    assert s.attach("execution", execution, "maestro.log", b"line 1\n")
+    evidence = fake.executions[run.run_id]["evidence"]
+    assert [(e["kind"], e["filename"]) for e in evidence] == [("json", "response-1.json"),
+                                                              ("screenshot", "fail.png"), ("log", "maestro.log")]
+    assert all(e["case"] == fake.cases[(SERVICE, "test-agent", http_ids[0])]["id"] for e in evidence)
+    assert not s.attach("execution", execution, "notes.bin", b"x")           # a kind QSphere does not take
+    assert not s.attach("execution", execution, "bad.json", b"{not json")     # QSphere's refusal: False, not raised
+    assert "not valid JSON" in s.last_error
+    assert not s.attach("case", "TC-1", "a.png", PNG) and not s.attach("plan", "1", "a.png", PNG)
+    assert s.attachment_url("execution", execution, "fail.png") == ""         # no link the UI opens yet (ask A3)
+    monkeypatch.setattr(qmod, "RAW_ABOVE", 10)
+    assert s.attach("execution", execution, "big.png", PNG)
+    assert any("/mcp/evidence/" in path and "kind=screenshot" in path for path, _, _ in fake.requests)
+    assert len(evidence) == 4
+
+
+def test_evidence_before_the_result_is_refused_by_qsphere_and_returns_false(qsphere, clean_cases):
+    url, fake = qsphere
+    http_ids = by_tag(clean_cases, "http")
+    s = uploaded(url, fake, clean_cases, approve=http_ids[:1])
+    run = s.create_run("LABSCART", "b", "e", require_tag="exec:http")
+    case_id = fake.cases[(SERVICE, "test-agent", http_ids[0])]["id"]
+    assert not s.attach("execution", f"{run.run_id}:{case_id}", "a.png", PNG)
+    assert "result first" in s.last_error
+
+
+def test_a_comment_joins_the_results_output_while_the_execution_is_open(qsphere, clean_cases):
+    url, fake = qsphere
+    http_ids = by_tag(clean_cases, "http")
+    s = uploaded(url, fake, clean_cases, approve=http_ids[:1])
+    run = s.create_run("LABSCART", "b", "e", require_tag="exec:http")
+    execution = s.record_execution(run.run_id, http_ids[0], "FAIL", actual="500")
+    s.attach("execution", execution, "fail.png", PNG)
+    assert s.comment_execution(execution, "## Why\n\nThe cart API answered 500.")
+    assert s.comment_execution(execution, "## Why\n\nThe cart API answered 500.")   # idempotent
+    got = results(fake)[http_ids[0]]
+    assert got["status"] == "failed" and got["reason"] == "500"
+    assert got["output"].count("The cart API answered 500.") == 1 and got["output"].startswith("O1 status: FAIL")
+    assert len(fake.executions[run.run_id]["evidence"]) == 1                      # re-posting kept the evidence
+    s.finish_run(run.run_id)
+    assert s.comment_execution(execution, "later, from convert_flows") is False
+    assert store(url).comment_execution(execution, "another process") is False
+    assert store("http://127.0.0.1:9/api/v1").comment_execution(execution, "unreachable") is False
+
+
+def test_a_long_comment_never_pushes_the_results_own_output_out(qsphere, clean_cases):
+    url, fake = qsphere
+    http_ids = by_tag(clean_cases, "http")
+    s = uploaded(url, fake, clean_cases, approve=http_ids[:1])
+    run = s.create_run("LABSCART", "b", "e", require_tag="exec:http")
+    execution = s.record_execution(run.run_id, http_ids[0], "ERROR", actual="Traceback", props={"http_status": 0})
+    huge = "x" * 30000
+    assert s.comment_execution(execution, huge) and s.comment_execution(execution, huge)
+    posts = [b for p, _, b in fake.requests if p.endswith("/mcp") and b["params"]["name"] == "post_case_result"]
+    assert len(posts) == 2                                                # the second comment was not sent again
+    output = results(fake)[http_ids[0]]["output"]
+    assert output.startswith("O1 status: ERROR") and "http_status: 0" in output and len(output) <= 20000
+
+
+def test_the_ui_stages_keep_the_run_that_opened_the_execution(qsphere, clean_cases):
+    """No exec:ui case approved, some exec:manual: the second create_run opens the execution, and its id (not a
+    pending handle) is the one the stage keeps."""
+    url, fake = qsphere
+    manual = [c["id"] for c in clean_cases if c["execution"] == "manual"]
+    s = uploaded(url, fake, clean_cases, approve=manual)
+    ui = s.create_run("LABSCART", "b", "e", require_tag="exec:ui")
+    second = s.create_run("LABSCART", "b", "e", require_tag="exec:manual")
+    assert ui.attached == () and second.run_id in fake.executions and ui.run_id.startswith("pending:")
+    s.record_execution(ui.run_id, second.attached[0], "PASS")             # the handle still resolves
+    assert s.finish_run(second.run_id)["results"] == 1
+
+
+# ---- status and the execute entry points with QSphere ---------------------------------------------------------
+
+
+def test_status_counts_qspheres_review_the_way_it_counts_kiwis(qsphere, clean_cases, tmp_path, monkeypatch):
+    url, fake = qsphere
+    http_ids = by_tag(clean_cases, "http")
+    s = uploaded(url, fake, clean_cases, approve=http_ids[:2])
+    fake.cases[(SERVICE, "test-agent", http_ids[1])]["flow_refs"] = [{"flow_id": "f-1"}]
+    write_json(tmp_path / "qa" / "cases.json", clean_cases)
+    monkeypatch.setattr(preflight, "load_config", lambda: None)
+    monkeypatch.setattr(preflight, "resolved_flags", lambda cfg: {"testing.storage": "qsphere"})
+    monkeypatch.setattr(preflight, "store_for", lambda *a: s)
+    counts = status.kiwi_counts("LABSCART", tmp_path)
+    assert counts["confirmed_http"] == 1 and counts["incomplete"] == 1 and counts["backend"] == "qsphere"
+    assert counts["not_in_kiwi"] == 0
+
+
+def test_lookup_lists_the_services_requirements_and_a_requirements_cases(qsphere, clean_cases, tmp_path):
+    from workflows.testing import execute
+
+    url, fake = qsphere
+    s = uploaded(url, fake, clean_cases, approve=[clean_cases[0]["id"]])
+    found = execute.lookup({"testing.storage": "qsphere"}, tmp_path, "LABSCART", store=s)
+    assert found["error"] == "" and [p["id"] for p in found["plans"]] == ["LABSCART"]
+    assert {c["id"]: c["status"] for c in found["cases"]}[clean_cases[0]["id"]] == "CONFIRMED"
+
+
+def test_execute_feature_with_qsphere_bootstraps_a_run_named_after_the_requirement(tmp_path):
+    from workflows.testing import execute
+
+    run = execute.bootstrap_run(tmp_path, "TEST-DEMO1-O1", origin=execute.QSPHERE_DIRECT)
+    sources = json.loads((run / "qa" / "sources.json").read_text())
+    assert sources["origin"] == "qsphere-direct" and sources["qsphere_requirement"] == "TEST-DEMO1-O1"
+    cmd = execute.command("backend", run, env="staging", build="b1", curl=str(tmp_path / "curl.txt"))
+    assert "testing.kiwi_direct" not in cmd and cmd[cmd.index("--feature") + 1] == "TEST-DEMO1-O1"
+
+
+# ---- end to end: the backend stages against the stand-in --------------------------------------------------------
+
+
+def test_backend_stages_read_approved_cases_from_qsphere_and_record_results_with_evidence(
+        qsphere, ctx_factory, tmp_path, clean_cases, monkeypatch):
+    """store_cases uploads, a person approves in QSphere, then derive_spec and execute_be run as `execute backend`
+    runs them: the spec read back from QSphere is the spec the JSON store gives for the same approved cases, every
+    result lands in one QSphere execution with the response JSON on it, and the execution is closed."""
+    import unittest.mock as mock
+
+    from workflows.testing import be_execute
+    from workflows.testing.stages import derive_spec, execute_be
+
+    url, fake = qsphere
+    monkeypatch.setenv(qmod.TOKEN_ENV, TOKEN)
+    curl = tmp_path / "curl.txt"
+    curl.write_text("curl 'https://svc.test/anything' -H 'x-client: web'")
+    ctx = ctx_factory(tmp_path / "run", inputs={"feature": "LABSCART", "curl": str(curl), "env": "staging",
+                                                "build": "b1"},
+                      flags=qflags(url, tmp_path / "no-file", **{"testing.attach_responses": True}))
+    write_json(ctx.path("qa/cases.json"), clean_cases)
+    write_json(ctx.path("qa/sources.json"), {"feature": "LABSCART", "sources": []})
+    store_cases.STAGE.engine(store_cases.STAGE, ctx)
+    for row in fake.cases.values():
+        row["review_status"] = "approved"
+
+    derive_spec.STAGE.engine(derive_spec.STAGE, ctx)
+    assert derive_spec.STAGE.gate(ctx) == []
+    spec = json.loads(ctx.path("qa/spec.json").read_text())
+    local = JsonCaseStore(tmp_path / "json", upload_status="CONFIRMED")
+    local.upsert_cases("LABSCART", clean_cases)
+    from workflows.testing import be_spec
+
+    by_id = {e["extid"]: e for e in be_spec.derive(local, "LABSCART")[0]}
+    assert spec and {e["extid"]: e for e in spec} == by_id               # nothing lost on the round trip
+
+    def fake_run(cmd, **kw):
+        class R:
+            stdout = json.dumps({"ok": True}) + "\n__STATUS__200"
+        return R()
+
+    with mock.patch.object(be_execute.subprocess, "run", fake_run):
+        execute_be.STAGE.engine(execute_be.STAGE, ctx)
+    assert execute_be.STAGE.gate(ctx) == []
+    data = json.loads(ctx.path("qa/results.json").read_text())
+    assert "finish_run_error" not in data and data["run_id"] in fake.executions
+    execution = fake.executions[data["run_id"]]
+    assert execution["done"] and execution["args"]["environment"] == "staging"
+    posted = results(fake)
+    assert set(posted) == {r["extid"] for r in data["results"]}
+    assert all(posted[r["extid"]]["status"] == {"PASS": "passed", "FAIL": "failed", "BLOCKED": "blocked",
+                                                "ERROR": "blocked"}[r["status"]] for r in data["results"])
+    assert sorted(e["filename"] for e in execution["evidence"]) == sorted(
+        f"response-{r['extid']}.json" for r in data["results"])
+
+
+def _png(path: Path) -> Path:
+    """A real 2x2 PNG, so the screenshot compaction (Pillow, sips, or none) has a picture to work on."""
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    raw = b"".join(b"\0" + b"\xff\0\0" * 2 for _ in range(2))
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0)) +
+                     chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+    return path
+
+
+def test_a_failed_web_case_is_recorded_with_its_screenshot_and_why(qsphere, ctx_factory, tmp_path, clean_cases):
+    """ui_record (execute_web and the ui-agent): the result, the failure screenshot on it, and the comment that
+    explains it, which on QSphere joins the result's output (there is no link to the screenshot to give yet)."""
+    from workflows.testing import ui_record
+
+    url, fake = qsphere
+    ui_ids = [c["id"] for c in clean_cases if c["execution"] == "ui" and c["surface"] == "web"]
+    s = uploaded(url, fake, clean_cases, approve=ui_ids)
+    run = s.create_run("LABSCART", "b1", "staging", require_tag="exec:ui")
+    shot = _png(tmp_path / "test-failed-1.png")
+    row = {"extid": run.attached[0], "status": "FAIL", "playwright_status": "failed", "duration_s": 3.5,
+           "detail": "expected the cart to say it is empty", "finished_at": None,
+           "attachments": [{"name": "screenshot", "path": str(shot)}]}
+    header = {"environment": "staging", "build": "b1", "base_url": "https://web.test", "device": "chromium",
+              "login": "guest"}
+    ui_record.record_row(ctx_factory(tmp_path / "r"), "execute_web", s, run.run_id, row, header)
+    s.finish_run(run.run_id)
+    posted = results(fake)[run.attached[0]]
+    assert posted["status"] == "failed" and posted["reason"] == "expected the cart to say it is empty"
+    assert f"## {run.attached[0]} — FAIL" in posted["output"] and "(attached)" in posted["output"]
+    (evidence,) = fake.executions[run.run_id]["evidence"]
+    assert evidence["kind"] == "screenshot" and evidence["filename"].startswith(f"screenshot-{run.attached[0]}")
+    assert fake.executions[run.run_id]["done"]

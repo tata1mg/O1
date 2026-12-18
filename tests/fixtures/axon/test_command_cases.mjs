@@ -29,14 +29,18 @@ check("parseEvent rearm", m.parseEvent("WATCH rearm --from 1234").offset === 123
 const tri = m.triageChecks([{ id: "kiwi", level: "fail", msg: "unreachable" }, { id: "rfc", level: "fail", msg: "no rfc" }, { id: "x", level: "warn", msg: "w" }]);
 check("triageChecks", tri.kiwiDown && tri.stop.length === 1 && tri.warnings.length === 1 && !tri.kiwiSetup, tri);
 check("triageChecks json storage", m.triageChecks([{ id: "kiwi", level: "fail", msg: "testing.storage is 'json'" }]).kiwiSetup);
-{ // testing.storage=qsphere: its rows are triaged, and the handoff says where the drafts are and offers no execute
+{ // testing.storage=qsphere: its rows are triaged; the handoff says where the drafts are, and offers execution only when
+  // QSphere answers with the cases (its MCP execution tools); otherwise approved cases run from QSphere itself
   const q = m.triageChecks([{ id: "qsphere_conf", level: "fail", msg: "x" }, { id: "qsphere_token", level: "fail", msg: "no token" },
     { id: "qsphere", level: "fail", msg: "HTTP 401" }]);
   check("triageChecks qsphere", q.qsphereSetup && q.qsphereToken?.msg === "no token" && q.qsphereDown?.msg === "HTTP 401" && !q.stop.length, q);
-  const text = m.handoffText({ run_dir: "/r", cases: { total: 3 }, store: { backend: "qsphere", total: 3, created: 3, updated: 0,
-    protected: 1, service: "Labs Cart", requirement: "LABSCART" } });
-  check("handoffText qsphere", text.includes("In QSphere: 3 cases as drafts in service Labs Cart, requirement LABSCART") &&
-    text.includes("1 were already reviewed") && !text.includes("Kiwi") && text.includes("Run button"), text);
+  const store = { backend: "qsphere", total: 3, created: 3, updated: 0, protected: 1, service: "Labs Cart", requirement: "LABSCART" };
+  const old = m.handoffText({ run_dir: "/r", cases: { total: 3 }, store, kiwi: { error: "QSphere refused get_requirement_cases" } });
+  check("handoffText qsphere without the execution tools", old.includes("In QSphere: 3 cases as drafts in service Labs Cart, requirement LABSCART") &&
+    old.includes("1 were already reviewed") && !old.includes("Kiwi") && old.includes("Run button"), old);
+  const now = m.handoffText({ run_dir: "/r", cases: { total: 3 }, store, kiwi: { by_status: {}, incomplete: 1 } });
+  check("handoffText qsphere with the execution tools", now.includes("Only approved cases run") && now.includes("one QSphere execution") &&
+    now.includes("1 approved cases had steps moved") && now.includes("not run") && !now.includes("Run button") && !now.includes("Kiwi"), now);
 }
 const web = m.harnessCmd("web", { feature: "F", runDir: "/r", rfcRunDir: "/d", env: "e", build: "b", baseUrl: "https://u", uiLogin: "/l", headed: true, engine: ["--engine", "axon"] });
 check("harnessCmd web", web.join(" ") === "harness run testing --feature F --run-dir /r --rfc-run-dir /d --env e --build b --no-interactive " +

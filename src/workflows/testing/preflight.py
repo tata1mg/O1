@@ -269,8 +269,9 @@ def check_qsphere(flags, *, network: bool = True) -> list[dict]:
                           f"{health.get('service')!r} as drafts"))
         return out + [_check("qsphere_execute", "ok" if health.get("execute") else "info",
                              "running approved cases from the terminal: available" if health.get("execute") else
-                             "running approved cases from the terminal: not on this QSphere yet (it needs the "
-                             "execution routes); run them from QSphere itself")]
+                             "running approved cases from the terminal: not on this QSphere yet (its MCP lacks "
+                             "get_requirement_cases, create_execution, post_case_result, upload_evidence or "
+                             "finish_execution); run them from QSphere itself")]
     error = str(health.get("error", "?"))
     known = health.get("services")
     fix = (f"set testing.qsphere_service to one of: {', '.join(known)}" if known else

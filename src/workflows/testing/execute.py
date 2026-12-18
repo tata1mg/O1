@@ -62,6 +62,10 @@ UNTAGGED = {"web": "web", "android": "android", "both": "both", "skip": "none"}
 #: `all` is the generated suite, both halves; the agent is its own choice.
 ALL_KINDS = ("web", "backend")
 DIRECT = "kiwi-direct"  # `origin` in qa/sources.json of a run bootstrapped from a Kiwi plan
+#: `origin` of a run bootstrapped from a QSphere requirement (testing.storage=qsphere): the feature IS the
+#: requirement's title, and the QSphere store reads its approved cases. Unlike a Kiwi-direct run the cases are O1's
+#: own (uploaded with their O1 ids and tags), so the backend and web executors take them as they take a suite's.
+QSPHERE_DIRECT = "qsphere-direct"
 
 
 def _load(path: Path) -> dict:
@@ -83,7 +87,8 @@ def latest_run(cfg) -> Path | None:
                else 0, default=None)
 
 
-def bootstrap_run(root: Path, feature: str, plan_id: str = "", today: date | None = None) -> Path:
+def bootstrap_run(root: Path, feature: str, plan_id: str = "", today: date | None = None,
+                  origin: str = DIRECT) -> Path:
     """The run folder for `feature` under `root`, created when there is none — so a Kiwi plan can be run
     without a test-generation run before it.
 
@@ -106,8 +111,9 @@ def bootstrap_run(root: Path, feature: str, plan_id: str = "", today: date | Non
     run = root / f"{(today or date.today()).isoformat()}-testing-{feature}"
     (run / "qa").mkdir(parents=True, exist_ok=True)
     (run / "logs").mkdir(exist_ok=True)
-    (run / "qa" / "sources.json").write_text(json.dumps(
-        {"feature": feature, "rfc_run_dir": "", "sources": [], "origin": DIRECT, "kiwi_plan_id": plan_id}, indent=2))
+    first = {"feature": feature, "rfc_run_dir": "", "sources": [], "origin": origin}
+    first |= {"kiwi_plan_id": plan_id} if origin == DIRECT else {"qsphere_requirement": feature}
+    (run / "qa" / "sources.json").write_text(json.dumps(first, indent=2))
     return run
 
 
@@ -454,10 +460,8 @@ def lookup(flags, run_dir: Path, plan_id: str = "", store=None) -> dict:
     if store is None and str(flags.get("testing.storage") or "json") == "json":
         out["error"] = "the case store is JSON (testing.storage=json): there are no Kiwi plans to list"
         return out
-    if store is None and str(flags.get("testing.storage") or "") == "qsphere":
-        out["error"] = ("the case store is QSphere (testing.storage=qsphere): its cases are run from QSphere for now; "
-                        "running them from here needs QSphere's execution routes")
-        return out
+    if str(flags.get("testing.storage") or "") == "qsphere":
+        return _lookup_qsphere(out, flags, run_dir, plan_id, store)
     previous = socket.getdefaulttimeout()
     socket.setdefaulttimeout(KIWI_TIMEOUT_S)
     try:
@@ -479,6 +483,25 @@ def lookup(flags, run_dir: Path, plan_id: str = "", store=None) -> dict:
         out["error"] = f"{type(exc).__name__}: {exc}"
     finally:
         socket.setdefaulttimeout(previous)
+    return out
+
+
+def _lookup_qsphere(out: dict, flags, run_dir: Path, requirement: str, store=None) -> dict:
+    """`lookup` with testing.storage=qsphere: the service's requirements are the plans (id = the requirement's
+    title, which is what `--feature` takes), and a requirement's cases the ones O1 can run (they carry an O1 id)."""
+    from workflows.testing.preflight import store_for
+
+    try:
+        qs = store if store is not None else store_for(flags, run_dir)
+        if not callable(getattr(qs, "requirements", None)):
+            raise RuntimeError("this QSphere store cannot list requirements")
+        out["plans"] = [{"id": r.get("title"), "name": r.get("title"), "product": qs.service,
+                         "qsphere_id": r.get("id"), "cases": r.get("test_cases")} for r in qs.requirements()]
+        if requirement:
+            out["cases"] = [{"id": c.extid, "summary": c.summary, "status": c.status}
+                            for c in qs.list_cases(requirement)]
+    except Exception as exc:  # report, never raise: the command turns this into a message
+        out["error"] = f"{type(exc).__name__}: {exc}"
     return out
 
 
@@ -593,7 +616,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.run_dir:
         run_dir = Path(args.run_dir).expanduser()
     elif args.feature:
-        run_dir = bootstrap_run(runs_root(cfg), args.feature, args.kiwi_plan)
+        qsphere = str((resolved_flags(cfg) or {}).get("testing.storage") or "") == "qsphere"
+        if qsphere and args.kiwi_plan:
+            raise SystemExit("execute: --kiwi-plan is for Kiwi; with QSphere, --feature names the requirement")
+        run_dir = bootstrap_run(runs_root(cfg), args.feature, args.kiwi_plan,
+                                origin=QSPHERE_DIRECT if qsphere else DIRECT)
     elif args.kiwi_plan:
         raise SystemExit("execute: --kiwi-plan needs --feature (it names the run folder and the Kiwi run)")
     else:

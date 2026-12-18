@@ -468,8 +468,11 @@ def _engine(stage: Stage, ctx: RunContext) -> StageResult:
         run = store.create_run(feature, settings["build"], settings["environment"], extids, require_tag="exec:ui")
         attached = set(run.attached)
         if include_manual:
-            attached |= set(store.create_run(feature, settings["build"], settings["environment"], extids,
-                                             require_tag="exec:manual").attached)
+            manual = store.create_run(feature, settings["build"], settings["environment"], extids,
+                                      require_tag="exec:manual")
+            attached |= set(manual.attached)
+            if not run.attached:  # a store that opens its run with the first case (QSphere) opened it here
+                run = manual
     except Exception as exc:
         raise _store_down("create the run in", exc) from None
     header = {"feature": feature, "environment": settings["environment"], "build": settings["build"],

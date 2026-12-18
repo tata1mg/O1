@@ -80,13 +80,16 @@ The first revision's QX-1 to QX-6 are closed by the five tools, apart from the p
 | D6 | The JSON store adds to a run it reuses | Yes |
 | D7 | The plan listing says why instead of crashing | Update the message once B2 lands |
 
-### To build now (unblocked)
+### Built: B0–B4 (the commit after `a91208e`)
+
+B5 (README, CHANGELOG, push, Axon reinstall) is still to do.
+
 
 | # | Change | Size |
 |---|---|---|
 | B0 | Fix D5 as above. Also raise the store's tag cap from 8 to 15 (QSphere now keeps 15, `workers.py:237`) | S |
 | B1 | `QSphereCaseStore` flow 2 over MCP:<br>• `_mcp(tool, args)`: JSON-RPC `tools/call`; `content[0].text` parsed; `isError` and HTTP 401/403 become plain messages.<br>• `list_cases`, `create_run` (with in-process reuse), `record_execution`, `attach` (base64, or the raw route above 20 MB), `attachment_url` (A3: ""), `comment_execution` (re-post while open; kept locally after finish), `finish_run`.<br>• Section 2 has the details | M |
-| B2 | A1 guard, until QSphere answers: when a case has `flow_refs`, the store marks it **BLOCKED before running** ("its steps are partly in a reusable step that QSphere does not return"), instead of running part of it | S |
+| B2 | A1 guard, until QSphere answers: an approved case with `flow_refs` reads back INCOMPLETE, is **never run**, and every run of its kind lists it among the skipped ("its steps are partly in a reusable step that QSphere does not return"); `status` counts it. (Posting it blocked was dropped in review: a stage only sees CONFIRMED cases, and the store cannot tell which surface a stage runs) | S |
 | B3 | Status and entry points:<br>• `status --qsphere` returns the same shape as `kiwi_counts` (`by_status`, `confirmed_http`, `confirmed_web_ui`, `confirmed_app_ui`).<br>• `/test-agent:execute --feature F` reads requirement F.<br>• The plan listing uses MCP `list_requirements`.<br>• `execute.md` (lines 3, 22, 71, 111) and Axon `test-command.js` offer `I've approved — execute` and `Check QSphere status` when D5 says the tools are there | M |
 | B4 | Tests: a stand-in MCP with QSphere's rules:<br>• rejected cases left out;<br>• `case` resolved by id;<br>• failed and blocked need a reason;<br>• nothing posted after finish;<br>• evidence only after a result, with the per-kind limits and the 20 MB base64 cap leading to the raw route.<br>Then a replay `execute_be` and a recorded `ui-agent` run end to end | M |
 | B5 | Docs (README, CHANGELOG, setup), then push. Axon needs its reinstall | S |

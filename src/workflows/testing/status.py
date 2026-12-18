@@ -280,17 +280,16 @@ def explain_failure(run_dir: Path, stage: str, row: dict) -> dict:
 
 
 def kiwi_counts(feature: str, run_dir: Path) -> dict:
-    """{status: {exec: n}} for this feature's plan, from the live store; {"error": …} when unreachable."""
+    """{status: {exec: n}} for this feature's plan (Kiwi) or requirement (QSphere: approved is CONFIRMED, a case
+    whose steps QSphere moved into a reusable step INCOMPLETE), from the live store; {"error": …} when
+    unreachable."""
     import socket
 
     from .preflight import KIWI_TIMEOUT_S, load_config, resolved_flags, store_for
 
     flags = resolved_flags(load_config())
-    if flags.get("testing.storage") == "qsphere":
-        return {"error": "testing.storage is 'qsphere': review status is kept in QSphere and O1 does not read it "
-                         "back; open the requirement in QSphere", "qsphere": True}
-    if flags.get("testing.storage") != "kiwi":
-        return {"error": f"testing.storage is {flags.get('testing.storage')!r}, not kiwi"}
+    if flags.get("testing.storage") not in ("kiwi", "qsphere"):
+        return {"error": f"testing.storage is {flags.get('testing.storage')!r}, not kiwi or qsphere"}
     previous = socket.getdefaulttimeout()
     socket.setdefaulttimeout(KIWI_TIMEOUT_S)
     try:
@@ -328,7 +327,8 @@ def kiwi_counts(feature: str, run_dir: Path) -> dict:
             "confirmed_web_ui": ui.get("web", 0), "confirmed_app_ui": ui.get("app", 0),
             "confirmed_manual_agent": ui.get("manual", 0),
             "not_in_kiwi": len(suite) - sum(sum(v.values()) for v in out.values()) if suite else 0,
-            "stale": stale}
+            "stale": stale, "backend": flags.get("testing.storage"),
+            "incomplete": sum(out.get("INCOMPLETE", {}).values())}
 
 
 def report(run_dir: Path, *, kiwi: bool = False) -> dict:

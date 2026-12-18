@@ -4,7 +4,8 @@
  *
  *   /test [--feature K] [--rfc-run-dir D] [--run-dir R] [--contract F] [--plan F] [--test-data F] [--figma F]
  *        phase A (generate → Kiwi or QSphere → prerequisites), the review handoff, then phase B (execute) when the
- *        user says the cases are confirmed in Kiwi (with QSphere, approved cases run from QSphere itself)
+ *        user says the cases are confirmed in Kiwi (or approved in QSphere: read back, run and recorded there
+ *        over QSphere's MCP execution tools)
  *   /test execute [web|backend|all] [--only-existing] [--run-dir R] [--env E] [--build B] [--headed] [--cases …] [--curl F]
  *   /test evaluate [--run-dir R]
  *   /test status [run dir]  ·  /test attach <run dir>  ·  /test doctor
@@ -174,8 +175,18 @@ export function handoffText(st) {
   }
   if (st.xlsx) out.push(`Workbook: ${st.xlsx}`);
   if (qsphere) {
-    out.push("Now: review the cases in QSphere and approve the ones that are right (reject the others). Approved cases are run from " +
-      "QSphere itself (its Run button): running them from Axon and sending the results back to QSphere is not built yet.");
+    if (st.kiwi?.error) {
+      out.push("Now: review the cases in QSphere and approve the ones that are right (reject the others). This QSphere did not " +
+        `answer with the cases (${st.kiwi.error}), so approved cases are run from QSphere itself (its Run button).`);
+    } else {
+      out.push("Now: review the cases in QSphere and approve the ones that are right (reject the others). Only approved cases run: " +
+        "http cases against the API, web ui cases in a browser (Playwright), app ui cases from a Maestro run on your device. " +
+        "Each run is one QSphere execution with a result per case and its evidence (response JSON, screenshots, logs).");
+      if (st.kiwi?.incomplete) {
+        out.push(`${st.kiwi.incomplete} approved cases had steps moved into a QSphere reusable step, which QSphere does not ` +
+          "return yet: they are not run (each run lists them among its skipped).");
+      }
+    }
     return out.join("\n");
   }
   out.push("Now: review the cases in Kiwi and set the ones you approve to CONFIRMED (reject with DISABLED). Only CONFIRMED cases run: " +
@@ -638,7 +649,7 @@ export default function make(pi, { project, uv = "uv" } = {}) {
       let store = t.qsphereSetup ? "QSphere" : undefined;
       if (t.kiwiSetup) {
         store = await pick("No case store is set up on this machine. Where should generated cases go for review?",
-          ["Kiwi", "QSphere (review there; execution from QSphere itself)"]);
+          ["Kiwi", "QSphere (review and results there)"]);
         if (store === undefined) return;
         if (store.startsWith("QSphere")) store = "QSphere";
       }
@@ -780,31 +791,32 @@ export default function make(pi, { project, uv = "uv" } = {}) {
     const st = await ctl.statusJson(o.dir, true);
     if (st._error) return post(`test: could not read the run's status — ${st._error}`);
     post(handoffText(st));
-    if (st.store?.backend === "qsphere") return post(`Come back any time with /test --run-dir ${o.dir}.`);
-    return readyQuestion(o);
+    if (st.store?.backend === "qsphere" && st.kiwi?.error) return post(`Come back any time with /test --run-dir ${o.dir}.`);
+    return readyQuestion(o, st.store?.backend === "qsphere");
   }
 
-  async function readyQuestion(o) {
+  async function readyQuestion(o, qsphere = false) {
+    const tcms = qsphere ? "QSphere" : "Kiwi";
     for (;;) {
-      const GO = "I've confirmed — execute";
-      const CHECK = "Check Kiwi status";
-      const c = await pick("Ready to execute the confirmed cases?", [GO, CHECK, "Later"]);
-      if (c === GO) return phaseB(o);
+      const GO = qsphere ? "I've approved — execute" : "I've confirmed — execute";
+      const CHECK = `Check ${tcms} status`;
+      const c = await pick(`Ready to execute the ${qsphere ? "approved" : "confirmed"} cases?`, [GO, CHECK, "Later"]);
+      if (c === GO) return phaseB(o, tcms);
       if (c !== CHECK) return post(`Come back any time with /test --run-dir ${o.dir} — it lands on this question.`);
       const st = await ctl.statusJson(o.dir, true);
-      post(st.kiwi?.error ? `Kiwi is unreachable: ${st.kiwi.error}` : kiwiStatusLines(st.kiwi).join("\n") || "No cases in Kiwi.");
+      post(st.kiwi?.error ? `${tcms} is unreachable: ${st.kiwi.error}` : kiwiStatusLines(st.kiwi).join("\n") || `No cases in ${tcms}.`);
     }
   }
 
   // ---- phase B (test.md §6) ----
 
-  async function phaseB(o) {
+  async function phaseB(o, tcms = "Kiwi") {
     let st;
     for (;;) {
       st = await ctl.statusJson(o.dir, true);
       if (!st.kiwi?.error && !st._error) break;
-      post(`Kiwi is unreachable — every kind needs it. ${st.kiwi?.error || st._error}`);
-      const c = await pick("Kiwi is unreachable", ["Retry", "Stop"]);
+      post(`${tcms} is unreachable — every kind needs it. ${st.kiwi?.error || st._error}`);
+      const c = await pick(`${tcms} is unreachable`, ["Retry", "Stop"]);
       if (c !== "Retry") return;
     }
     const kiwi = st.kiwi || {};
@@ -816,7 +828,7 @@ export default function make(pi, { project, uv = "uv" } = {}) {
     const avail = rows.filter((r) => r.n > 0);
     if (!avail.length) {
       post(`Nothing would run: no case is CONFIRMED yet. ${kiwiStatusLines(kiwi).join(" · ")}`);
-      return readyQuestion(o);
+      return readyQuestion(o, tcms === "QSphere");
     }
     const on = await checklist(ctl.ui(), "Which kinds should run?", avail.map((r) => ({ label: r.label, note: r.note, on: true })));
     const kinds = avail.filter((_, i) => on[i]).map((r) => r.kind);

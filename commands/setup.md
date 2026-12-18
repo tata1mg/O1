@@ -259,8 +259,9 @@ uv run --project "$PROJ" python -c "from rfc_agent.scope import figma; missing, 
 
 Generated test cases go to a case store for review: the team's Kiwi TCMS, or QSphere (the in-house TCMS). Web
 cases run through Playwright (tools/ui-runner) and the ui-agent drives a browser through Playwright MCP.
-With QSphere, `/test-agent:test` uploads the cases as drafts for review there; running them from the terminal
-and sending results back to QSphere is not built yet (run approved cases from QSphere itself).
+With QSphere, `/test-agent:test` uploads the cases as drafts for review there, then runs the approved ones from
+the terminal and records each result and its evidence in QSphere, over QSphere's MCP execution tools (the
+`qsphere_execute` row says whether this QSphere has them; without them, approved cases run from QSphere itself).
 
 **Check** (no feature or RFC run needed; prints no secret):
 `uv run --project "$TP" python -m workflows.testing.preflight testing --json` (through `TP`, the folder
@@ -273,7 +274,7 @@ Go through the rows that aren't `ok`:
 
 - **`kiwi` with "testing.storage is …"** — no case store is set up here. Ask (AskUserQuestion) **"Where should
   generated test cases go for review?"** with `Kiwi` (results and execution from the terminal work today) and
-  `QSphere` (review in QSphere; execution from QSphere itself).
+  `QSphere` (review in QSphere; results and evidence recorded there).
   - `Kiwi` → ask (team values, not secrets) for the Kiwi web URL, the product prefix (e.g. `Sandbox / `) and the
     Kiwi username the agent records as, then run `… preflight setup-kiwi --kiwi-web <url> --product-prefix
     "<prefix>" --kiwi-user <user>`. It writes `TESTING` in `CFG`. Re-check.

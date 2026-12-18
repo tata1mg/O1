@@ -14,7 +14,15 @@ Execute cases for: `$ARGUMENTS`
    Every helper is `uv run --project <PROJ> python -m workflows.testing.execute …`. With no kind, the kind is
    `web`.
 
-1a. **Plain words.** When `$ARGUMENTS` is empty or starts with a kind (`web`, `backend`, `ui-agent`, `all`) or
+1a. **QSphere.** When `testing.storage` is `qsphere`, cases are read from QSphere and results recorded there
+   (one QSphere execution per run of a kind, a result per case, its evidence on the result). The `plans` that
+   `--lookup` lists are the service's QSphere **requirements**: `id` is the requirement's title, which is what
+   `--feature` takes. Never pass `--kiwi-plan` (it is refused). `--feature <requirement>` with no earlier run
+   creates a run folder for it, and every kind can run (backend, web, ui-agent, android), not only ui-agent.
+   Only approved cases run; an approved case whose steps QSphere moved into a reusable step is not run and is
+   listed among the run's skipped (QSphere does not return those steps yet). There is no run link: name the service and requirement.
+
+1b. **Plain words.** When `$ARGUMENTS` is empty or starts with a kind (`web`, `backend`, `ui-agent`, `all`) or
    a `--flag`, skip this step: flags work as before. Otherwise it is a request in words. Run
    `… execute --lookup` and build the flags from it, never from memory (`error` set → say so and stop):
    - **Plan.** The phrase naming a plan, matched against `plans` ignoring case, spaces and hyphens
