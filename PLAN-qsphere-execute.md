@@ -1,96 +1,117 @@
 # Way 1 with QSphere: generate, execute and evidence from the terminal
 
-Date: 2026-12-18. O1 branch `feat/o1-qsphere-phase1`. QSphere read at `origin/master` `3747ad3`. Staging probed
-without a token (OPTIONS and POST) on 2026-12-18. This plan was reviewed independently against both codebases,
-and the review's findings are folded in (marked *R<n>*).
+Date: 2026-12-18 (second revision). O1 branch `feat/o1-qsphere-phase1`. Read against QSphere `origin/master`
+`0c46c03`; the MCP execution code is unchanged since `c3ddded`.
+
+**What changed since the first revision.** QSphere shipped five MCP tools for an agent that runs cases itself:
+`get_requirement_cases`, `create_execution`, `post_case_result`, `upload_evidence` and `finish_execution`, plus
+a raw upload route, `POST /api/v1/mcp/evidence/{execution_id}`, for large files. The QSphere team says they are
+live on staging (`https://stagqsphere.1mg.com/api/v1/mcp`, 2026-12-18). Staging also answers OPTIONS 405 on the
+evidence route.
+
+They replace most of the `/worker/executions` routes (QX-1 to QX-5) the first revision asked for. The plan below
+uses them, says what O1 does around what they don't cover, and keeps only the remaining asks for QSphere.
 
 Way 1 = the user runs the test agent in their terminal (Claude Code `/test-agent:*` or Axon `/test`) and sees the
 results in QSphere:
 
 1. **Generate**: the suite goes to QSphere as drafts. People review and approve the cases there.
-2. **Execute**: the **approved** cases run (API, web, Android). QSphere gets one execution with a verdict per case.
-3. **Evidence**: next to each verdict, the files O1 makes today:
+2. **Execute**: the **approved** cases run (API, web, Android). QSphere gets one execution with a result per case.
+3. **Evidence**: next to each result, the files O1 makes today:
    - the failure screenshot (JPEG) of web and Android agent cases;
    - the full response body (JSON) of each API case;
    - Maestro's logs and commands file.
 
-   O1 uploads no video today. The web trace stays in the run folder and is named in the comment. Everything also
-   stays in the run folder.
+## 1. How O1 talks to QSphere
 
-## 1. Where it stands
-
-| Part | O1 | QSphere | Runs today? |
-|---|---|---|---|
-| Generate → drafts | Built and pushed: store, preflight, setup (Claude and Axon), `/test-agent:test`, Axon `/test` | `/worker/import/cases` is live on staging (OPTIONS 405, POST 401 without a token) | **Yes**, once G1–G2 are done |
-| Read approved cases | Mapper built (`case_from_qsphere`); client not built | No route for the agent token. `/services/…` needs a person's login. MCP `list_test_cases` has no `external_id`, no review status (drafts and approved cases are mixed), no expected result or preconditions | No |
-| Execution + verdicts | Close hook built (`finish_run`); client not built | No route (`/worker/executions`: OPTIONS 404) | No |
-| Evidence | Per-store upload limit built (`upload_limit`); client not built | Only inside a job QSphere's worker claimed. `run-artifacts` serves png/webm/mp4/zip only, to a logged-in person | No |
-
-## 2. Pending before way 1 can start
-
-### Generate
-
-| # | What | Who |
+| Part | Route | Why this one |
 |---|---|---|
-| G1 | A new staging agent token with **write** access, saved in `~/.config/rfc-agent/qsphere.token` (chmod 600). The last one got **401**, so QSphere doesn't know it: revoked, expired, or made on another server. A read-only token would get 403 (*R3*) | User |
-| G2 | The QSphere service to file the cases under (it must exist), then `preflight setup-qsphere --url https://stagqsphere.1mg.com/api/v1 --service "<service>"` | User / QSphere team |
-| G3 | First real upload: 5 TEST-DEMO1 cases, checked in QSphere, with the user's go-ahead | User + O1 |
-| G4 | Axon: merge the branch to `main`, or install O1 `@feat/o1-qsphere-phase1` | O1 team |
-| G5 | Agree the scoping with the QSphere team (*R4*, *R15*):<br>• Cases are keyed by **service + source + case id**, not by requirement. An import updates a case where it is and never moves it, so a renamed feature makes a new requirement while the cases stay under the old one.<br>• QSphere's own generator writes source `test-agent` too, so O1 and QSphere can update each other's drafts.<br>• QSphere's regenerate deletes untouched, flow-less, manual drafts of the same platform that the new suite lacks, unless the new suite has fewer than half as many cases | QSphere team + O1 |
+| Generate (built) | `POST /worker/import/cases` | Keeps the O1 case id (`external_id`), the type (negative and boundary stay), up to 15 tags (O1 sends 8 today), and the case's own steps. It never runs QSphere's reusable-step extraction (`save_imported_cases` doesn't call `flow_discovery`) |
+| Read, run, record, evidence (new) | MCP `tools/call` over HTTP: `get_requirement_cases`, `create_execution`, `post_case_result`, `upload_evidence`, `finish_execution` | What QSphere built for this. Stateless JSON-RPC POST, which O1's `health()` already makes |
+| Evidence over 20 MB | `POST /api/v1/mcp/evidence/{execution_id}?kind=&case=&filename=`, raw body | `upload_evidence` takes base64 up to 20 MB |
 
-### Execute and evidence
+There is one token for all of it: the agent token in `O1_QSPHERE_TOKEN` or `~/.config/rfc-agent/qsphere.token`.
+It needs write access. Everything it writes is recorded as the token's creator, and since `24c8a1a`, edits made
+through a token name the token.
 
-QX-1 to QX-9 below are agreed and built. Then O1's part B.
+**Why not the MCP for generate as well.** `import_test_cases` drops the O1 id (it only goes into the title),
+reduces the type to smoke, sanity, regression or functional, and replaces the tags. It also runs reusable-step
+extraction, which moved two of FUNC-03's steps into a reusable step during the TEST-DEMO1 trial.
 
-## 3. Needed from the QSphere team
+## 2. O1's store calls against the new tools
 
-New routes under `/worker/`: the agent token, write access, recorded as the token's creator. The `/services/…`
-routes need a person's login, and the MCP tools return too little, so neither works.
+| O1 call (used by) | With the new tools | What O1 does around it |
+|---|---|---|
+| `list_cases(feature, status, tags)` (derive_spec, derive_ui, agents, status) | `get_requirement_cases(service, requirement=feature)`: every field, including `review_status`, `external_id`, tags, preconditions, test data, `flow_refs` | **Maps** with `case_from_qsphere` (built). It keeps only cases with an `external_id`, because the stages need an O1-shaped id. It keeps a map from O1 id to QSphere id. **Gap A1:** steps that were moved into a reusable step come back only as a `flow_refs` reference, not as text |
+| `create_run(feature, build, env, extids, require_tag)` (5 executing stages) | `create_execution(service, name, environment, build_version, device)` | Computes `attached`, `skipped_unconfirmed` and `skipped_wrong_execution` itself, from `list_cases`. **Reuses the open execution in the same process** for the same feature + env + build: `execute_ui_agent` and `execute_app` call this twice, once for `exec:ui` and once for `exec:manual`. Execution id = QSphere's. **Gap A4:** the execution belongs to the service, not to the requirement |
+| `record_execution(run, extid, status, actual, duration_s, props, finished_at)` | `post_case_result(execution_id, case=<QSphere id>, status, reason, output, duration_ms, step_results)` | PASS → passed, FAIL → failed, BLOCKED → blocked. **ERROR → blocked**, with "harness error:" at the start of the reason (QSphere has no error status). `props` go into `output` as `key: value` lines. The case is named by QSphere id, never by external id or title, because those are looked up across the whole service. Returns `<execution>:<case id>`. `finished_at` is not sent (gap A6) |
+| `attach("execution", id, name, bytes, replace)` (execute_be, ui_record, publish_app) | `upload_evidence(execution_id, case, kind, filename, content_base64)`, or the raw route above 20 MB | Kind from the extension: png/jpg → screenshot, json → json, log/txt/yaml → log, webm/mp4 → video, zip → trace. Sizes up to QSphere's limits (10 MB for screenshot, json and log; 100 MB for video and trace) through `max_attachment`. The result must be posted first, and every stage already does that. **Same name twice:** the store remembers what it uploaded in this execution, returns False for `replace=False`, and uploads again for `replace=True`. QSphere keeps both copies (gap A5) |
+| `attachment_url(scope, id, name)` (ui_record, publish_app comments) | `upload_evidence` returns `/services/{service}/execution-evidence/{id}` | That is an API path that needs a person signed in. **Gap A3:** until QSphere gives a URL the UI can open, the store returns "" and the comment says "(attached)" |
+| `comment_execution(id, text)` (ui_record, publish_app; convert_flows later, from another process) | No tool | **While the execution is open:** post the case's result again with the same status and reason, and `output` = the earlier output + the comment (posting again replaces the result). **After finish** (convert_flows): QSphere refuses a post, so the comment stays in the run folder and the log says so. **Gap A2** |
+| `finish_run(run_id)` (5 executing stages, built) | `finish_execution(execution_id)` | One execution per stage run. Cases attached but never reported are left as they are (QSphere doesn't mark them "not run") |
 
-| # | Route | Request → answer | Why O1 needs it as stated |
+## 3. Needed from the QSphere team (what is still missing)
+
+| # | Ask | Why | Priority |
 |---|---|---|---|
-| QX-1 | `GET /worker/cases?service=&source=test-agent&requirement=` or `&external_ids=` | `{service, requirement: {id, title}, cases:[{id, external_id, review_status, edited_at, title, steps, step_expected_results, expected_result, preconditions, test_data, priority, category, platform, tags, group_name, requirement_id}]}`. The requirement is matched by **id or exact title** (that is how `find_requirement` works, not by feature; *R1*). Selecting by `external_ids` within service + source finds cases wherever they sit (*R15*) | Reading the approved cases back |
-| QX-2 | `POST /worker/executions` | `{service, requirement, source, build, environment, external_ids, require_tag?}` → `{execution_id, url, attached, skipped_unconfirmed, skipped_wrong_execution}`.<br>**It reuses the open execution for the same requirement + build + environment and adds the cases (*R6*):** a stage attaches its `exec:ui` cases, then its `exec:manual` ones, and records both under the first id, as Kiwi does. The two skipped lists are separate (*R7*).<br>`TestExecution` has no columns for build, environment or requirement: name where they go, an `ExecutionConfiguration` or a migration (*R14*) | Runs |
-| QX-3 | `POST /worker/executions/{id}/results` | `{external_id, status, reason, output, duration_ms, finished_at, props, steps?}` → `{result_id}`.<br>• Status is passed, failed or blocked. O1 sends ERROR as blocked with "harness error:" in the reason, as QSphere's own `VERDICT` does (*R16*, settles QX-6a).<br>• `props` goes to `validation_output` and `steps` to `step_results` (*R11*). Say where `finished_at` is kept (*R12*).<br>• It sets the case's Execution column as `apply_verdicts` does. A post that is older than the one recorded must not overwrite it.<br>• A second post for the same case replaces the first | Verdicts |
-| QX-4 | `POST /worker/executions/{id}/results/{result_id}/evidence?kind=&name=` (raw body) and `GET …/evidence` | `{url}` and the list of files. **The same name replaces the file**, so the answer says whether it was new (*R9*). Kinds: `screenshot` (png **and jpeg**), `json`, `log` (text), with a size limit each (O1 needs up to 8 MB for Maestro logs).<br>**Serving (*R10*):** today `run-artifacts` serves only png/webm/mp4/zip, needs a person's login, and gives an API-relative path. The answer must be a URL QSphere's UI can show and link (O1 puts it in the comment as a link and an image) | Evidence |
-| QX-5 | `POST /worker/executions/{id}/finish` | → `{status}`. Cases attached but not reported become `not_run`, and the status is failed if anything failed or was blocked, as `save_results` does (*R16*). It can be called again: a later stage on the same build re-opens it and adds results (*R17*) | Closing the run |
-| QX-6 | `POST /worker/executions/{id}/results/{result_id}/comments` | `{text}`. It **appends**, skips text already posted, and is **accepted after finish** (*R8*). `convert_flows` comments later, from another process, on an execution id saved in `results.json` | Comments |
-| QX-7 | Decisions | (b) the size limits per kind. (e) Whether QSphere's UI lists executions created through the API that have no suite or configuration (*R21*) | Contract |
-| QX-8 | `/worker/import/cases` answer | Also return `requirement_id`, its link, and the ids it kept (now required: O1 keeps the requirement id for QX-1/QX-2; *R1*) | Scoping |
-| QX-9 | QSphere's own Run button (`ta_run`) | Upload the evidence an O1 run leaves (`qa/results.json` and `qa/app/results.json` name the files) through the job's `/screenshot` and `/media` | Way 2, same gap |
+| A1 | `get_requirement_cases` returns **each case's steps with its reusable steps expanded** (and their values filled in), or the reusable steps' content next to `flow_refs` | Today a case whose steps were moved into a reusable step (QSphere's import, or "Find repeated steps" in the UI) comes back with only part of its steps. O1 would then run an incomplete case. `get_system_knowledge` lists reusable steps by name and key, but `flow_refs` names them by id, and their steps are cut at 140 characters | **Blocker** for cases touched by extraction. Cases O1 uploads are safe until someone presses "Find repeated steps" |
+| A2 | A comment (note) on a case result that **adds to it** and is **accepted after `finish_execution`** | `convert_flows` comments later, from another process, on an execution that is already closed. Re-posting a result replaces its output, and isn't allowed after finish | Should |
+| A3 | A **link the QSphere UI can open** for evidence, an execution and a requirement (or the UI's URL patterns) | O1's comments link the screenshot and show it inline. The handoff should link the requirement. Today only API paths and ids come back | Should |
+| A4 | `create_execution` takes an optional **requirement**, so the run shows under the PRD | Results grouped by PRD; reports | Should |
+| A5 | `upload_evidence` **replaces a file with the same name** in the same result (or a delete) | A stage re-records a case's evidence on a retry | Nice to have |
+| A6 | `post_case_result` takes an optional **`finished_at`** | A Maestro run is recorded after the device run; today the time is "now" | Nice to have |
+| A7 | An **`error`** result status, or confirmation that "blocked" + "harness error:" is the way | QSphere can't tell a product failure from a harness one | Nice to have |
+| A8 | A **requirement id and link** in the `/worker/import/cases` answer | A link in O1's handoff; a stable reference for A4 | Nice to have |
+| A9 | QSphere's own Run button (`ta_run`) uploads the evidence an O1 run leaves | Way 2, same gap | Separate |
+
+The first revision's QX-1 to QX-6 are closed by the five tools, apart from the parts listed as A1–A7.
 
 ## 4. O1 changes
 
-### Done in this round (no dependence on QSphere's answers)
+### Already built (commit `6802e54`)
 
-| # | Change |
-|---|---|
-| D1 | `case_from_qsphere`: QSphere case → O1 `Case`. Approved → CONFIRMED, draft → PROPOSED, rejected → DISABLED. Steps come back numbered, and "None." becomes n/a. A case whose `exec:` tag a person removed **fails closed** as `exec:manual`, so it never runs automatically (*R18*). `store_id` stays empty: the stages read it as Kiwi's number for Maestro `KIWI-<n>` flows (*R13*) |
-| D2 | **Upload fix (Flow 1):** a pretty-printed JSON request body stays inside its step, so `be_spec` parses it after a round trip. Before, every line became its own step (*R19*) |
-| D3 | `upload_limit(store, default)`: a store may declare `max_attachment`. Kiwi and JSON keep 700 KB and 8 MB. The QSphere value waits on QX-7b |
-| D4 | `finish_run(store, run_id)` at the end of `execute_be`, `execute_web`, `execute_ui_agent`, `execute_app` and `publish_app`. It does nothing for Kiwi and JSON, never raises, and records a failure. Per stage, which works if QX-5 can be called again |
-| D5 | Preflight row `qsphere_execute`: OPTIONS on `/worker/cases` and `/worker/executions` (405 = there, 404 = not), with no token. It says whether running from the terminal is available on that QSphere |
-| D6 | **JSON store bug (existed before):** a second `create_run` with another tag replaced the run's cases, so with `--include-manual` the UI cases could no longer be recorded. It now adds, as Kiwi does. A rerun narrowed to fewer cases still drops the rest (*R6*) |
-| D7 | `/test-agent:execute`'s plan listing no longer crashes with `storage=qsphere`; it says why (*R20*). The preflight usage line says `--source test-agent` |
+| # | What | Still right? |
+|---|---|---|
+| D1 | `case_from_qsphere`: QSphere case → O1 `Case`. Approved → CONFIRMED. A case missing its `exec:` tag falls back to manual. `store_id` stays empty | Yes. It reads exactly the fields `get_requirement_cases` returns (all case columns) |
+| D2 | The upload keeps a multi-line request body inside its step | Yes |
+| D3 | `upload_limit(store, default)` | Yes. The QSphere store sets 10 MB |
+| D4 | `finish_run(store, run_id)` in the 5 executing stages | Yes. It becomes `finish_execution` |
+| D5 | Preflight `qsphere_execute`: OPTIONS on `/worker/cases` and `/worker/executions` | **No: wrong now.** Those routes will never exist. Change it to look for the five tool names in the MCP `tools/list` (with the token preflight already holds) |
+| D6 | The JSON store adds to a run it reuses | Yes |
+| D7 | The plan listing says why instead of crashing | Update the message once B2 lands |
 
-### B. After QX-1 to QX-8 are agreed and on staging
+### To build now (unblocked)
 
 | # | Change | Size |
 |---|---|---|
-| B1 | `QSphereCaseStore`: `list_cases` (QX-1), `create_run` (QX-2), `record_execution` (QX-3), `attach`/`attachment_url` (QX-4), `finish_run` (QX-5), `comment_execution` (QX-6). The execution id O1 keeps is `<execution>:<result>`, so it works across processes. It keeps QSphere's case ids itself | M |
-| B2 | Status and entry points (*R20*):<br>• `status --qsphere` returns the same shape as `kiwi_counts` (`by_status`, `confirmed_http`, `confirmed_web_ui`, `confirmed_app_ui`), so `/test-agent:test` and Axon's `kindRows`/`readyQuestion` work unchanged.<br>• `/test-agent:execute --feature F` reads requirement F (the counterpart of `--kiwi-plan`), and the plan listing uses MCP `list_requirements`.<br>• `execute.md` lines 3, 22, 71, 111 and Axon `test-command.js` lines 176–178 are updated. The handoffs offer `I've approved — execute` when the `qsphere_execute` row is ok | M |
-| B3 | Stand-in tests: QX-1 to QX-6 with QSphere's rules (reuse, two tags, idempotent evidence, comments after finish, 404), then a replay `execute_be` and a recorded `ui-agent` run end to end | M |
-| B4 | On staging, with the user's go-ahead and a named approver for the cases (*R21*): 3–5 approved API cases, then 2 web cases | S |
+| B0 | Fix D5 as above. Also raise the store's tag cap from 8 to 15 (QSphere now keeps 15, `workers.py:237`) | S |
+| B1 | `QSphereCaseStore` flow 2 over MCP:<br>• `_mcp(tool, args)`: JSON-RPC `tools/call`; `content[0].text` parsed; `isError` and HTTP 401/403 become plain messages.<br>• `list_cases`, `create_run` (with in-process reuse), `record_execution`, `attach` (base64, or the raw route above 20 MB), `attachment_url` (A3: ""), `comment_execution` (re-post while open; kept locally after finish), `finish_run`.<br>• Section 2 has the details | M |
+| B2 | A1 guard, until QSphere answers: when a case has `flow_refs`, the store marks it **BLOCKED before running** ("its steps are partly in a reusable step that QSphere does not return"), instead of running part of it | S |
+| B3 | Status and entry points:<br>• `status --qsphere` returns the same shape as `kiwi_counts` (`by_status`, `confirmed_http`, `confirmed_web_ui`, `confirmed_app_ui`).<br>• `/test-agent:execute --feature F` reads requirement F.<br>• The plan listing uses MCP `list_requirements`.<br>• `execute.md` (lines 3, 22, 71, 111) and Axon `test-command.js` offer `I've approved — execute` and `Check QSphere status` when D5 says the tools are there | M |
+| B4 | Tests: a stand-in MCP with QSphere's rules:<br>• rejected cases left out;<br>• `case` resolved by id;<br>• failed and blocked need a reason;<br>• nothing posted after finish;<br>• evidence only after a result, with the per-kind limits and the 20 MB base64 cap leading to the raw route.<br>Then a replay `execute_be` and a recorded `ui-agent` run end to end | M |
 | B5 | Docs (README, CHANGELOG, setup), then push. Axon needs its reinstall | S |
 
-## 5. Order
+## 5. First run on staging (after B0–B4)
 
-1. G1–G3: the first real upload on staging (unblocked now).
-2. Send sections 2 (G5) and 3 to the QSphere team, and agree QX-1 to QX-8.
-3. When they are on staging: B1–B5.
-4. QX-9 on QSphere's side, separately.
+1. Upload a small suite through O1's store, **not** the MCP import. Use a new requirement, for example
+   `TEST-DEMO1-O1`. The 5 TEST-DEMO1 cases imported through the MCP have no external id and FUNC-03 is missing
+   steps, so they aren't a good first target.
+2. A person approves 3–5 API cases in QSphere. O1 could approve its own cases with `set_review_status`, but that
+   is the reviewer's decision.
+3. `/test-agent:execute backend --feature TEST-DEMO1-O1 --env <env> --build <build>`. In QSphere, check the
+   execution, a result per case, the response JSON on each, the screenshot and log fields, and the tally from
+   `finish_execution`.
+4. Then 2 web cases with `ui-agent`: screenshots on failures.
+
+Each step needs the user's go-ahead: it writes to shared staging.
+
+## 6. Order
+
+1. B0–B2 and B4 now. Send A1–A8 to the QSphere team (A1 first).
+2. B3 and B5, then the first staging run (section 5).
+3. Switch the A2/A3/A5/A6 workarounds off as QSphere ships each one.
 
 ## Not in scope
 
-Defects raised from O1 (QSphere's defect route needs a person's login), saving Maestro flows as QSphere
-automation, uploading video (O1 makes none today), and production runs.
+Defects raised from O1 (no MCP tool creates one), saving Maestro flows as QSphere automation, uploading video
+(O1 makes none today), and production runs.
