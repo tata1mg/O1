@@ -322,8 +322,10 @@ screenshot link; a property value is capped at 255 characters, Kiwi's column siz
 ## QSphere contract
 
 QSphere (the TCMS) runs this workflow on a person's computer through its worker
-(`worker/qsworker/testagent.py`). **O1 never calls QSphere.** The worker starts O1's own command lines and reads
-the files they write. It only offers O1 jobs on a checkout at its pinned commit (`PINNED_COMMIT = "ca93036"`), so
+(`worker/qsworker/testagent.py`). **In a run the worker starts, O1 never calls QSphere** (`O1_LAUNCHER=qsphere`
+forces the JSON store). The worker starts O1's own command lines and reads the files they write. This is apart
+from `testing.storage=qsphere`, where a person runs O1 themselves and O1 uploads cases and records results in
+QSphere over `/worker/import/cases` and QSphere's MCP execution tools (`store/qsphere.py`). It only offers O1 jobs on a checkout at its pinned commit (`PINNED_COMMIT = "ca93036"`), so
 a change here reaches QSphere only after it merges to `main` *and* QSphere bumps that pin.
 
 `tests/testing/test_qsphere_contract.py` checks every item below against O1's real parsers, store and stages,

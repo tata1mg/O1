@@ -7,6 +7,17 @@ versions match `.claude-plugin/plugin.json`.
 
 ### Added
 
+- **test-agent: run approved QSphere cases from the terminal (way 1, flow 2).** With `testing.storage=qsphere`,
+  `/test-agent:test`, `/test-agent:execute` and Axon `/test` read the requirement's approved cases back from
+  QSphere and run them (backend, web, ui-agent, Android). Each stage run is one QSphere execution: a result per
+  case, its evidence on the result, closed at the end. Uses QSphere's MCP tools `get_requirement_cases`,
+  `create_execution`, `post_case_result`, `upload_evidence` (the raw `/mcp/evidence` route above 5 MB) and
+  `finish_execution`, with the same agent token. `execute --feature <requirement>` needs no earlier run;
+  `--lookup` lists the service's requirements; `status --kiwi` counts QSphere's review. Worked around until
+  QSphere adds them (asks A1–A9 in `PLAN-qsphere-execute.md`): ERROR is recorded blocked ("harness error: …"); a
+  comment joins the result's output while the execution is open; no evidence link yet; an approved case whose
+  steps QSphere moved into a reusable step is not run and is listed among the skipped.
+
 - **Agent cards in Axon.** Each headless agent of a `/rfc` run is a card above the editor: state, calls, time,
   its last action, or the files it wrote when done. `/rfc agents [agent | run folder]` (or `alt+a`) opens every
   agent's whole log fullscreen: a sidebar of agents, the selected one's tool calls and thoughts, live while it
@@ -18,8 +29,7 @@ versions match `.claude-plugin/plugin.json`.
 - **test-agent: cases to QSphere for review (`testing.storage=qsphere`).** `/test-agent:test` can upload the
   generated suite to QSphere as drafts, under a service and a requirement named after the feature, through
   QSphere's `/worker/import/cases` with an agent token kept in `~/.config/rfc-agent/qsphere.token`. Set up with
-  `preflight setup-qsphere`; `preflight check` probes the token, QSphere and the service. Generation only:
-  execution and reading the review back stay with QSphere.
+  `preflight setup-qsphere`; `preflight check` probes the token, QSphere and the service.
 
 ### Fixed
 
@@ -31,10 +41,8 @@ versions match `.claude-plugin/plugin.json`.
 
 ### Changed
 
-- **test-agent: groundwork for running QSphere cases from the terminal.** QSphere cases map back to O1 cases;
-  a store may set its own evidence size limit; executing stages close their run on stores that keep runs open;
-  preflight says whether a QSphere server has the execution routes yet. No QSphere execution call is made
-  until QSphere has those routes (`PLAN-qsphere-execute.md`).
+- **test-agent: QSphere upload keeps up to 15 tags per case** (QSphere's limit since 3edb403; it was 8).
+- **test-agent: preflight's `qsphere_execute` row** checks QSphere's MCP tool list for the five execution tools.
 - **test-agent: QSphere contract fixes (F1, F3, F4).** `execute` takes `--set NAME=VALUE` and passes it to every
   harness launch (the harness checks the name), so QSphere's web run parses. A process QSphere started
   (`O1_LAUNCHER=qsphere`) always uses the JSON case store, whatever `config.json` says, so a QSphere run never

@@ -226,6 +226,12 @@ test-agent@rfc-agent-marketplace`. Four commands (src/workflows/testing/README.m
 - `/test-agent:evaluate` scores a suite against the rubric and the 14 compliance checks, on demand.
 - `/test-agent:convert-flows` turns Android agent passes into validated Maestro flows (Claude Code only).
 
+The case store is Kiwi or QSphere (`testing.storage=qsphere`, set up with `preflight setup-qsphere`). With
+QSphere the suite goes up as drafts, people approve cases there, and the same commands run the approved ones and
+record each result and its evidence (response JSON, screenshots, logs) in one QSphere execution, over QSphere's
+MCP execution tools. `execute --feature <requirement>` runs a QSphere requirement with no earlier run. What
+QSphere does not do yet, and how O1 works around it, is in `PLAN-qsphere-execute.md`.
+
 Then `/rfc-agent:setup` once, and `/rfc-agent:rfc --prd <url>` per RFC (deliverables land in
 `$RUNS_ROOT/<jira-key-or-slug>-<timestamp>/`, default `~/rfc-runs/`; continue a stopped run with
 `/rfc-agent:rfc --run-dir <folder>`). `/rfc-agent:doctor` preflights
