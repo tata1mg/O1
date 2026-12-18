@@ -1,0 +1,19 @@
+PLAN-qsphere-execute.md
+  s_ccd84a4d5157e1::t_c6e96980478fd0 3-13,19-20,25,27-31,33-35,37-39,41,43,45-51,53,55,57-67,71,73-81,83,87-91,94-108,110-112,116-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a91208e0d25b90683897c258aa5ee63f0537fbe5",
+  "prompts": {},
+  "sessions": {
+    "s_ccd84a4d5157e1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "02f86655-990d-4209-9ea3-d841ce094fbe",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Prabhashish S.Wasu <prabhashish.wasu@1mg.com>"
+    }
+  }
+}
