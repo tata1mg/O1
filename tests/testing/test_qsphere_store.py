@@ -222,6 +222,7 @@ class FakeQSphere(http.server.BaseHTTPRequestHandler):
 def qsphere():
     FakeQSphere.cases, FakeQSphere.requirements, FakeQSphere.requests = {}, set(), []
     FakeQSphere.executions = {}
+    FakeQSphere.services = [{"id": "11111111-2222-3333-4444-555555555555", "name": SERVICE}]
     FakeQSphere.routes = ("/worker/import/cases", "/mcp")
     FakeQSphere.tools = ("list_services", "list_requirements", "get_requirement_cases", "create_execution",
                          "post_case_result", "upload_evidence", "finish_execution")
@@ -911,3 +912,47 @@ def test_a_failed_web_case_is_recorded_with_its_screenshot_and_why(qsphere, ctx_
     (evidence,) = fake.executions[run.run_id]["evidence"]
     assert evidence["kind"] == "screenshot" and evidence["filename"].startswith(f"screenshot-{run.attached[0]}")
     assert fake.executions[run.run_id]["done"]
+
+
+# ---- which service: asked per run, the configured one as the default -------------------------------------------
+
+
+class _Ctx:
+    """A context whose flags say where each value came from, as the harness's do."""
+
+    def __init__(self, run_dir: Path, values: dict, cli: set = frozenset()):
+        from types import SimpleNamespace
+
+        self.run_dir, self._values = run_dir, values
+        self.flags = SimpleNamespace(explain=lambda name: SimpleNamespace(source="cli" if name in cli else "config"))
+
+    def flag(self, name, default=None):
+        return self._values.get(name, default)
+
+
+def test_a_run_keeps_the_service_its_cases_went_to_unless_one_is_given(tmp_path):
+    from workflows.testing.store import qsphere_service
+
+    values = {"testing.qsphere_service": "Configured"}
+    assert qsphere_service(_Ctx(tmp_path, values)) == "Configured"                    # nothing uploaded yet
+    write_json(tmp_path / "qa" / "store.json", {"backend": "qsphere", "service": "Chosen"})
+    assert qsphere_service(_Ctx(tmp_path, values)) == "Chosen"                        # later stages, status
+    assert qsphere_service(_Ctx(tmp_path, values, cli={"testing.qsphere_service"})) == "Configured"
+    write_json(tmp_path / "qa" / "store.json", {"backend": "kiwi", "service": "Chosen"})
+    assert qsphere_service(_Ctx(tmp_path, values)) == "Configured"
+
+
+def test_the_service_question_lists_qspheres_services_default_first(qsphere, tmp_path):
+    url, fake = qsphere
+    fake.services = [{"id": "s-1", "name": "Pharmacy"}, {"id": "s-2", "name": SERVICE}, {"id": "s-3", "name": "Hospital"}]
+    token_file = tmp_path / "qsphere.token"
+    token_file.write_text(TOKEN)
+    os.chmod(token_file, 0o600)
+    found = preflight.qsphere_services(qflags(url, token_file))
+    assert found["error"] == "" and found["default"] == SERVICE and found["default_from"] == "config"
+    assert found["services"] == [SERVICE, "Hospital", "Pharmacy"]
+    run = tmp_path / "run"
+    write_json(run / "qa" / "store.json", {"backend": "qsphere", "service": "Pharmacy"})
+    again = preflight.qsphere_services(qflags(url, token_file), run)
+    assert again["default"] == "Pharmacy" and again["default_from"] == "this run" and again["services"][0] == "Pharmacy"
+    assert preflight.qsphere_services({"testing.storage": "kiwi"})["error"]

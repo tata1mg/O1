@@ -21,6 +21,8 @@ Execute cases for: `$ARGUMENTS`
    creates a run folder for it, and every kind can run (backend, web, ui-agent, android), not only ui-agent.
    Only approved cases run; an approved case whose steps QSphere moved into a reusable step is not run and is
    listed among the run's skipped (QSphere does not return those steps yet). There is no run link: name the service and requirement.
+   The service is the one the run's cases were uploaded to, else `testing.qsphere_service` from config.json (the
+   default); to read a requirement in another service, add `--set testing.qsphere_service=<name>`.
 
 1b. **Plain words.** When `$ARGUMENTS` is empty or starts with a kind (`web`, `backend`, `ui-agent`, `all`) or
    a `--flag`, skip this step: flags work as before. Otherwise it is a request in words. Run

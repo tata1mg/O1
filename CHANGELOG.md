@@ -7,6 +7,11 @@ versions match `.claude-plugin/plugin.json`.
 
 ### Added
 
+- **test-agent: `/test-agent:test` and Axon `/test` ask which QSphere service** the cases go to, with the
+  configured one (or the one this run's cases are already in) as the default. `preflight qsphere-services` lists
+  them (read-only). A run keeps its service for later stages, status and resumes; `--set
+  testing.qsphere_service=` overrides it.
+
 - **test-agent: run approved QSphere cases from the terminal (way 1, flow 2).** With `testing.storage=qsphere`,
   `/test-agent:test`, `/test-agent:execute` and Axon `/test` read the requirement's approved cases back from
   QSphere and run them (backend, web, ui-agent, Android). Each stage run is one QSphere execution: a result per

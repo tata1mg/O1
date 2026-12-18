@@ -380,6 +380,11 @@ class QSphereCaseStore:
         names = {str(t.get("name")) for t in listed if isinstance(t, dict)}
         return all(tool in names for tool in self.EXECUTION_TOOLS)
 
+    def services(self) -> list[str]:
+        """Every QSphere service's name (`list_services`, read-only): what a run can file its cases under."""
+        rows = self._mcp("list_services", {})
+        return [str(s.get("name") or "").strip() for s in rows if isinstance(s, dict)] if isinstance(rows, list) else []
+
     def health(self) -> dict:
         """Token, reachability and the service through the read-only `list_services`; `execute` says whether the
         flow 2 tools are there."""

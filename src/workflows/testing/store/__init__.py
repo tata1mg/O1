@@ -171,6 +171,32 @@ def finish_run(store, run_id: str) -> str:
     return ""
 
 
+def qsphere_service(ctx) -> str:
+    """The QSphere service a run's cases go to and are read from: `--set testing.qsphere_service=` when given on
+    this command line; else the one the run's cases were already uploaded to (`qa/store.json`), so a later stage,
+    resume or status reads the same service whatever config.json says now; else config.json's (the default)."""
+    configured = str(ctx.flag("testing.qsphere_service", "") or "")
+    explain = getattr(getattr(ctx, "flags", None), "explain", None)
+    if callable(explain):
+        try:
+            if explain("testing.qsphere_service").source == "cli":
+                return configured
+        except Exception:  # an unknown flag or a hand-built context: fall through to the run's own
+            pass
+    run_dir = getattr(ctx, "run_dir", None)
+    if run_dir is not None:
+        import json
+        from pathlib import Path
+
+        try:
+            done = json.loads((Path(run_dir) / "qa" / "store.json").read_text())
+        except (OSError, ValueError):
+            done = {}
+        if isinstance(done, dict) and done.get("backend") == "qsphere" and str(done.get("service") or "").strip():
+            return str(done["service"]).strip()
+    return configured
+
+
 def get_store(ctx) -> CaseStore:
     """Resolve the backend from flag `testing.storage`. Kiwi's deps are imported only if chosen.
 
@@ -210,7 +236,7 @@ def get_store(ctx) -> CaseStore:
 
         return QSphereCaseStore(url=str(ctx.flag("testing.qsphere_url", "") or ""),
                                 token=read_token(str(ctx.flag("testing.qsphere_auth_file", "") or "")),
-                                service=str(ctx.flag("testing.qsphere_service", "") or ""),
+                                service=qsphere_service(ctx),
                                 source=str(ctx.flag("testing.qsphere_source", "test-agent") or "test-agent"),
                                 upload_status=upload_status)
     raise ValueError(f"unknown testing.storage {backend!r}; known: json, kiwi, qsphere")

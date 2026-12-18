@@ -281,6 +281,34 @@ def check_qsphere(flags, *, network: bool = True) -> list[dict]:
                          kind="setup" if known else "error")]
 
 
+def qsphere_services(flags, run_dir: Path | None = None) -> dict:
+    """{default, default_from, services, error} for the question "which QSphere service?". The default is the
+    service the run's cases already went to (`run_dir`), else `testing.qsphere_service` from config.json; it comes
+    first in `services`. Read-only (`list_services`). `error` when QSphere is not the store, not set up, or did not
+    answer."""
+    from .store import qsphere_service
+
+    out = {"default": "", "default_from": "", "services": [], "error": ""}
+    if flags.get("testing.storage") != "qsphere":
+        out["error"] = f"testing.storage is {flags.get('testing.storage')!r}, not qsphere"
+        return out
+    ctx = _FlagCtx(flags, run_dir or Path.cwd())
+    configured = str(flags.get("testing.qsphere_service") or "")
+    out["default"] = qsphere_service(ctx) if run_dir else configured
+    out["default_from"] = "this run" if run_dir and out["default"] != configured else "config" if configured else ""
+    try:
+        names = store_for(flags, run_dir or Path.cwd()).services()
+    except Exception as exc:  # report, never raise: the command turns this into a message
+        out["error"] = f"{type(exc).__name__}: {exc}"
+        return out
+    wanted = out["default"].lower()
+    first = [n for n in names if n.lower() == wanted]
+    out["services"] = first + sorted((n for n in names if n.lower() != wanted), key=str.lower)
+    if out["default"] and not first:
+        out["default_missing"] = True  # configured, but QSphere has no service of that name
+    return out
+
+
 def check_langfuse() -> list[dict]:
     from rfc_agent import observe
 
@@ -792,6 +820,9 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--service", required=True, help="the QSphere service the cases are filed under")
     q.add_argument("--source", help="the source QSphere files them under (default test-agent, as QSphere's own worker)")
     q.add_argument("--auth-file", help="where the token is kept (default ~/.config/rfc-agent/qsphere.token)")
+    qs = sub.add_parser("qsphere-services", help="QSphere's services and the configured default (read-only)")
+    qs.add_argument("--run-dir", default="", help="a run whose cases already went to a service: that one is the default")
+    qs.add_argument("--json", action="store_true")
     s = sub.add_parser("setup-kiwi")
     s.add_argument("--kiwi-web", required=True)
     s.add_argument("--product-prefix", required=True)
@@ -847,6 +878,13 @@ def main(argv: list[str] | None = None) -> int:
                           allowed=QSPHERE_SETTINGS, default_storage=False)
         print(f"wrote TESTING QSphere settings to {path} (no token: put it in the token file yourself, chmod 600)")
         return 0
+    if args.cmd == "qsphere-services":
+        found = qsphere_services(resolved_flags(load_config()), Path(args.run_dir).expanduser() if args.run_dir
+                                 else None)
+        print(json.dumps(found, indent=2) if args.json else
+              found["error"] or "\n".join(f"{n}{' (default)' if n == found['default'] else ''}"
+                                          for n in found["services"]))
+        return 0 if not found["error"] else 1
     if args.cmd == "setup-kiwi":
         path = setup_kiwi({"storage": "kiwi", "kiwi_web": args.kiwi_web, "product_prefix": args.product_prefix,
                            "kiwi_user": args.kiwi_user, "kiwi_url": args.kiwi_url,
