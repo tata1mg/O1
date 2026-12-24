@@ -821,7 +821,8 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--source", help="the source QSphere files them under (default test-agent, as QSphere's own worker)")
     q.add_argument("--auth-file", help="where the token is kept (default ~/.config/rfc-agent/qsphere.token)")
     qs = sub.add_parser("qsphere-services", help="QSphere's services and the configured default (read-only)")
-    qs.add_argument("--run-dir", default="", help="a run whose cases already went to a service: that one is the default")
+    qs.add_argument("--run-dir", default="",
+                    help="a run whose cases already went to a service: that one is the default")
     qs.add_argument("--json", action="store_true")
     s = sub.add_parser("setup-kiwi")
     s.add_argument("--kiwi-web", required=True)

@@ -18,7 +18,8 @@ cases back, `create_execution` opens one execution per feature + env + build, `p
 `finish_execution` closes it. What QSphere does not do yet is worked around here and listed in
 PLAN-qsphere-execute.md (asks A1-A9): no error status (ERROR is `blocked`, "harness error: ..."), no comment on a
 result (the comment joins the result's output while the execution is open), no link the UI opens (attachment_url
-is ""), and steps moved into a reusable step come back only as a reference (such a case is INCOMPLETE: never run, listed among a run's skipped).
+is ""), and steps moved into a reusable step come back only as a reference (such a case is INCOMPLETE: never run,
+listed among a run's skipped).
 
 The token is read from `O1_QSPHERE_TOKEN`, else from `testing.qsphere_auth_file` (chmod 600). Never from
 config.json, never logged. A run QSphere's own worker started (`O1_LAUNCHER=qsphere`) never gets this store:
@@ -27,16 +28,16 @@ config.json, never logged. A run QSphere's own worker started (`O1_LAUNCHER=qsph
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
 import stat
-import base64
 import threading
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from ..schema import TYPE_CODES, render_text
@@ -431,7 +432,9 @@ class QSphereCaseStore:
 
     def _cases(self, feature: str, *, status: str | None = None,
                tags: tuple[str, ...] = ()) -> tuple[list[Case], dict[str, str]]:
-        """-> (cases, {O1 id: QSphere id}). The requirement's cases that O1 can name (they carry an O1 id as `external_id`). Rejected cases are not
+        """-> (cases, {O1 id: QSphere id}).
+
+        The requirement's cases that O1 can name (they carry an O1 id as `external_id`). Rejected cases are not
         returned (QSphere leaves them out). An approved case whose steps QSphere moved into a reusable step reads
         back INCOMPLETE, never CONFIRMED: QSphere returns only a reference to those steps (ask A1), and running the
         rest of the case would test something else."""
@@ -527,7 +530,7 @@ class QSphereCaseStore:
             lines = [f"O1 status: {status}"]
             lines += [f"{k}: {v}" for k, v in (props or {}).items() if v not in (None, "")]
             if finished_at is not None:
-                stamp = finished_at if finished_at.tzinfo else finished_at.replace(tzinfo=timezone.utc)
+                stamp = finished_at if finished_at.tzinfo else finished_at.replace(tzinfo=UTC)
                 lines.append(f"finished_at: {stamp.isoformat(timespec='seconds')}")
             fields: dict = {"status": RESULT_STATUS[status],
                             "output": ("\n".join(lines) + (f"\n\n{detail}" if detail else ""))[:MAX_OUTPUT]}

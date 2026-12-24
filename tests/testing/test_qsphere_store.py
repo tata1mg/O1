@@ -181,7 +181,8 @@ class FakeQSphere(http.server.BaseHTTPRequestHandler):
             if body.get("method") != "tools/call":
                 return self._reply(200, {"jsonrpc": "2.0", "id": ident, "error": {"code": -32601}})
             try:
-                text, error = json.dumps(self._tool(body["params"]["name"], body["params"].get("arguments") or {})), False
+                answer = self._tool(body["params"]["name"], body["params"].get("arguments") or {})
+                text, error = json.dumps(answer), False
             except ValueError as exc:
                 text, error = str(exc), True
             return self._reply(200, {"jsonrpc": "2.0", "id": ident,
@@ -412,7 +413,7 @@ def test_preflight_names_a_refused_token(qsphere, tmp_path):
 def test_a_token_file_others_can_read_is_a_warning(qsphere, tmp_path):
     token_file = tmp_path / "qsphere.token"
     token_file.write_text(TOKEN)
-    os.chmod(token_file, 0o644)
+    token_file.chmod(0o644)  # a fake token, readable by others on purpose: preflight must notice
     assert rows(preflight.check_store(qflags(qsphere[0], token_file)))["qsphere_token"]["level"] == "warn"
 
 
@@ -944,7 +945,8 @@ def test_a_run_keeps_the_service_its_cases_went_to_unless_one_is_given(tmp_path)
 
 def test_the_service_question_lists_qspheres_services_default_first(qsphere, tmp_path):
     url, fake = qsphere
-    fake.services = [{"id": "s-1", "name": "Pharmacy"}, {"id": "s-2", "name": SERVICE}, {"id": "s-3", "name": "Hospital"}]
+    fake.services = [{"id": "s-1", "name": "Pharmacy"}, {"id": "s-2", "name": SERVICE},
+                     {"id": "s-3", "name": "Hospital"}]
     token_file = tmp_path / "qsphere.token"
     token_file.write_text(TOKEN)
     os.chmod(token_file, 0o600)
