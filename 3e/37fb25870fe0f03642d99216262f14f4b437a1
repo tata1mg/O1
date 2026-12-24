@@ -1,0 +1,113 @@
+tests/testing/fixtures/prompts/generate_cases.rfc_bare.txt
+  s_6a8d8d0dd9060a::t_20c6c259470d8d 39-44
+  s_6a8d8d0dd9060a::t_cc8ad3187ea7f7 23-26,28,34-38,51,57-58
+  s_6a8d8d0dd9060a::t_bbcfe6bf39da16 45
+src/workflows/testing/stages/derive_spec/__init__.py
+  s_6a8d8d0dd9060a::t_938de5a2cf0e90 54-55
+  s_6a8d8d0dd9060a::t_351bc9b3d003f0 11,13-15,22-32,40-47
+src/workflows/testing/schema.py
+  s_6a8d8d0dd9060a::t_f1e922f8bf282b 269-272
+  s_6a8d8d0dd9060a::t_577584f7445b48 59-62,289-290
+  s_6a8d8d0dd9060a::t_a7805b046d3105 41-44,58,265-268,273-288,291-294
+src/workflows/testing/progress.py
+  s_6a8d8d0dd9060a::t_20c6c259470d8d 188-189,226
+src/workflows/testing/personas.py
+  s_6a8d8d0dd9060a::t_a7805b046d3105 1-107
+tests/testing/fixtures/prompts/generate_cases.rfc_contract_plan.txt
+  s_6a8d8d0dd9060a::t_20c6c259470d8d 47-52
+  s_6a8d8d0dd9060a::t_cc8ad3187ea7f7 22-24,31-34,36,42-46,59,65-66
+  s_6a8d8d0dd9060a::t_bbcfe6bf39da16 53
+src/workflows/testing/store/kiwi.py
+  s_6a8d8d0dd9060a::t_f1e922f8bf282b 106
+  s_6a8d8d0dd9060a::t_e0b21f730f15e7 42
+src/workflows/testing/__init__.py
+  s_6a8d8d0dd9060a::t_351bc9b3d003f0 137-138
+  s_6a8d8d0dd9060a::t_d7fa0a7b516154 192-193
+tests/testing/test_generate_from_text.py
+  s_6a8d8d0dd9060a::t_cc8ad3187ea7f7 152-153
+tests/testing/fixtures/cases.sample.json
+  s_6a8d8d0dd9060a::t_e0b21f730f15e7 17-19,36-38,55-56,73-75,92-93,110-111,128-129,146-147,164-165,182-184,201-203,220-221,238-239,256-257
+src/workflows/testing/store/qsphere.py
+  s_6a8d8d0dd9060a::t_a7805b046d3105 151
+  s_6a8d8d0dd9060a::t_351bc9b3d003f0 43
+src/workflows/testing/stages/execute_be/__init__.py
+  s_6a8d8d0dd9060a::t_938de5a2cf0e90 74-75
+  s_6a8d8d0dd9060a::t_351bc9b3d003f0 27,30,35-50,69-71,77-78,83-84,111,114,147-166,168,170-182
+src/workflows/testing/execute.py
+  s_6a8d8d0dd9060a::t_351bc9b3d003f0 121,151-153,172-174,547-548,657
+tests/testing/test_pipeline.py
+  s_6a8d8d0dd9060a::t_16a1b84c62d19f 16,75,264,289,327
+src/workflows/testing/prereqs.py
+  s_6a8d8d0dd9060a::t_86f234335908b2 252-253,310,317-338,341-348
+  s_6a8d8d0dd9060a::t_938de5a2cf0e90 339-340
+  s_6a8d8d0dd9060a::t_01160fd2aa53ad 349-350
+src/workflows/testing/README.md
+  s_6a8d8d0dd9060a::t_a95ea7e7fc489b 400-402
+src/workflows/testing/skills/qa-test-case-generator/SKILL.md
+  s_6a8d8d0dd9060a::t_577584f7445b48 16-18,100,136-139,153-156,232-238,252-253,272-288,293,295-302,314-339
+  s_6a8d8d0dd9060a::t_7cb507378e9780 420,433-434,437-439,448-469,476,482
+  s_6a8d8d0dd9060a::t_8ecb93f7255451 423-425
+  s_6a8d8d0dd9060a::t_b972d71d906d1b 340
+src/workflows/testing/stages/generate_cases/__init__.py
+  s_6a8d8d0dd9060a::t_577584f7445b48 22-23,91-93,120-123,127,133-137,150,156-157,253,256-257,261-274,279,281,287,291-292
+  s_6a8d8d0dd9060a::t_8ecb93f7255451 138-143,192-220,222-225,232-246,250
+  s_6a8d8d0dd9060a::t_20c6c259470d8d 20,221,226-231
+  s_6a8d8d0dd9060a::t_bbcfe6bf39da16 144
+src/workflows/testing/suite_rules.py
+  s_6a8d8d0dd9060a::t_577584f7445b48 1-17,20-21,24-161
+  s_6a8d8d0dd9060a::t_d7fa0a7b516154 18-19,22-23
+tests/testing/test_unattended_cases.py
+  s_6a8d8d0dd9060a::t_86f234335908b2 1-56,59-320
+  s_6a8d8d0dd9060a::t_f73df6f1605958 369-381
+  s_6a8d8d0dd9060a::t_938de5a2cf0e90 57-58
+  s_6a8d8d0dd9060a::t_20c6c259470d8d 321-368
+tests/testing/conftest.py
+  s_6a8d8d0dd9060a::t_e0b21f730f15e7 26-29,55-59,107
+src/workflows/testing/stages/prerequisites/__init__.py
+  s_6a8d8d0dd9060a::t_86f234335908b2 135-137
+tests/testing/test_qsphere_smoke.py
+  s_6a8d8d0dd9060a::t_d7fa0a7b516154 28
+  s_6a8d8d0dd9060a::t_16a1b84c62d19f 110-111
+tests/testing/test_qsphere_contract.py
+  s_6a8d8d0dd9060a::t_16a1b84c62d19f 275-276,278-279
+src/workflows/testing/check_suite.py
+  s_6a8d8d0dd9060a::t_577584f7445b48 36-37
+  s_6a8d8d0dd9060a::t_8ecb93f7255451 28,33-34
+  s_6a8d8d0dd9060a::t_bbcfe6bf39da16 35
+  s_6a8d8d0dd9060a::t_85d9a49ecd8c4f 9
+src/workflows/testing/route_map.py
+  s_6a8d8d0dd9060a::t_351bc9b3d003f0 42-44,52
+src/workflows/testing/flags.py
+  s_6a8d8d0dd9060a::t_f73df6f1605958 136-137
+tests/testing/test_schema.py
+  s_6a8d8d0dd9060a::t_86f234335908b2 166
+src/workflows/testing/be_spec.py
+  s_6a8d8d0dd9060a::t_a7805b046d3105 27-28,57-61,78,98-109,174,243-314,322-323,326-332,334-350,352-353,360-363,365,371-372,402-403,412-428,433-442,451-454
+  s_6a8d8d0dd9060a::t_351bc9b3d003f0 379-400
+  s_6a8d8d0dd9060a::t_938de5a2cf0e90 408-409
+tests/testing/test_execute_be_stage.py
+  s_6a8d8d0dd9060a::t_16a1b84c62d19f 72,76,168,237
+tests/testing/test_qsphere_store.py
+  s_6a8d8d0dd9060a::t_86f234335908b2 840-842
+src/workflows/testing/be_execute.py
+  s_6a8d8d0dd9060a::t_f1e922f8bf282b 235-239
+  s_6a8d8d0dd9060a::t_351bc9b3d003f0 73-81,83-85,87-97,103,105,110-142,144,148,151-157,159,161,171,178-223,228-232,247,284-285,294-295,301-302,314-318,327-347,356-357
+src/workflows/testing/xlsx.py
+  s_6a8d8d0dd9060a::t_310cd4ec0d12b5 52-57,119-120,253-257
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3e37fb25870fe0f03642d99216262f14f4b437a1",
+  "prompts": {},
+  "sessions": {
+    "s_6a8d8d0dd9060a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "adb478ab-056e-4de7-ba4d-8232461ec687",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Prabhashish S.Wasu <prabhashish.wasu@1mg.com>"
+    }
+  }
+}
