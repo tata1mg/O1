@@ -29,6 +29,35 @@ check("parseEvent rearm", m.parseEvent("WATCH rearm --from 1234").offset === 123
 const tri = m.triageChecks([{ id: "kiwi", level: "fail", msg: "unreachable" }, { id: "rfc", level: "fail", msg: "no rfc" }, { id: "x", level: "warn", msg: "w" }]);
 check("triageChecks", tri.kiwiDown && tri.stop.length === 1 && tri.warnings.length === 1 && !tri.kiwiSetup, tri);
 check("triageChecks json storage", m.triageChecks([{ id: "kiwi", level: "fail", msg: "testing.storage is 'json'" }]).kiwiSetup);
+{ // testing.storage=qsphere: its rows are triaged; the handoff says where the drafts are, and offers execution only when
+  // QSphere answers with the cases (its MCP execution tools); otherwise approved cases run from QSphere itself
+  const q = m.triageChecks([{ id: "qsphere_conf", level: "fail", msg: "x" }, { id: "qsphere_token", level: "fail", msg: "no token" },
+    { id: "qsphere", level: "fail", msg: "HTTP 401" }]);
+  check("triageChecks qsphere", q.qsphereSetup && q.qsphereToken?.msg === "no token" && q.qsphereDown?.msg === "HTTP 401" && !q.stop.length, q);
+  const store = { backend: "qsphere", total: 3, created: 3, updated: 0, protected: 1, service: "Labs Cart", requirement: "LABSCART" };
+  const old = m.handoffText({ run_dir: "/r", cases: { total: 3 }, store, kiwi: { error: "QSphere refused get_requirement_cases" } });
+  check("handoffText qsphere without the execution tools", old.includes("In QSphere: 3 cases as drafts in service Labs Cart, requirement LABSCART") &&
+    old.includes("1 were already reviewed") && !old.includes("Kiwi") && old.includes("Run button"), old);
+  const now = m.handoffText({ run_dir: "/r", cases: { total: 3 }, store, kiwi: { by_status: {}, incomplete: 1 } });
+  check("handoffText qsphere with the execution tools", now.includes("Only approved cases run") && now.includes("one QSphere execution") &&
+    now.includes("1 approved cases had steps moved") && now.includes("not run") && !now.includes("Run button") && !now.includes("Kiwi"), now);
+}
+{ // the QSphere service is asked per run: the default (config.json's, or this run's) first, then others, then type one
+  const ch = m.serviceChoices({ default: "Labs Cart", default_from: "config", services: ["Labs Cart", "Hospital", "Pharmacy", "Platform", "Test-demo"] });
+  check("serviceChoices", ch.options[0] === "Labs Cart (default, from config.json)" && ch.options.length === 5 &&
+    ch.options.at(-1) === m.OTHER_SERVICE && ch.question.endsWith("Default: Labs Cart"), ch);
+  check("serviceFromAnswer default", m.serviceFromAnswer(ch.options[0], ch) === "Labs Cart");
+  check("serviceFromAnswer typed", m.serviceFromAnswer("test-demo", ch) === "Test-demo" && m.serviceFromAnswer("Nope", ch) === "");
+  const missing = m.serviceChoices({ default: "Gone", default_missing: true, services: ["Hospital"] });
+  check("serviceChoices missing default", missing.options[0] === "Hospital" && !missing.question.includes("Default"), missing);
+  const run = m.serviceChoices({ default: "Pharmacy", default_from: "this run", services: ["Pharmacy"] });
+  check("serviceChoices this run", run.options[0] === "Pharmacy (default, this run's cases are already there)", run);
+  const gen = m.harnessCmd("generate", { feature: "F", runDir: "/r", service: "Hospital" });
+  check("harnessCmd generate service", gen.join(" ").includes("--set testing.qsphere_service=Hospital"), gen.join(" "));
+  const store = m.harnessCmd("store", { feature: "F", runDir: "/r", service: "Hospital" });
+  check("harnessCmd store service", store.join(" ").includes("--set testing.qsphere_service=Hospital"), store.join(" "));
+  check("harnessCmd no service", !m.harnessCmd("store", { feature: "F", runDir: "/r" }).join(" ").includes("qsphere_service"));
+}
 const web = m.harnessCmd("web", { feature: "F", runDir: "/r", rfcRunDir: "/d", env: "e", build: "b", baseUrl: "https://u", uiLogin: "/l", headed: true, engine: ["--engine", "axon"] });
 check("harnessCmd web", web.join(" ") === "harness run testing --feature F --run-dir /r --rfc-run-dir /d --env e --build b --no-interactive " +
   "--stages derive_ui,execute_web --enable testing.execute_web --base-url https://u --ui-login /l --enable testing.ui_headed --engine axon", web.join(" "));

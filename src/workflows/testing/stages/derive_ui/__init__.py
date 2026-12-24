@@ -107,9 +107,46 @@ def _build_prompt(ctx: RunContext) -> str:
     return "\n".join(lines) + guidance_note(ctx, "derive_ui")
 
 
+#: Why derive_ui writes no test for a web case of a suite generated without an RFC (O1-8): there is no front-end
+#: snapshot to cite locators from, so the case is the browser agent's.
+NO_RFC_REASON = ("generated without an RFC: there is no front-end source to cite locators from, so this case runs "
+                 "through the browser agent (`execute ui-agent`), or set testing.ui_source_roots to write a test")
+ROUTED_TO = "ui-agent"
+
+
+def _route_to_agent(stage: Stage, ctx: RunContext) -> StageResult | None:
+    """A no-RFC suite with no `testing.ui_source_roots`: skip every CONFIRMED web case with a stated reason instead
+    of failing on "no front-end source". None for every other run, which goes on exactly as before."""
+    from rfc_agent import decisions
+
+    from ..sources import no_rfc
+
+    inv = read_json(ctx.path("qa/sources.json"), {}) or {}
+    if not no_rfc(inv) or str(ctx.flag("testing.ui_source_roots", "") or "").strip():
+        return None
+    only = only_cases(ctx)
+    cases = [{"extid": c.extid, "summary": c.summary, "text": c.text}
+             for c in get_store(ctx).list_cases(feature_of(ctx), status="CONFIRMED", tags=WEB_TAGS)
+             if not only or c.extid in only]
+    ctx.path(ui_web.UI_DIR).mkdir(parents=True, exist_ok=True)
+    write_json(ctx.path(CASES_OUT), cases)
+    write_json(ctx.path(ROOTS_OUT), [])
+    write_json(ctx.path(SETTINGS_OUT), {"login_required": False, "only": []})
+    write_json(ctx.path(PLAN_OUT), {"tests": [], "routed_to": ROUTED_TO,
+                                    "skipped": [{"extid": c["extid"], "reason": NO_RFC_REASON} for c in cases]})
+    for c in cases:
+        decisions.record(ctx, stage.name, "ui_case_not_automated", why=NO_RFC_REASON, extid=c["extid"],
+                         reason=NO_RFC_REASON)
+    return StageResult(final_text=f"{len(cases)} CONFIRMED web UI case(s) left to the browser agent: the suite has "
+                                  f"no RFC to take locators from", engine_desc="python")
+
+
 def _engine(stage: Stage, ctx: RunContext):
     from rfc_agent import decisions
 
+    routed = _route_to_agent(stage, ctx)
+    if routed is not None:
+        return routed
     problem = ui_web.runner_problem()
     if problem:
         from harness.contracts import EngineFailure
@@ -181,6 +218,11 @@ def _gate(ctx: RunContext) -> list[str]:
     if bad:
         return bad
     cases = read_json(ctx.path(CASES_OUT), []) or []
+    if plan.get("routed_to") == ROUTED_TO:  # no-RFC suite: every case skipped with a reason, nothing to load
+        skipped = {r.get("extid") for r in plan.get("skipped") or [] if isinstance(r, dict) and r.get("reason")}
+        missing = [c["extid"] for c in cases if c["extid"] not in skipped]
+        return ([f"{e}: neither tested nor skipped with a reason" for e in missing] +
+                (["plan.json routes cases to the agent but also lists tests"] if plan.get("tests") else []))
     if not cases:
         return [] if not (plan.get("tests") or plan.get("skipped")) else \
             ["plan.json lists cases but no CONFIRMED web UI case was selected"]

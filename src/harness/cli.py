@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -183,6 +184,41 @@ def resolve_flags(wf: Workflow | None, args: argparse.Namespace, cfg) -> flagmod
 # ---- run -------------------------------------------------------------------------------------------
 
 
+#: Arguments that mark a run as started by QSphere (O1-7). Read with getattr: a workflow that does not declare them
+#: simply never has them. The kernel knows only these generic names, never a workflow's vocabulary.
+QSPHERE_ID_ARGS = ("flow_id", "attempt_id", "qsphere_job")
+#: `O1_LAUNCHER` value QSphere's worker sets on every O1 process it starts.
+QSPHERE_LAUNCHER = "qsphere"
+
+
+def qsphere_launch(args: argparse.Namespace, env=None) -> str:
+    """Why this run counts as started by QSphere — "" when it does not. Such a run must be traced."""
+    env = os.environ if env is None else env
+    if env.get("O1_LAUNCHER") == QSPHERE_LAUNCHER:
+        return f"O1_LAUNCHER={QSPHERE_LAUNCHER}"
+    given = [f"--{a.replace('_', '-')}" for a in QSPHERE_ID_ARGS if getattr(args, a, None)]
+    return " ".join(given)
+
+
+def obs_required(flags: flagmod.Flags, args: argparse.Namespace, env=None) -> str:
+    """Why this run needs a Langfuse sink — "" when it does not.
+
+    The `obs_required` flag (the RFC workflow's default), or a run QSphere started (O1-7): QSphere's flow, attempt
+    and job ids exist to be found on the trace, so an untraced QSphere run would fail silently where it should
+    fail loudly. An explicit `--disable obs_required` on the command line still opts out.
+    """
+    if flags.get("obs_required"):
+        return "every run of this workflow must be traced"
+    why = qsphere_launch(args, env)
+    try:
+        explicit_off = flags.explain("obs_required").source == "cli"
+    except KeyError:
+        explicit_off = False
+    if why and not explicit_off:
+        return f"this run was started by QSphere ({why}) and must be traced"
+    return ""
+
+
 def run_workflow(name: str, args: argparse.Namespace, hooks: RunHooks | None = None,
                  parser: object | None = None) -> int:
     """Run one workflow. Returns an ExitCode; never calls sys.exit (so this stays embeddable).
@@ -206,10 +242,11 @@ def run_workflow(name: str, args: argparse.Namespace, hooks: RunHooks | None = N
     # cannot be evaluated, annotated or improved, so a missing sink halts before any spend. The RFC
     # workflow re-defaults `obs_required` to True; a workflow with no sink leaves it False.
     have_sink = bool(cfg is not None and cfg.get("LANGFUSE.PUBLIC_KEY") and cfg.get("LANGFUSE.SECRET_KEY"))
-    if flags.get("obs_required") and not have_sink:
+    need_sink = obs_required(flags, args)
+    if need_sink and not have_sink:
         from rfc_agent import config as _config
 
-        print(f"{PROG}: observability credentials missing — every run of this workflow must be traced. "
+        print(f"{PROG}: observability credentials missing — {need_sink}. "
               f"Fill LANGFUSE.PUBLIC_KEY and LANGFUSE.SECRET_KEY in "
               f"{getattr(_config, '_LOCAL', 'config.json')} (or export LANGFUSE_PUBLIC_KEY / "
               f"LANGFUSE_SECRET_KEY), then re-run. Nothing was spent. To run without a sink: "

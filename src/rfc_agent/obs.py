@@ -352,6 +352,10 @@ def _run_tags(ctx: RunContext, ident: dict) -> list[str]:
         tags.append(f"workflow:{wf}")
     if ident.get("workstream_source") == "jira" and ident.get("workstream_id"):
         tags.append(f"ticket:{ident['workstream_id']}")
+    with contextlib.suppress(Exception):  # QSphere's flow / attempt / job (O1-7): tags, never the session
+        from . import identity as _identity
+
+        tags.extend(_identity.qsphere_tags(ident))
     with contextlib.suppress(Exception):  # which engine the run starts on (engine_label); a resume may switch it
         from . import engine_label
 

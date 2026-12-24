@@ -7,14 +7,56 @@ versions match `.claude-plugin/plugin.json`.
 
 ### Added
 
+- **test-agent: `/test-agent:test` and Axon `/test` ask which QSphere service** the cases go to, with the
+  configured one (or the one this run's cases are already in) as the default. `preflight qsphere-services` lists
+  them (read-only). A run keeps its service for later stages, status and resumes; `--set
+  testing.qsphere_service=` overrides it.
+
+- **test-agent: run approved QSphere cases from the terminal (way 1, flow 2).** With `testing.storage=qsphere`,
+  `/test-agent:test`, `/test-agent:execute` and Axon `/test` read the requirement's approved cases back from
+  QSphere and run them (backend, web, ui-agent, Android). Each stage run is one QSphere execution: a result per
+  case, its evidence on the result, closed at the end. Uses QSphere's MCP tools `get_requirement_cases`,
+  `create_execution`, `post_case_result`, `upload_evidence` (the raw `/mcp/evidence` route above 5 MB) and
+  `finish_execution`, with the same agent token. `execute --feature <requirement>` needs no earlier run;
+  `--lookup` lists the service's requirements; `status --kiwi` counts QSphere's review. Worked around until
+  QSphere adds them (asks A1–A9 in `PLAN-qsphere-execute.md`): ERROR is recorded blocked ("harness error: …"); a
+  comment joins the result's output while the execution is open; no evidence link yet; an approved case whose
+  steps QSphere moved into a reusable step is not run and is listed among the skipped.
+
 - **Agent cards in Axon.** Each headless agent of a `/rfc` run is a card above the editor: state, calls, time,
   its last action, or the files it wrote when done. `/rfc agents [agent | run folder]` (or `alt+a`) opens every
   agent's whole log fullscreen: a sidebar of agents, the selected one's tool calls and thoughts, live while it
   runs, scrollable. A failed agent raises a notice. The `/rfc` messages in the conversation (started, finished,
   stopped, help, doctor) are styled. Reads the same `logs/agents/*.log` Claude Code's cards use.
 
+### Added
+
+- **test-agent: cases to QSphere for review (`testing.storage=qsphere`).** `/test-agent:test` can upload the
+  generated suite to QSphere as drafts, under a service and a requirement named after the feature, through
+  QSphere's `/worker/import/cases` with an agent token kept in `~/.config/rfc-agent/qsphere.token`. Set up with
+  `preflight setup-qsphere`; `preflight check` probes the token, QSphere and the service.
+
+### Fixed
+
+- **test-agent: a JSON-store run keeps the cases it already has.** A stage that attaches its `exec:ui` cases and
+  then its `exec:manual` ones (`--include-manual`) could not record the UI cases, because the second attach
+  replaced them. It now adds to the run, as Kiwi does.
+- **test-agent: QSphere upload keeps a multi-line request body inside its step**, so the case still parses after
+  it comes back from QSphere.
+
 ### Changed
 
+- **test-agent: QSphere upload keeps up to 15 tags per case** (QSphere's limit since 3edb403; it was 8).
+- **test-agent: preflight's `qsphere_execute` row** checks QSphere's MCP tool list for the five execution tools.
+- **test-agent: QSphere contract fixes (F1, F3, F4).** `execute` takes `--set NAME=VALUE` and passes it to every
+  harness launch (the harness checks the name), so QSphere's web run parses. A process QSphere started
+  (`O1_LAUNCHER=qsphere`) always uses the JSON case store, whatever `config.json` says, so a QSphere run never
+  reads or writes Kiwi. `config.json` keys may also be spelled flat (`"LANGFUSE.PUBLIC_KEY": …`); the nested form
+  wins. F2 stays open on purpose: memory notes are an rfc-agent feature, and the testing stages do not read them.
+- **test-agent: suites without an RFC.** `prerequisites` is skipped, with the reason in its outputs and no model
+  call, for a suite generated without an RFC: it reads the implementation plan, and without one it could only list
+  guesses. `status --json` adds `source` (origin, grounding, source kinds, Jira keys) and `cases.assumed` (cases
+  whose QA comment starts `ASSUMED:`).
 - **Mind1 code context.** Direct connections now use `MCP.mcpServers.mind1` at
   `https://mind1.1mg.com/mcp`. Axon still prefers its managed Mind1 gateway; `mind1-direct` explicitly
   selects HTTP. See [CONFIG.md](CONFIG.md#5-connections) for upgrading a direct connection.

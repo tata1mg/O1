@@ -41,10 +41,11 @@ from pathlib import Path
 from harness.contracts import EngineFailure, RunContext, Stage, StageResult
 
 from ... import ui_agent, ui_record
-from ...store import get_store
+from ...store import finish_run, get_store
 from .. import (
     _stage_persona,
     agent_grants,
+    case_observation,
     checks_on_write,
     engine_name,
     feature_of,
@@ -54,6 +55,7 @@ from .. import (
     read_json,
     read_json_gated,
     recovered_summary,
+    stage_context,
     write_json,
 )
 
@@ -220,7 +222,7 @@ def build_prompt(case, folder: Path, settings: dict, notes: str, code_context: b
 
 
 def _run_case(stage: Stage, ctx: RunContext, case, folder: Path, label: str, settings: dict,
-              notes: str, route: str = "") -> dict:
+              notes: str, route: str = "", obs_parent=None) -> dict:
     """One agent session for one case -> its verdict (the agent's when it stands, else Python's)."""
     from harness.engines import Containment, EngineRequest
     from harness.events import events_path
@@ -240,7 +242,7 @@ def _run_case(stage: Stage, ctx: RunContext, case, folder: Path, label: str, set
                             checked_on_write=checks_on_write(ctx)),
         cwd=ctx.run_dir, label=label, trace_path=events_path(ctx.run_dir, label),
         timeout_s=settings["case_timeout_s"] + GRACE_S, skill_path=SKILL_PATH,
-        model=(ctx.flag("model", "") or None), live=False,
+        model=(ctx.flag("model", "") or None), live=False, obs_parent=obs_parent,
         env={guard_browser.ORIGIN_ENV: settings["base_url"],
              guard_browser.MAX_ACTIONS_ENV: str(settings["max_actions"]),
              guard_browser.COUNT_FILE_ENV: str(count_file),
@@ -342,7 +344,8 @@ def _needs_session(case, folder: Path) -> dict:
             "folder": str(folder)}
 
 
-def _confirm(stage: Stage, ctx: RunContext, case, first: dict, settings: dict, notes: str) -> dict:
+def _confirm(stage: Stage, ctx: RunContext, case, first: dict, settings: dict, notes: str,
+             obs_parent=None) -> dict:
     """Run a FAIL once more in a fresh browser. The status stays FAIL either way: a product that fails one
     time in two is not passing. What changes is what the reader is told about it."""
     folder = ctx.path(ui_agent.AGENT_DIR) / f"{case.extid}.confirm"
@@ -356,7 +359,8 @@ def _confirm(stage: Stage, ctx: RunContext, case, first: dict, settings: dict, n
     # than an expanded coupon view"; "no header, no progress bar render inline").
     did = [str(a.get("action") or "").strip() for a in first.get("actions") or [] if isinstance(a, dict)]
     route = "\n".join(f"- {d}" for d in did if d)
-    second = _run_case(stage, ctx, case, folder, f"{stage.name}.{case.extid}.confirm", settings, "", route)
+    second = _run_case(stage, ctx, case, folder, f"{stage.name}.{case.extid}.confirm", settings, "", route,
+                       obs_parent=obs_parent)
     if second["status"] == ui_agent.FAIL:
         note, confirmed = "FAIL again — confirmed", True
     elif second["status"] == ui_agent.PASS:
@@ -464,8 +468,11 @@ def _engine(stage: Stage, ctx: RunContext) -> StageResult:
         run = store.create_run(feature, settings["build"], settings["environment"], extids, require_tag="exec:ui")
         attached = set(run.attached)
         if include_manual:
-            attached |= set(store.create_run(feature, settings["build"], settings["environment"], extids,
-                                             require_tag="exec:manual").attached)
+            manual = store.create_run(feature, settings["build"], settings["environment"], extids,
+                                      require_tag="exec:manual")
+            attached |= set(manual.attached)
+            if not run.attached:  # a store that opens its run with the first case (QSphere) opened it here
+                run = manual
     except Exception as exc:
         raise _store_down("create the run in", exc) from None
     header = {"feature": feature, "environment": settings["environment"], "build": settings["build"],
@@ -501,6 +508,7 @@ def _engine(stage: Stage, ctx: RunContext) -> StageResult:
                                        encoding="utf-8")
 
     save()
+    stage_otel = stage_context()
     for start in range(0, len(runnable), size):
         batch = runnable[start:start + size]
 
@@ -508,9 +516,12 @@ def _engine(stage: Stage, ctx: RunContext) -> StageResult:
             folder = ctx.path(ui_agent.AGENT_DIR) / case.extid
             if ui_agent.case_auth(case) == ui_agent.USER and not settings["auth"]:
                 return _needs_session(case, folder)
-            verdict = _run_case(stage, ctx, case, folder, f"{stage.name}.{case.extid}", settings, notes)
-            if verdict["status"] == ui_agent.FAIL and confirm:
-                verdict = _confirm(stage, ctx, case, verdict, settings, notes)
+            # its own observation under this stage's span: the pool thread has no tracing context of its own
+            with case_observation(ctx, f"case:{case.extid}", stage_otel, case.extid) as parent:
+                verdict = _run_case(stage, ctx, case, folder, f"{stage.name}.{case.extid}", settings, notes,
+                                    obs_parent=parent)
+                if verdict["status"] == ui_agent.FAIL and confirm:
+                    verdict = _confirm(stage, ctx, case, verdict, settings, notes, obs_parent=parent)
             return verdict
 
         with ThreadPoolExecutor(max_workers=len(batch)) as pool:
@@ -543,6 +554,10 @@ def _engine(stage: Stage, ctx: RunContext) -> StageResult:
                                  why=ui_agent.summary(verdict), extid=verdict["extid"],
                                  status=verdict["status"], cause=verdict.get("cause"))
         save()
+    closed = finish_run(store, run.run_id)
+    if closed:
+        decisions.record(ctx, stage.name, "finish_run_failed", why="the store run could not be closed; every "
+                         "verdict is recorded", run_id=run.run_id, error=closed)
     text = "  ".join(f"{k}={v}" for k, v in sorted(tally.items())) or "no case could be executed"
     text += f"  ·  {parts_met} of {parts_total} parts met"
     if not_executed:

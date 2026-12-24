@@ -32,8 +32,12 @@ def _run(stage: Stage, ctx: RunContext) -> str:
                                          "total": len(cases), "backend": "none", "feature": feature,
                                          "dry_run": True})
         return f"dry run — {len(cases)} cases NOT written"
+    from ..sources import suite_tags
+
     store = get_store(ctx)
-    summary = store.upsert_cases(feature, cases)
+    extra = suite_tags(read_json(ctx.path("qa/sources.json"), {}) or {})
+    # only a suite with suite-level tags passes them, so every other upsert is the call it always was
+    summary = store.upsert_cases(feature, cases, extra_tags=extra) if extra else store.upsert_cases(feature, cases)
     write_json(ctx.path(STORE_OUT), summary)
     decisions.record(ctx, stage.name, "cases_stored",
                      why="the suite was upserted into the case store; the summary is the record the "

@@ -72,8 +72,23 @@ def cases_summary(run_dir: Path) -> dict:
     cases = _load(run_dir / "qa/cases.json", []) or []
     cases = [c for c in cases if isinstance(c, dict)]
     count = lambda key: dict(Counter(str(c.get(key) or "?") for c in cases).most_common())  # noqa: E731
+    # `assumed`: cases a no-RFC generation marked as resting on a guess (`qa_comment` starts "ASSUMED:")
+    assumed = sum(1 for c in cases if str(c.get("qa_comment") or "").lstrip().upper().startswith("ASSUMED:"))
     return {"total": len(cases), "execution": count("execution"), "surface": count("surface"),
-            "priority": count("priority"), "modules": len({c.get("module") for c in cases})}
+            "priority": count("priority"), "modules": len({c.get("module") for c in cases}), "assumed": assumed}
+
+
+def origin_summary(run_dir: Path) -> dict:
+    """Where the suite came from: `origin` (kiwi-direct, qsphere, or "" for a generated run), `grounding`
+    ("no-rfc" for a suite generated without an RFC, else "rfc"), the source kinds present and the Jira keys."""
+    from .stages.sources import jira_keys_of, no_rfc
+
+    inv = _load(run_dir / "qa/sources.json", {}) or {}
+    inv = inv if isinstance(inv, dict) else {}
+    present = [str(r.get("key")) for r in inv.get("sources") or []
+               if isinstance(r, dict) and r.get("status") == "present"]
+    return {"origin": str(inv.get("origin") or ""), "grounding": "no-rfc" if no_rfc(inv) else "rfc",
+            "sources": present, "jira": jira_keys_of(inv)}
 
 
 def eval_summary(run_dir: Path) -> dict | None:
@@ -92,8 +107,10 @@ def store_summary(run_dir: Path) -> dict | None:
     st = _load(run_dir / "qa/store.json")
     if not isinstance(st, dict):
         return None
-    return {k: st.get(k) for k in ("backend", "total", "created", "updated", "unchanged", "protected",
-                                   "product", "plan_url", "status")}
+    keys = ("backend", "total", "created", "updated", "unchanged", "protected", "product", "plan_url", "status")
+    if st.get("backend") == "qsphere":  # where in QSphere the drafts are: service -> requirement
+        keys += ("service", "requirement", "source", "url")
+    return {k: st.get(k) for k in keys}
 
 
 def prerequisites_summary(run_dir: Path) -> dict | None:
@@ -105,6 +122,8 @@ def prerequisites_summary(run_dir: Path) -> dict | None:
     def unknown(item: dict) -> bool:
         return str(item.get("how_to_create", "")).lower().startswith("unknown")
 
+    if doc.get("skipped"):
+        return {"skipped": str(doc["skipped"]), "md": str(run_dir / "qa/prerequisites.md")}
     fixtures = [f for f in doc.get("fixtures") or [] if isinstance(f, dict)]
     # The likeliest first-run blockers: the fixtures the most cases need, ones nobody knows how to create first.
     blockers = sorted(fixtures, key=lambda f: (-len(f.get("used_by") or []), not unknown(f)))[:3]
@@ -261,14 +280,16 @@ def explain_failure(run_dir: Path, stage: str, row: dict) -> dict:
 
 
 def kiwi_counts(feature: str, run_dir: Path) -> dict:
-    """{status: {exec: n}} for this feature's plan, from the live store; {"error": …} when unreachable."""
+    """{status: {exec: n}} for this feature's plan (Kiwi) or requirement (QSphere: approved is CONFIRMED, a case
+    whose steps QSphere moved into a reusable step INCOMPLETE), from the live store; {"error": …} when
+    unreachable."""
     import socket
 
     from .preflight import KIWI_TIMEOUT_S, load_config, resolved_flags, store_for
 
     flags = resolved_flags(load_config())
-    if flags.get("testing.storage") != "kiwi":
-        return {"error": f"testing.storage is {flags.get('testing.storage')!r}, not kiwi"}
+    if flags.get("testing.storage") not in ("kiwi", "qsphere"):
+        return {"error": f"testing.storage is {flags.get('testing.storage')!r}, not kiwi or qsphere"}
     previous = socket.getdefaulttimeout()
     socket.setdefaulttimeout(KIWI_TIMEOUT_S)
     try:
@@ -306,7 +327,8 @@ def kiwi_counts(feature: str, run_dir: Path) -> dict:
             "confirmed_web_ui": ui.get("web", 0), "confirmed_app_ui": ui.get("app", 0),
             "confirmed_manual_agent": ui.get("manual", 0),
             "not_in_kiwi": len(suite) - sum(sum(v.values()) for v in out.values()) if suite else 0,
-            "stale": stale}
+            "stale": stale, "backend": flags.get("testing.storage"),
+            "incomplete": sum(out.get("INCOMPLETE", {}).values())}
 
 
 def report(run_dir: Path, *, kiwi: bool = False) -> dict:
@@ -315,7 +337,8 @@ def report(run_dir: Path, *, kiwi: bool = False) -> dict:
     feature = _feature(run_dir)
     out = {
         "run_dir": str(run_dir), "feature": feature, "stages": st, "next": next_step(st, store),
-        "cases": cases_summary(run_dir), "eval": eval_summary(run_dir), "store": store,
+        "source": origin_summary(run_dir), "cases": cases_summary(run_dir), "eval": eval_summary(run_dir),
+        "store": store,
         "prerequisites": prerequisites_summary(run_dir), "test_data_supplied": test_data_supplied(run_dir),
         "results": results_summary(run_dir),
         "results_web": results_summary(run_dir, RESULTS["web"]),

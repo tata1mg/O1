@@ -26,7 +26,7 @@ from pathlib import Path
 from harness.contracts import EngineFailure, GateFailure, RunContext, Stage
 
 from ... import ui_record, ui_web
-from ...store import get_store
+from ...store import finish_run, get_store
 from .. import feature_of, python_stage, read_json, read_json_gated, write_json
 
 RESULTS_OUT = f"{ui_web.UI_DIR}/results.json"
@@ -89,8 +89,10 @@ def _run(stage: Stage, ctx: RunContext) -> str:
             continue  # not CONFIRMED any more, or retagged since derive_ui: nowhere to record it
         tally[row["status"]] = tally.get(row["status"], 0) + 1
         results.append(ui_record.record_row(ctx, stage.name, store, run.run_id, row, header, login))
+    closed = finish_run(store, run.run_id)
     write_json(ctx.path(RESULTS_OUT), {**header, "results": results, "tally": tally,
-                                       "html_report": str(ui / ui_web.HTML_REPORT)})
+                                       "html_report": str(ui / ui_web.HTML_REPORT),
+                                       **({"finish_run_error": closed} if closed else {})})
     return "  ".join(f"{k}={v}" for k, v in sorted(tally.items())) or "nothing recorded"
 
 

@@ -45,6 +45,7 @@ if __package__ in (None, ""):  # run as a script: make `workflows.testing` impor
 
 from harness.cli_errors import FriendlyParser
 from workflows.testing.preflight import load_config, resolved_flags  # noqa: E402
+from workflows.testing.store import launched_by_qsphere  # noqa: E402
 
 PROJECT = Path(__file__).resolve().parents[3]
 KINDS = {"web": (("derive_ui", "execute_web"), "testing.execute_web", "qa/ui/results.json"),
@@ -61,6 +62,10 @@ UNTAGGED = {"web": "web", "android": "android", "both": "both", "skip": "none"}
 #: `all` is the generated suite, both halves; the agent is its own choice.
 ALL_KINDS = ("web", "backend")
 DIRECT = "kiwi-direct"  # `origin` in qa/sources.json of a run bootstrapped from a Kiwi plan
+#: `origin` of a run bootstrapped from a QSphere requirement (testing.storage=qsphere): the feature IS the
+#: requirement's title, and the QSphere store reads its approved cases. Unlike a Kiwi-direct run the cases are O1's
+#: own (uploaded with their O1 ids and tags), so the backend and web executors take them as they take a suite's.
+QSPHERE_DIRECT = "qsphere-direct"
 
 
 def _load(path: Path) -> dict:
@@ -82,7 +87,8 @@ def latest_run(cfg) -> Path | None:
                else 0, default=None)
 
 
-def bootstrap_run(root: Path, feature: str, plan_id: str = "", today: date | None = None) -> Path:
+def bootstrap_run(root: Path, feature: str, plan_id: str = "", today: date | None = None,
+                  origin: str = DIRECT) -> Path:
     """The run folder for `feature` under `root`, created when there is none — so a Kiwi plan can be run
     without a test-generation run before it.
 
@@ -105,8 +111,9 @@ def bootstrap_run(root: Path, feature: str, plan_id: str = "", today: date | Non
     run = root / f"{(today or date.today()).isoformat()}-testing-{feature}"
     (run / "qa").mkdir(parents=True, exist_ok=True)
     (run / "logs").mkdir(exist_ok=True)
-    (run / "qa" / "sources.json").write_text(json.dumps(
-        {"feature": feature, "rfc_run_dir": "", "sources": [], "origin": DIRECT, "kiwi_plan_id": plan_id}, indent=2))
+    first = {"feature": feature, "rfc_run_dir": "", "sources": [], "origin": origin}
+    first |= {"kiwi_plan_id": plan_id} if origin == DIRECT else {"qsphere_requirement": feature}
+    (run / "qa" / "sources.json").write_text(json.dumps(first, indent=2))
     return run
 
 
@@ -116,7 +123,8 @@ def command(kind: str, run_dir: Path, *, env: str = "", build: str = "", headed:
             browser: str = "", read_only: bool = False, parallel: int = 0, production: bool = False,
             test_account: bool = False, untagged: str = "", android_mode: str = "", app_variant: str = "",
             devices: str = "", maestro_repo: str = "", device_roles: str = "", allow: str = "",
-            include_manual: bool = False) -> list[str]:
+            include_manual: bool = False, ids: list[str] | None = None,
+            sets: list[str] | None = None) -> list[str]:
     """The harness command line for one kind, or SystemExit naming what is missing."""
     stages, enable, results = KINDS[kind]
     if kind == "web" and only_existing:
@@ -194,6 +202,13 @@ def command(kind: str, run_dir: Path, *, env: str = "", build: str = "", headed:
         cmd += ["--set", f"testing.device_roles={device_roles}"]
     if kind in ("android", "convert") and maestro_repo:
         cmd += ["--set", f"testing.maestro_repo={Path(maestro_repo).expanduser()}"]
+    # QSphere's flow / attempt / job ids (O1-7), passed on as the harness's own flags
+    cmd += list(ids or ())
+    # F3: QSphere seeds the cases into <run dir>/store and reads results from there, so a run it started always
+    # uses the JSON store, whatever TESTING.storage says in this machine's config.json (kiwi on a /test machine).
+    # store.get_store enforces it in every process; the flag also makes the launched command say so.
+    if launched_by_qsphere():
+        cmd += ["--set", "testing.storage=json"]
     if kind == "android":
         if android_mode:
             cmd += ["--set", f"testing.android_mode={android_mode}"]
@@ -203,6 +218,10 @@ def command(kind: str, run_dir: Path, *, env: str = "", build: str = "", headed:
             cmd += ["--enable", "testing.agent_production"]
             if test_account:
                 cmd += ["--enable", "testing.agent_test_account"]
+    # F1: the caller's own `--set NAME=VALUE`, passed on as they are and last, so on a clash the caller's value
+    # wins. Names are not checked here: the harness refuses an unknown flag with its own message.
+    for item in sets or ():
+        cmd += ["--set", item]
     return cmd
 
 
@@ -441,6 +460,8 @@ def lookup(flags, run_dir: Path, plan_id: str = "", store=None) -> dict:
     if store is None and str(flags.get("testing.storage") or "json") == "json":
         out["error"] = "the case store is JSON (testing.storage=json): there are no Kiwi plans to list"
         return out
+    if str(flags.get("testing.storage") or "") == "qsphere":
+        return _lookup_qsphere(out, flags, run_dir, plan_id, store)
     previous = socket.getdefaulttimeout()
     socket.setdefaulttimeout(KIWI_TIMEOUT_S)
     try:
@@ -462,6 +483,25 @@ def lookup(flags, run_dir: Path, plan_id: str = "", store=None) -> dict:
         out["error"] = f"{type(exc).__name__}: {exc}"
     finally:
         socket.setdefaulttimeout(previous)
+    return out
+
+
+def _lookup_qsphere(out: dict, flags, run_dir: Path, requirement: str, store=None) -> dict:
+    """`lookup` with testing.storage=qsphere: the service's requirements are the plans (id = the requirement's
+    title, which is what `--feature` takes), and a requirement's cases the ones O1 can run (they carry an O1 id)."""
+    from workflows.testing.preflight import store_for
+
+    try:
+        qs = store if store is not None else store_for(flags, run_dir)
+        if not callable(getattr(qs, "requirements", None)):
+            raise RuntimeError("this QSphere store cannot list requirements")
+        out["plans"] = [{"id": r.get("title"), "name": r.get("title"), "product": qs.service,
+                         "qsphere_id": r.get("id"), "cases": r.get("test_cases")} for r in qs.requirements()]
+        if requirement:
+            out["cases"] = [{"id": c.extid, "summary": c.summary, "status": c.status}
+                            for c in qs.list_cases(requirement)]
+    except Exception as exc:  # report, never raise: the command turns this into a message
+        out["error"] = f"{type(exc).__name__}: {exc}"
     return out
 
 
@@ -554,6 +594,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--device-roles", default="",
                     help="android: serial=role,... — guest, an account profile (kept signed in) or pool")
     ap.add_argument("--maestro-repo", default="", help="android: the maestro-automation checkout")
+    ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE", dest="sets",
+                    help="a harness flag for every launch, e.g. testing.ui_device= (repeatable; the harness "
+                         "checks the name)")
+    from workflows.testing import add_qsphere_ids, qsphere_id_args
+
+    add_qsphere_ids(ap)
     args = ap.parse_args(argv)
     cfg = load_config()
     if args.lookup or args.resolve_cases:
@@ -570,7 +616,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.run_dir:
         run_dir = Path(args.run_dir).expanduser()
     elif args.feature:
-        run_dir = bootstrap_run(runs_root(cfg), args.feature, args.kiwi_plan)
+        qsphere = str((resolved_flags(cfg) or {}).get("testing.storage") or "") == "qsphere"
+        if qsphere and args.kiwi_plan:
+            raise SystemExit("execute: --kiwi-plan is for Kiwi; with QSphere, --feature names the requirement")
+        run_dir = bootstrap_run(runs_root(cfg), args.feature, args.kiwi_plan,
+                                origin=QSPHERE_DIRECT if qsphere else DIRECT)
     elif args.kiwi_plan:
         raise SystemExit("execute: --kiwi-plan needs --feature (it names the run folder and the Kiwi run)")
     else:
@@ -609,7 +659,8 @@ def main(argv: list[str] | None = None) -> int:
                       else test_account,
                       untagged=args.untagged, android_mode=args.android_mode, app_variant=args.app_variant,
                       devices=args.devices, maestro_repo=args.maestro_repo, device_roles=args.device_roles,
-                      allow=args.allow, include_manual=args.include_manual)
+                      allow=args.allow, include_manual=args.include_manual, ids=qsphere_id_args(args),
+                      sets=args.sets)
         print(" ".join(shlex.quote(c) for c in cmd), flush=True)
         if not args.print_only:
             log = run_dir / "logs" / f"run.{kind}.out"  # one log per launch, as /test-agent:test writes them

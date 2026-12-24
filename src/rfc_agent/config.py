@@ -163,7 +163,12 @@ class Config:
         self.config = _load(self._local, harness or HARNESS)
 
     def get(self, dotted: str, default=None):
+        """The value at `dotted` ("LANGFUSE.PUBLIC_KEY" -> config["LANGFUSE"]["PUBLIC_KEY"]). When the nested form
+        is absent, a top-level key spelled flat ("LANGFUSE.PUBLIC_KEY": …) is read instead (F4: QSphere's worker
+        counts that form as configured). The nested form wins when both are present."""
         val = _dig(self.config, dotted)
+        if val is None and "." in dotted and isinstance(self.config, dict):
+            val = self.config.get(dotted)
         return default if val is None else val
 
     def materialize_mcp(self, names: tuple[str, ...], dest: Path, overrides: dict | None = None) -> Path:

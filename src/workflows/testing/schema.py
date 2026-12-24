@@ -238,8 +238,14 @@ def render_text(case: dict) -> str:
     return "\n\n".join(parts)
 
 
-def case_tags(case: dict, feature: str) -> list[str]:
-    """extid:/feature:/scenario:/surface:/exec: — verbatim from kiwi_writer.case_tags (:42-54)."""
+#: Suite-level tag prefixes (O1-8): where a suite came from (`source:prd|jira|rfc|brief`) and which tickets
+#: (`jira:<KEY>`). The stores manage them like `exec:`: a regenerated suite that no longer carries one drops it.
+SUITE_TAG_PREFIXES: tuple[str, ...] = ("source:", "jira:")
+
+
+def case_tags(case: dict, feature: str, extra: tuple[str, ...] | list[str] = ()) -> list[str]:
+    """extid:/feature:/scenario:/surface:/exec: — verbatim from kiwi_writer.case_tags (:42-54) — then `extra`,
+    the suite-level tags every case of the suite shares (`source:`, `jira:`; see `sources.suite_tags`)."""
     tags = [f"extid:{case['id']}", f"feature:{feature}"]
     if case.get("scenario_id"):
         tags.append(f"scenario:{case['scenario_id']}")
@@ -249,4 +255,5 @@ def case_tags(case: dict, feature: str) -> list[str]:
     # classify it, and an unclassified case is not runnable at all (never "runs by default").
     if case.get("execution"):
         tags.append(f"exec:{str(case['execution']).lower()}")
+    tags += [t for t in extra if t not in tags]
     return tags

@@ -12,6 +12,7 @@ turn into a checklist and a question, not six ad-hoc greps.
     python -m workflows.testing.preflight features --rfc-run-dir D [--json]
     python -m workflows.testing.preflight setup-kiwi --kiwi-web URL --product-prefix P [--kiwi-user U]
                                                     [--kiwi-url X] [--insecure-tls true|false]
+    python -m workflows.testing.preflight setup-qsphere --url URL --service S [--source test-agent] [--auth-file F]
     python -m workflows.testing.preflight setup-web [--environments a,b,c] [--base-url-template T]
                                                    [--ui-login FILE] [--curl FILE] [--env E] [--build B]
                                                    [--production-base-url URL] [--sessions-dir DIR]
@@ -57,6 +58,8 @@ KIWI_TIMEOUT_S = 15
 #: credentials file, never its contents.
 KIWI_SETTINGS = ("storage", "kiwi_web", "product_prefix", "kiwi_user", "kiwi_url", "insecure_tls")
 ANDROID_SETTINGS = ("maestro_repo",)
+#: what `setup-qsphere` may write. Never the token: that stays in testing.qsphere_auth_file (chmod 600).
+QSPHERE_SETTINGS = ("storage", "qsphere_url", "qsphere_service", "qsphere_source", "qsphere_auth_file")
 WEB_SETTINGS = ("environments", "base_url_template", "ui_login", "curl", "env", "build",
                 "production_base_url", "sessions_dir")
 
@@ -159,6 +162,27 @@ def check_sources(feature: str, rfc_run_dir: str | None, overrides: dict) -> lis
         else:
             fix = f"pass --{key.replace('_', '-')} <file>" if key != "figma" else ""
             out.append(_check(key, missing_level, f"{label}: {missing_msg}", fix))
+    return _relax_for_text_sources(out, overrides)
+
+
+def _relax_for_text_sources(out: list[dict], overrides: dict) -> list[dict]:
+    """O1-8: the RFC is optional, and a Jira ticket or a brief can stand in for the PRD. When something says what to
+    test, a missing RFC (and a missing PRD beside a ticket or brief) is a warning, not a stop — the `sources` gate
+    makes the same call. A path that was given and is not there still fails: that is a typo, not a choice."""
+    text = [k for k in ("jira", "brief") if str(overrides.get(k) or "").strip()]
+    for k in text:
+        out.append(_check(k, "ok", f"{'Jira' if k == 'jira' else 'Brief'}: {overrides[k]}"))
+    by = {c["id"]: c for c in out}
+    prd_ok = by.get("prd", {}).get("level") == "ok"
+    if not (prd_ok or text):
+        return out
+    for key, msg in (("rfc", "RFC: not supplied — the suite is generated from the PRD / Jira / brief alone, every "
+                             "detail they do not state is marked ASSUMED:, and web cases run through ui-agent"),
+                     ("prd", "PRD: not supplied — the suite is generated from the Jira ticket(s) / brief")):
+        row = by.get(key)
+        if row and row["level"] == "fail" and not overrides.get(key) and (key == "rfc" or text):
+            row.pop("kind", None)
+            row.update(_check(key, "warn", msg, row.get("fix", "")))
     return out
 
 
@@ -167,7 +191,8 @@ def check_kiwi(flags, *, network: bool = True) -> list[dict]:
     if storage != "kiwi":
         return [_check("kiwi", "fail", f"testing.storage is {storage!r}: cases would stay in a local JSON "
                        "store, with no Kiwi review and nothing to confirm",
-                       "run `preflight setup-kiwi` once (writes TESTING in config.json)", kind="setup")]
+                       "run `preflight setup-kiwi` (Kiwi) or `preflight setup-qsphere` (QSphere) once (writes "
+                       "TESTING in config.json)", kind="setup")]
     out = []
     web = flags.get("testing.kiwi_web")
     explicit = all(flags.get(f"testing.{k}") for k in ("kiwi_url", "kiwi_user", "kiwi_password"))
@@ -204,6 +229,84 @@ def check_kiwi(flags, *, network: bool = True) -> list[dict]:
            "connect the VPN and retry")
     return out + [_check("kiwi", "fail", f"Kiwi at {web} is unreachable: {error}",
                          f"{fix}; or generate now and store in Kiwi later", kind="error")]
+
+
+def check_store(flags, *, network: bool = True) -> list[dict]:
+    """The case store's rows: QSphere's when testing.storage=qsphere, else Kiwi's (json fails as 'not set up')."""
+    if flags.get("testing.storage") == "qsphere":
+        return check_qsphere(flags, network=network)
+    return check_kiwi(flags, network=network)
+
+
+def check_qsphere(flags, *, network: bool = True) -> list[dict]:
+    """testing.storage=qsphere: the settings, the token file, then (with network) the token, QSphere and the
+    service, through QSphere's read-only MCP `list_services`."""
+    from .store.qsphere import TOKEN_ENV, auth_file_open_to_others, read_token
+
+    url, service = flags.get("testing.qsphere_url"), flags.get("testing.qsphere_service")
+    token_file = str(flags.get("testing.qsphere_auth_file") or "")
+    missing = [n for n, v in (("qsphere_url", url), ("qsphere_service", service)) if not v]
+    if missing:
+        return [_check("qsphere_conf", "fail", f"QSphere is not set up: testing.{' and testing.'.join(missing)} "
+                       "missing", "run `preflight setup-qsphere --url <QSphere API root> --service <service>`",
+                       kind="setup")]
+    out = []
+    if not read_token(token_file):
+        return [_check("qsphere_token", "fail", f"no QSphere token: {TOKEN_ENV} is not set and {token_file} is "
+                       "missing or empty",
+                       f"make a write token in QSphere (Configuration -> Agent access), save it yourself in "
+                       f"{token_file}, then chmod 600 {token_file}", kind="setup")]
+    if auth_file_open_to_others(token_file) and not os.environ.get(TOKEN_ENV):
+        out.append(_check("qsphere_token", "warn", f"{token_file} is readable by other users",
+                          f"chmod 600 {token_file}"))
+    else:
+        out.append(_check("qsphere_token", "ok", "QSphere token present"))
+    if not network:
+        return out + [_check("qsphere", "warn", f"QSphere at {url} not probed (--no-network)")]
+    health = store_for(flags, Path.cwd()).health()
+    if health.get("ok"):
+        out.append(_check("qsphere", "ok", f"QSphere reachable at {url}; cases go to service "
+                          f"{health.get('service')!r} as drafts"))
+        return out + [_check("qsphere_execute", "ok" if health.get("execute") else "info",
+                             "running approved cases from the terminal: available" if health.get("execute") else
+                             "running approved cases from the terminal: not on this QSphere yet (its MCP lacks "
+                             "get_requirement_cases, create_execution, post_case_result, upload_evidence or "
+                             "finish_execution); run them from QSphere itself")]
+    error = str(health.get("error", "?"))
+    known = health.get("services")
+    fix = (f"set testing.qsphere_service to one of: {', '.join(known)}" if known else
+           "make a new write token in QSphere (Configuration -> Agent access)" if "HTTP 401" in error or
+           "HTTP 403" in error else "check testing.qsphere_url and the network, then retry")
+    return out + [_check("qsphere", "fail", f"QSphere at {url}: {error}", fix,
+                         kind="setup" if known else "error")]
+
+
+def qsphere_services(flags, run_dir: Path | None = None) -> dict:
+    """{default, default_from, services, error} for the question "which QSphere service?". The default is the
+    service the run's cases already went to (`run_dir`), else `testing.qsphere_service` from config.json; it comes
+    first in `services`. Read-only (`list_services`). `error` when QSphere is not the store, not set up, or did not
+    answer."""
+    from .store import qsphere_service
+
+    out = {"default": "", "default_from": "", "services": [], "error": ""}
+    if flags.get("testing.storage") != "qsphere":
+        out["error"] = f"testing.storage is {flags.get('testing.storage')!r}, not qsphere"
+        return out
+    ctx = _FlagCtx(flags, run_dir or Path.cwd())
+    configured = str(flags.get("testing.qsphere_service") or "")
+    out["default"] = qsphere_service(ctx) if run_dir else configured
+    out["default_from"] = "this run" if run_dir and out["default"] != configured else "config" if configured else ""
+    try:
+        names = store_for(flags, run_dir or Path.cwd()).services()
+    except Exception as exc:  # report, never raise: the command turns this into a message
+        out["error"] = f"{type(exc).__name__}: {exc}"
+        return out
+    wanted = out["default"].lower()
+    first = [n for n in names if n.lower() == wanted]
+    out["services"] = first + sorted((n for n in names if n.lower() != wanted), key=str.lower)
+    if out["default"] and not first:
+        out["default_missing"] = True  # configured, but QSphere has no service of that name
+    return out
 
 
 def check_langfuse() -> list[dict]:
@@ -299,7 +402,7 @@ def check(feature: str, rfc_run_dir: str | None, overrides: dict | None = None, 
         checks += check_claude(cfg)
     checks += check_sources(feature, rfc_run_dir, overrides or {})
     flags = resolved_flags(cfg)
-    checks += check_kiwi(flags, network=network)
+    checks += check_store(flags, network=network)
     if cfg is not None:
         checks += check_langfuse()
     checks += check_executors()
@@ -313,6 +416,8 @@ def check(feature: str, rfc_run_dir: str | None, overrides: dict | None = None, 
             "run_dir": suggest_run_dir(cfg, feature),
             "storage": flags.get("testing.storage"),
             "kiwi_web": flags.get("testing.kiwi_web"),
+            "qsphere_url": flags.get("testing.qsphere_url"),
+            "qsphere_service": flags.get("testing.qsphere_service"),
             "product": flags.get("testing.product_prefix") + (feature or "<feature>"),
             "ui_login": str((overrides or {}).get("ui_login") or flags.get("testing.ui_login") or ""),
             "environments": environments(flags),
@@ -496,7 +601,7 @@ def testing_setup(*, network: bool = True, engine: str = "") -> dict:
     else:
         checks += check_claude(cfg)
     flags = resolved_flags(cfg)
-    checks += check_kiwi(flags, network=network)
+    checks += check_store(flags, network=network)
     if cfg is not None:
         checks += check_langfuse()
     checks += [c for c in check_executors() if c["id"] == "playwright"]
@@ -520,7 +625,9 @@ def testing_setup(*, network: bool = True, engine: str = "") -> dict:
 #: what each row is about, in the words the summary uses
 _LABEL = {"config": "config.json", "claude": "claude CLI", "engine": "engine", "kiwi": "Kiwi", "kiwi_conf": "Kiwi",
           "kiwi_client": "Kiwi", "langfuse": "Langfuse keys", "playwright": "Playwright (web runs)",
-          "agent_browser": "ui-agent browser", "android": "Android", "maestro": "Maestro"}
+          "agent_browser": "ui-agent browser", "android": "Android", "maestro": "Maestro",
+          "qsphere": "QSphere", "qsphere_conf": "QSphere", "qsphere_token": "QSphere",
+          "qsphere_execute": "QSphere"}
 
 
 def summarize(checks: list[dict]) -> dict:
@@ -666,7 +773,7 @@ def main(argv: list[str] | None = None) -> int:
     c = sub.add_parser("check")
     c.add_argument("--feature", default="")
     c.add_argument("--rfc-run-dir")
-    for key in ("prd", "rfc", "contract", "plan", "figma", "test-data", "ui-login"):
+    for key in ("prd", "rfc", "contract", "plan", "figma", "test-data", "ui-login", "jira", "brief"):
         c.add_argument(f"--{key}")
     c.add_argument("--no-network", action="store_true")
     c.add_argument("--engine", default="", help="the engine the agents run on (axon: skip the claude CLI check)")
@@ -708,6 +815,15 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--no-network", action="store_true")
     t.add_argument("--engine", default="", help="the engine the agents run on (axon: skip the claude CLI check)")
     t.add_argument("--json", action="store_true")
+    q = sub.add_parser("setup-qsphere", help="store generated cases in QSphere (no token: that goes in its file)")
+    q.add_argument("--url", required=True, help="QSphere's API root, e.g. https://stagqsphere.1mg.com/api/v1")
+    q.add_argument("--service", required=True, help="the QSphere service the cases are filed under")
+    q.add_argument("--source", help="the source QSphere files them under (default test-agent, as QSphere's own worker)")
+    q.add_argument("--auth-file", help="where the token is kept (default ~/.config/rfc-agent/qsphere.token)")
+    qs = sub.add_parser("qsphere-services", help="QSphere's services and the configured default (read-only)")
+    qs.add_argument("--run-dir", default="",
+                    help="a run whose cases already went to a service: that one is the default")
+    qs.add_argument("--json", action="store_true")
     s = sub.add_parser("setup-kiwi")
     s.add_argument("--kiwi-web", required=True)
     s.add_argument("--product-prefix", required=True)
@@ -755,6 +871,21 @@ def main(argv: list[str] | None = None) -> int:
             print(f"maestro-automation: {res['path']} ({'cloned, ' if res['cloned'] else ''}saved to {res['saved_to']})"
                   if res["ok"] else f"setup-android failed: {res['error']}")
         return 0 if args.check or res["ok"] else 1
+    if args.cmd == "setup-qsphere":
+        if not re.match(r"^https?://", args.url):
+            ap.error("--url must start with https:// (QSphere's API root, e.g. https://stagqsphere.1mg.com/api/v1)")
+        path = setup_kiwi({"storage": "qsphere", "qsphere_url": args.url.rstrip("/"), "qsphere_service": args.service,
+                           "qsphere_source": args.source, "qsphere_auth_file": args.auth_file},
+                          allowed=QSPHERE_SETTINGS, default_storage=False)
+        print(f"wrote TESTING QSphere settings to {path} (no token: put it in the token file yourself, chmod 600)")
+        return 0
+    if args.cmd == "qsphere-services":
+        found = qsphere_services(resolved_flags(load_config()), Path(args.run_dir).expanduser() if args.run_dir
+                                 else None)
+        print(json.dumps(found, indent=2) if args.json else
+              found["error"] or "\n".join(f"{n}{' (default)' if n == found['default'] else ''}"
+                                          for n in found["services"]))
+        return 0 if not found["error"] else 1
     if args.cmd == "setup-kiwi":
         path = setup_kiwi({"storage": "kiwi", "kiwi_web": args.kiwi_web, "product_prefix": args.product_prefix,
                            "kiwi_user": args.kiwi_user, "kiwi_url": args.kiwi_url,
@@ -770,7 +901,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(row_line(row))
             print(footer(verdict))
         return 0 if verdict["ok"] else 1
-    overrides = {k: getattr(args, k) for k in ("prd", "rfc", "contract", "plan", "figma", "test_data", "ui_login")}
+    overrides = {k: getattr(args, k) for k in ("prd", "rfc", "contract", "plan", "figma", "test_data", "ui_login",
+                                                "jira", "brief")}
     verdict = check(args.feature, args.rfc_run_dir, overrides, network=not args.no_network, engine=args.engine)
     if args.json:
         print(json.dumps(verdict, indent=2))

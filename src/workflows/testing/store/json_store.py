@@ -26,13 +26,18 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .._io import atomic_write_text, load_json_strict, locked
-from ..schema import case_tags, render_text
+from ..schema import SUITE_TAG_PREFIXES, case_tags, render_text
 from . import Case, Run, check_scope
 
 
 def _slug(s: str) -> str:
     """A filesystem-safe stem. Feature keys are Jira-ish, but a slash would escape the store."""
     return re.sub(r"[^A-Za-z0-9._-]+", "_", s).strip("_") or "unnamed"
+
+
+def _suite_tags(tags) -> list[str]:
+    """The suite-level tags among `tags`, sorted — what decides whether only the suite's labels changed."""
+    return sorted(t for t in tags or () if t.startswith(SUITE_TAG_PREFIXES))
 
 
 class JsonCaseStore:
@@ -60,7 +65,7 @@ class JsonCaseStore:
         atomic_write_text(path, json.dumps(data, indent=2, sort_keys=True) + "\n")
 
     # ---- CaseStore ------------------------------------------------------------------------------
-    def upsert_cases(self, feature: str, cases: list[dict]) -> dict:
+    def upsert_cases(self, feature: str, cases: list[dict], extra_tags: tuple[str, ...] = ()) -> dict:
         if not cases:
             return {"created": 0, "updated": 0, "total": 0, "backend": self.name,
                     "feature": feature, "error": "no cases supplied"}
@@ -76,7 +81,7 @@ class JsonCaseStore:
                 row = stored.get(extid)
                 if row is None:
                     created += 1
-                elif row.get("case") == c:
+                elif row.get("case") == c and _suite_tags(row.get("tags")) == _suite_tags(extra_tags):
                     unchanged += 1
                     continue
                 elif row.get("status") != self.upload_status:
@@ -93,7 +98,7 @@ class JsonCaseStore:
                     # The approval signal is the case status, so the executor needs no permission model
                     # of its own. PROPOSED unless an offline run asked for CONFIRMED.
                     "status": self.upload_status,
-                    "tags": case_tags(c, feature),
+                    "tags": case_tags(c, feature, extra_tags),
                     "summary": f"[{extid}] {c.get('title', '')}".strip(),
                 }
             self._write(path, stored)
@@ -122,7 +127,9 @@ class JsonCaseStore:
                    require_tag: str | None = None) -> Run:
         path = self._run_path(feature, env, build)
         attached, unconfirmed, wrong_exec = [], [], []
-        for case in self.list_cases(feature):
+        cases = self.list_cases(feature)
+        confirmed = {c.extid for c in cases if c.status == "CONFIRMED"}
+        for case in cases:
             if extids is not None and case.extid not in extids:
                 continue
             if case.status != "CONFIRMED":
@@ -136,12 +143,18 @@ class JsonCaseStore:
         with locked(path):
             existing = self._read(path)
             run_id = existing.get("run_id") or f"{_slug(feature)}__{_slug(env)}__{_slug(build)}"
+            # A stage that attaches its `exec:ui` cases and then its `exec:manual` ones (the same selection, another
+            # tag) records both under the first run id, as with Kiwi: a case attached earlier stays when this call
+            # selected it too and it is still CONFIRMED. A rerun narrowed to fewer cases still drops the others.
+            chosen = set(extids) if extids is not None else None
+            everything = attached + [e for e in existing.get("attached") or []
+                                     if e in confirmed and e not in attached and (chosen is None or e in chosen)]
             # Re-running the same build reuses the run and KEEPS its executions, but only for cases still
             # attached: an execution for an extid this run no longer contains would sit in the file with
             # no corresponding results row, reading as evidence for a case nobody ran.
-            kept = {k: v for k, v in (existing.get("executions") or {}).items() if k in set(attached)}
+            kept = {k: v for k, v in (existing.get("executions") or {}).items() if k in set(everything)}
             data = {"run_id": run_id, "feature": feature, "environment": env, "build": build,
-                    "attached": attached, "skipped_unconfirmed": unconfirmed,
+                    "attached": everything, "skipped_unconfirmed": unconfirmed,
                     "skipped_wrong_execution": wrong_exec,
                     "executions": kept}
             self._write(path, data)

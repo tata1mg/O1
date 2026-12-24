@@ -19,6 +19,7 @@ The read/write rules the protocol carries, because downstream depends on them:
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol, runtime_checkable
@@ -56,12 +57,14 @@ class Run:
 
 @runtime_checkable
 class CaseStore(Protocol):
-    """Every storage operation the testing workflow performs. Implementations: kiwi.py, json_store.py."""
+    """Every storage operation the testing workflow performs. Implementations: kiwi.py, json_store.py, qsphere.py
+    (generation only)."""
 
     name: str
 
-    def upsert_cases(self, feature: str, cases: list[dict]) -> dict:
-        """Create/update cases keyed on `(feature, extid)`.
+    def upsert_cases(self, feature: str, cases: list[dict], extra_tags: tuple[str, ...] = ()) -> dict:
+        """Create/update cases keyed on `(feature, extid)`. `extra_tags` are the suite-level tags (`source:`,
+        `jira:`) every case gets besides its own; managed, so a later suite without one removes it.
 
         -> {created, updated, unchanged, protected, protected_ids, total, backend, ...}. The four counts
         sum to total; `protected_ids` names the human-touched cases that were left as they were.
@@ -137,9 +140,69 @@ def check_scope(scope: str) -> None:
         raise ValueError(f"scope must be one of {', '.join(ATTACH_SCOPES)}, not {scope!r}")
 
 
+#: `O1_LAUNCHER` value QSphere's worker sets on every O1 process it starts (harness.cli.QSPHERE_LAUNCHER).
+QSPHERE_LAUNCHER = "qsphere"
+
+
+def launched_by_qsphere() -> bool:
+    """True in a process QSphere's worker started. QSphere seeds the cases into `<run dir>/store` and reads the
+    results back from there, so such a run always uses the JSON store (F3)."""
+    return os.environ.get("O1_LAUNCHER") == QSPHERE_LAUNCHER
+
+
+def upload_limit(store, default: int) -> int:
+    """The largest evidence file a stage uploads: the store's own ceiling when it declares one (`max_attachment`),
+    else the stage's default (sized for Kiwi: 700 KB screenshots, 8 MB Maestro artifacts). A larger file stays in
+    the run folder and the comment names it."""
+    own = getattr(store, "max_attachment", None)
+    return int(own) if own else default
+
+
+def finish_run(store, run_id: str) -> str:
+    """Close the run on a store that keeps runs open until told (QSphere); Kiwi and JSON have nothing to close.
+    -> "" or why it failed. Never raises: every verdict is already recorded and on disk."""
+    close = getattr(store, "finish_run", None)
+    if not callable(close) or not run_id:
+        return ""
+    try:
+        close(run_id)
+    except Exception as exc:  # report, never raise
+        return f"{type(exc).__name__}: {exc}"
+    return ""
+
+
+def qsphere_service(ctx) -> str:
+    """The QSphere service a run's cases go to and are read from: `--set testing.qsphere_service=` when given on
+    this command line; else the one the run's cases were already uploaded to (`qa/store.json`), so a later stage,
+    resume or status reads the same service whatever config.json says now; else config.json's (the default)."""
+    configured = str(ctx.flag("testing.qsphere_service", "") or "")
+    explain = getattr(getattr(ctx, "flags", None), "explain", None)
+    if callable(explain):
+        try:
+            if explain("testing.qsphere_service").source == "cli":
+                return configured
+        except Exception:  # an unknown flag or a hand-built context: fall through to the run's own
+            pass
+    run_dir = getattr(ctx, "run_dir", None)
+    if run_dir is not None:
+        import json
+        from pathlib import Path
+
+        try:
+            done = json.loads((Path(run_dir) / "qa" / "store.json").read_text())
+        except (OSError, ValueError):
+            done = {}
+        if isinstance(done, dict) and done.get("backend") == "qsphere" and str(done.get("service") or "").strip():
+            return str(done["service"]).strip()
+    return configured
+
+
 def get_store(ctx) -> CaseStore:
-    """Resolve the backend from flag `testing.storage`. Kiwi's deps are imported only if chosen."""
-    backend = ctx.flag("testing.storage", "json")
+    """Resolve the backend from flag `testing.storage`. Kiwi's deps are imported only if chosen.
+
+    A run QSphere started (`O1_LAUNCHER=qsphere`) always gets the JSON store, whatever `config.json` or a `--set`
+    says: QSphere is the case store for that run, and nothing it starts may read or write Kiwi."""
+    backend = "json" if launched_by_qsphere() else ctx.flag("testing.storage", "json")
     upload_status = str(ctx.flag("testing.upload_status", "PROPOSED"))
     if upload_status not in UPLOAD_STATUSES:
         raise PipelineConfigError(f"testing.upload_status={upload_status!r}; known: {list(UPLOAD_STATUSES)}")
@@ -168,4 +231,12 @@ def get_store(ctx) -> CaseStore:
             direct=bool(ctx.flag("testing.kiwi_direct", False)),
             direct_surface=str(ctx.flag("testing.kiwi_direct_surface", "web") or "web"),
         )
-    raise ValueError(f"unknown testing.storage {backend!r}; known: json, kiwi")
+    if backend == "qsphere":
+        from .qsphere import QSphereCaseStore, read_token
+
+        return QSphereCaseStore(url=str(ctx.flag("testing.qsphere_url", "") or ""),
+                                token=read_token(str(ctx.flag("testing.qsphere_auth_file", "") or "")),
+                                service=qsphere_service(ctx),
+                                source=str(ctx.flag("testing.qsphere_source", "test-agent") or "test-agent"),
+                                upload_status=upload_status)
+    raise ValueError(f"unknown testing.storage {backend!r}; known: json, kiwi, qsphere")

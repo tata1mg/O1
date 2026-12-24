@@ -319,6 +319,71 @@ well under Kiwi's own `FILE_UPLOAD_MAX_SIZE` (5 MB) and the container nginx's `c
 Traces stay in the local HTML report. A failed case's comment holds the reason, the failing requests and the
 screenshot link; a property value is capped at 255 characters, Kiwi's column size.
 
+## QSphere contract
+
+QSphere (the TCMS) runs this workflow on a person's computer through its worker
+(`worker/qsworker/testagent.py`). **In a run the worker starts, O1 never calls QSphere** (`O1_LAUNCHER=qsphere`
+forces the JSON store). The worker starts O1's own command lines and reads the files they write. This is apart
+from `testing.storage=qsphere`, where a person runs O1 themselves and O1 uploads cases and records results in
+QSphere over `/worker/import/cases` and QSphere's MCP execution tools (`store/qsphere.py`). It only offers O1 jobs on a checkout at its pinned commit (`PINNED_COMMIT = "ca93036"`), so
+a change here reaches QSphere only after it merges to `main` *and* QSphere bumps that pin.
+
+`tests/testing/test_qsphere_contract.py` checks every item below against O1's real parsers, store and stages,
+using QSphere-shaped inputs. `tests/testing/qsphere_worker.py` holds the worker's command builders and readers,
+copied verbatim from QSphere `d2f790f`. A change that breaks one of these breaks QSphere. A contract item O1 does
+does not meet is a strict `xfail` named after its finding: only F2, which stays open by design.
+`tests/testing/test_qsphere_smoke.py` runs the worker's exact command lines as subprocesses on the replay
+engine. Each run gets a sandboxed `HOME`, a local Langfuse stand-in, and no device tools on `PATH`.
+
+| What QSphere does | What O1 must keep |
+|---|---|
+| **Generate:** `harness run testing --feature F --prd P --rfc P --run-dir R --no-interactive --engine axon --set testing.storage=json --disable testing.store --disable testing.prerequisites` | Parses, and the pipeline is `sources → generate_cases → render_xlsx`. `--prd P` alone also parses and runs (see Inputs) |
+| Reads `R/qa/cases.json` (a list; at most 300 rows) | Each row has `id title priority surface precondition steps test_data expected execution module scenario_id`. The `generate_cases` gate enforces these keys |
+| **Seed:** `JsonCaseStore(R/store, upload_status="CONFIRMED").upsert_cases(F, rows)`, then appends `account:<profile>` to `data[extid]["tags"]` in the file at `summary["path"]`. It also writes `R/qa/sources.json` = `{feature, rfc_run_dir: "", sources: [], origin: "qsphere"}` | The summary carries `path`. The file is a dict keyed by extid, and each entry has a `tags` list. The executors' JSON store is `R/store`. `account:<profile>` is the profile `execute_app` signs the device in with (`app_agent.profile_of`) |
+| **Android:** `python -m workflows.testing.execute android --run-dir R --env E --android-mode agent --app-variant debug\|dev-release\|prod --engine axon [--maestro-repo M] [--production --test-account]` | Parses. Writes `qa/android/results.json` `results[]` with `extid status reason cause`, `qa/android/<extid>/verdict.json`, and `qa/android/<extid>/draft.yaml` for a PASS |
+| **Web:** `… execute ui-agent --platform web --run-dir R --env E --build B --base-url U --hosts H --set testing.ui_device=<Pixel 7\|""> --engine axon [--ui-auth S]` | **F1 (fixed in O1):** `execute` takes `--set NAME=VALUE` (repeatable) and passes it to every harness launch, after its own flags, so the caller's value wins. `execute` does not check the name; the harness refuses an unknown one. It writes `qa/agent/results.json` and `qa/agent/<extid>/verdict.json` as above |
+| Live progress: the `qa/<android\|agent>/<extid>/` folders, and `verdict.json` `status`/`verdict`/`result` = PASS, FAIL, BLOCKED or ERROR | Kept |
+| **Convert:** `… execute convert --run-dir R --engine axon --app-variant V [--maestro-repo M]` (no `--env`), then reads `qa/android/conversions.json` | Takes `--env` from the Android run's `qa/android/results.json` in the same folder (on its own it stops with "missing --env"). `results[]` has `extid`, `state` (green, stuck or rejected), `flow` and, when it is not green, `why` |
+| **Review:** a folder with `qa/sources/prd.md`, `qa/sources.json` (`origin: "qsphere"`, one PRD row), `qa/cases.json` and `qa/scenarios.json`; runs `python -m workflows.testing.evaluation --run-dir R --engine axon` | Accepted. Writes `qa/eval.json` and `qa/eval.mechanical.json` |
+| Cost: the sum of `cost_usd_total` (else `cost_usd`) over the `manifest.json` entries that have a `status` | Kept (the same sum as `runner.run_totals`) |
+| Progress: the last line of `logs/activity.log`, with its `[time] [label]` prefixes removed | Kept |
+| Environment: removes `QSPHERE*` and `WORKER_*`. Sets `O1_LAUNCHER=qsphere`, `TASK`, and `HARNESS_AXON_MODELS` (JSON, the `axon.models` flag). Expects Langfuse keys in the environment or in `config.json` | O1 reads nothing named `QSPHERE*` or `WORKER_*`. `HARNESS_AXON_MODELS` is the axon model map. **F4 (fixed in O1):** QSphere also accepts a flat `"LANGFUSE.PUBLIC_KEY"` key; `Config.get` reads that spelling when the nested `LANGFUSE.PUBLIC_KEY` is absent (the nested form wins) |
+| Reviewer notes: written between `<!-- qsphere:begin -->` and `<!-- qsphere:end -->` in `~/.config/rfc-agent/memory/generate_cases.md` and `evaluate.md` for the length of a job | `rfc_agent.memory.load_notes` reads them. **F2 (open by design):** memory notes are an rfc-agent feature only. The testing stages never add them to their prompts, so QSphere's reviewer notes have no effect in O1 |
+
+**F3 (fixed in O1):** in a process QSphere started (`O1_LAUNCHER=qsphere`, which the worker sets on every O1
+process), `store.get_store` always returns the JSON store at `<run dir>/store`, whatever `TESTING.storage` in
+`config.json` or a `--set` says, so nothing QSphere starts reads or writes Kiwi. `execute` also adds
+`--set testing.storage=json` to the commands it launches, so the logged command line says so. A person's own runs
+still follow `config.json`. The worker can also set `HARNESS_TESTING_STORAGE=json` itself, which works on O1 commits
+without this fix.
+
+## Storing cases in QSphere
+
+`testing.storage=qsphere` sends the generated suite to QSphere (way 1, flow 1): `/test-agent:test` generates, and
+`store_cases` uploads the cases as **drafts** for review in QSphere, under the service `testing.qsphere_service`
+and a requirement named after the feature (created when missing). Set it up once:
+
+```
+python -m workflows.testing.preflight setup-qsphere --url https://stagqsphere.1mg.com/api/v1 --service "<service>"
+```
+
+and save a QSphere agent token (`qsp_…`, **write** access, Configuration → Agent access) yourself in
+`~/.config/rfc-agent/qsphere.token` (`testing.qsphere_auth_file`), then `chmod 600` it. `O1_QSPHERE_TOKEN` wins over
+the file. The token is never written to `config.json`, `flags.json` or a log. `preflight check` probes the token,
+QSphere and the service with QSphere's read-only MCP `list_services`.
+
+| What | How |
+|---|---|
+| Route | `POST <url>/worker/import/cases` (only on QSphere `master`; `main` has no such route) |
+| Identity of a case | service + `testing.qsphere_source` (default `test-agent`, the source QSphere's own worker uses, so O1 and QSphere keep one set of cases per PRD) + the case id. A later upload updates an unedited draft and leaves a case reviewed or edited in QSphere alone (counted as `protected`) |
+| Mapping | as QSphere's own `testagent_cases.cases_from_rows`: id → `external_id`; the id's code → category; surface → platform (`backend` → `api`); module → group; QA comment → reference; steps one per line |
+| Tags | at most 8 (QSphere keeps no more): source, `exec:`, `surface:`, `scenario:`, the code, then `source:` / `jira:` |
+| Not supported | reading cases back, runs, executions, attachments, comments (flow 2): those calls raise, naming the store. Approved cases run from QSphere itself |
+| Runs QSphere starts | never upload: `O1_LAUNCHER=qsphere` always gets the JSON store (F3) |
+
+`tests/testing/test_qsphere_store.py` checks all of this against a local stand-in with QSphere's rules, and runs
+`harness run testing` on the replay engine against it. No real QSphere is called.
+
 ## Inputs
 
 `--feature` is required. Everything else is optional, and `--rfc-run-dir` is the normal way to supply the
@@ -328,11 +393,46 @@ sources.
 |---|---|
 | `--feature` | The store's product key, the run-dir name and the xlsx filename stem. NOT the ID prefix inside case ids — the generator picks that mnemonic itself |
 | `--rfc-run-dir` | A completed RFC run dir. `sources` reads `raw/prd.md`, `out/rfc.md`, `out/contract.md`, `out/detail/plan.md` and `raw/figma.md` (or `raw/figma_index.md`) from it. Current rfc-agent runs have no contract or plan file: they are sections 5 and 6 of `out/rfc.md`, so `sources` cuts the `## … API contract` and `## … Implementation plan` sections out of the RFC instead and records a `source_extracted` decision |
-| `--prd` `--rfc` `--contract` `--plan` `--figma` `--test-data` | Explicit paths, each overriding the corresponding file in `--rfc-run-dir` |
+| `--prd` `--rfc` `--contract` `--plan` `--figma` `--test-data` | Explicit paths, each overriding the corresponding file in `--rfc-run-dir`. The RFC is optional (see below) |
+| `--jira KEY[,KEY]` | Jira tickets as sources. Each is fetched exactly as rfc-agent's Scope fetches one (its Atlassian session, Axon's on Axon), byte for byte, into `inputs/jira-<KEY>.md`. A resumed run does not fetch again. Needs `ATLASSIAN.SITE` |
+| `--brief TEXT` | A short text saying what to test, kept verbatim as `inputs/brief.md` |
+| `--flow-id` `--attempt-id` `--qsphere-job` | QSphere's ids (see below). Also on `python -m workflows.testing.execute` and `python -m workflows.testing.evaluation`, which pass them on |
 | `--from-cases` | Skip generation: load an existing `cases.json` or `.xlsx` as the suite. It is still held to the full `generate_cases` gate |
 | `--curl` `--env` `--build` `--route-map` | `execute_be` only (`--env` and `--build` name the run for every executor) |
 | `--base-url` `--ui-login` `--ui-auth` | `execute_web` |
 | `--maestro-report` `--maestro-flows` `--maestro-map` `--maestro-blocked` | `publish_app` |
+
+### Without an RFC: `--prd`, `--jira`, `--brief`
+
+A suite needs a PRD, a Jira ticket or a brief. The RFC is optional. `--prd P --rfc P` works exactly as before:
+the same inventory, a byte-identical prompt (pinned by golden files) and the same tags. A run with no RFC:
+
+- is marked `grounding: no-rfc` in `qa/sources.json`;
+- gets a generator prompt without the RFC paragraphs. Every detail the sources do not state is marked `ASSUMED:`
+  in `qa_comment`. No route, URL or field name is invented, and backend cases are `manual` unless there is a
+  `--contract`;
+- tags every case `source:prd|jira|brief` and `jira:<KEY>` (and `source:rfc` when an RFC run also takes
+  `--jira` or `--brief`). Both stores manage these prefixes, so a later RFC run's suite drops them. A plain
+  PRD+RFC run gets none of them;
+- warns in preflight about the missing RFC instead of failing;
+- leaves its web cases to the browser agent. `derive_ui` skips each one, and says it runs through
+  `execute ui-agent` (unless `testing.ui_source_roots` names the front-end checkout).
+
+A source that was named but is not there (a mistyped path, an empty file, a ticket that cannot be read) still
+stops the run.
+
+### QSphere's ids: `--flow-id`, `--attempt-id`, `--qsphere-job`
+
+QSphere must pass these as command-line flags, because its worker strips every `QSPHERE*` and `WORKER_*`
+environment variable before it starts O1. `identity.json` records `workstream_id = flow_id`, with
+`workstream_uuid` derived as before, plus `attempt_id` and `qsphere_job_id`. The root trace gets the tags
+`flow:`, `attempt:` and `qsphere_job:`, with the same values as metadata. **The Langfuse session stays the run
+folder.** `rfc --flow-id --attempt-id` records the same ids for an RFC run.
+
+A run QSphere started (`O1_LAUNCHER=qsphere`, or any of the three flags) must be traced. Without Langfuse keys
+it stops before spending anything. `--disable obs_required` is the explicit way out. Each per-case agent
+session of `execute_ui_agent` and `execute_app` gets its own observation under the stage span
+(`EngineRequest.obs_parent`).
 
 ## Flags
 
@@ -355,7 +455,7 @@ drops `derive_spec` and `execute_be`, since both read from the store. The harnes
 
 | Flag | Type | Default | What it is for |
 |---|---|---|---|
-| `testing.storage` | `json`\|`kiwi` | `json` | Case store backend. `json` lives under `<run_dir>/store/` and never opens a socket |
+| `testing.storage` | `json`\|`kiwi`\|`qsphere` | `json` | Case store backend. `json` lives under `<run_dir>/store/` and never opens a socket; `qsphere` uploads generated cases to QSphere as drafts (see [Storing cases in QSphere](#storing-cases-in-qsphere)) |
 | `testing.feature` | str | `""` | Pinned feature key when `--feature` is not passed on the CLI |
 | `testing.product_prefix` | str | `"Diagno / "` | Store product-name prefix |
 | `testing.plan_template` | str | `"{feature} — imported test cases"` | Test-plan name |

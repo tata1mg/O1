@@ -1,0 +1,53 @@
+Produce an execution-ready QA suite for feature RSE-1.
+
+Sources (read each file before generating):
+
+PRD: <RUN>/qa/sources/prd.md
+RFC: <RUN>/qa/sources/rfc.md
+
+Not available (report each in your Step 0 inventory with this status, and do not pretend otherwise):
+API Contract: blocked — not supplied — always reported, its absence weakens the suite
+Implementation Plan: missing — not supplied
+Figma: missing — not supplied
+Test Data: blocked — not supplied — always reported, its absence weakens the suite
+
+The RFC is the grounded technical design produced from that PRD — use it for the implementation
+detail the PRD leaves out, and the PRD for intended behaviour.
+
+There is NO API contract in this run. Do not reconstruct routes from RFC prose or code
+citations: tag any case that would need a route you cannot copy verbatim as `manual` and say
+why in its qa_comment. Measured on TASK-29354-V2 without a contract: 1 of 3 generated BE
+cases named a route that actually works.
+
+Treat anything listed in the RFC under "Open questions" as an explicit coverage gap: do NOT
+invent expected behaviour for it. Note it in qa_comment instead, and write a scenario that
+documents the actual behaviour.
+
+Every case MUST carry both `execution` (http|ui|manual) and `surface` (backend|android|ios|web),
+per the skill's "Execution & Surface tagging" section. These become the store tags
+`exec:<execution>` and `surface:<surface>`, and the BE executor runs ONLY `exec:http` cases — an
+untagged case never runs and nobody notices. Tag `http` only where one request against the
+deployed service, asserting on that single response, is enough to verify the case.
+
+Write exactly two files, per the skill's 'Harness output contract' section:
+
+  <RUN>/qa/cases.json
+  <RUN>/qa/scenarios.json
+
+Do not build a workbook and do not write anywhere else — the run dir is the single audit trail
+for this feature. A deterministic gate reads both files the moment you finish; every rule in that
+contract is checked mechanically, including that each `execution: http` case's steps parse under
+the http step grammar.
+
+To check your files, run this ONE command from the run dir after writing them (and again after
+any fix). It is the gate itself: ids and their patterns, scenario<->case links, duplicates,
+Negative + Edge coverage per module, required fields, http step grammar. It also lists the
+requirement refs the cases cite and the counts by execution and module:
+
+  <CHECK_SUITE>
+
+Do not hand-roll jq/grep checks for any of that: they repeat the gate, each costs a full turn,
+and compound shell forms are denied in this sandbox.
+
+In your final message, report the Step 0 resource inventory table, the scenario/case counts by
+module, and how many cases you tagged `execution: http`.

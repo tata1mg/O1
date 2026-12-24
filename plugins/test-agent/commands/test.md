@@ -16,6 +16,24 @@ YOU are its progress view and its question UI. The run has two phases split by a
 
 Ask with AskUserQuestion, never in prose. Never answer a question for the user. No browser pane.
 
+**QSphere instead of Kiwi.** When the check's `resolved.storage` is `qsphere`, the cases are uploaded to QSphere
+(the service the user picks, section 2 step 7; `resolved.qsphere_service` is the default) as **drafts** for
+review, under a requirement named after the feature.
+Everything below holds with these changes: read "Kiwi" as "QSphere" in what you say; the preflight rows are
+`qsphere_conf`, `qsphere_token` and `qsphere` (section 2's table); the handoff (section 5) says where the drafts
+are and that they are reviewed and approved **in QSphere**. Phase B reads the approved cases back over QSphere's
+MCP execution tools: when `… status <R> --kiwi --json` returns `kiwi` without an `error`, the closing question is
+**"Ready to execute the approved cases?"** with `I've approved — execute`, `Check QSphere status`, `Later` (the
+`kiwi.*` counts are QSphere's: approved = CONFIRMED). When `kiwi.error` is set (a QSphere without those tools, or
+unreachable), say so in one line, say approved cases are run from QSphere itself (its Run button), and offer only
+`Later`. Each stage run is **one QSphere execution** with a result per case and its evidence (response JSON,
+screenshots, logs) on that result; there is no run link to give (QSphere returns none yet), so name the
+service and requirement instead. `kiwi.incomplete` > 0 → one line: that many approved cases had steps moved into
+a QSphere reusable step, which QSphere does not return yet, so they are **not run** (each run lists them among
+its skipped). An O1
+ERROR shows in QSphere as blocked with a reason starting "harness error:". Never offer `Check Kiwi status` on a
+QSphere run.
+
 ## 0. Locate the plugin's project
 
 This plugin runs the harness shipped by the `rfc-agent` plugin of the same marketplace. Resolve it once:
@@ -72,6 +90,9 @@ An argument given with no value (`--feature` alone) counts as not given.
 | `config`, `claude`, `langfuse`, `kiwi_client`, `rfc`, `prd`, `rfc_run_dir` | Relay its `fix` and stop. Nothing has run. |
 | `kiwi` with "testing.storage is 'json'" | Kiwi is not set up on this machine. Ask for the Kiwi web URL and the product prefix (e.g. `Sandbox / `), and the agent's Kiwi username, then run `… preflight setup-kiwi --kiwi-web URL --product-prefix "P" [--kiwi-user U]`. It writes those non-secret settings to `TESTING` in config.json — say so. Then re-run the check. |
 | `kiwi_conf` | There is no Kiwi login. The user creates `~/.tcms.conf` themselves (`[tcms]` url / username / password, then `chmod 600`). **Never** ask for, read, write or echo the password. Stop until they say it is done, then re-run the check. |
+| `qsphere_conf` | QSphere is not set up. Ask for QSphere's API root (e.g. `https://stagqsphere.1mg.com/api/v1`) and the QSphere service to file the cases under, then run `… preflight setup-qsphere --url URL --service "S"`. It writes those non-secret settings to `TESTING` in config.json — say so. Then re-run the check. |
+| `qsphere_token` | There is no QSphere token. The user makes a **write** agent token in QSphere (Configuration → Agent access) and saves it themselves in the file the check names, then `chmod 600` it. **Never** ask for, read, write or echo the token. Stop until they say it is done, then re-run the check. |
+| `qsphere` | Relay its message and `fix` (a refused token, an unknown service — the check lists the services there are — or QSphere unreachable). Offer `Retry`, `Generate now, store later` (as for Kiwi), `Stop`. |
 | `kiwi` unreachable | Ask **"Kiwi is unreachable — how do you want to go on?"** with: `Retry` (after connecting the VPN; re-run the check), `Generate now, store later` (phase A without the upload — section 3 with `--disable testing.store`; the handoff offers the upload), `Stop`. |
 
    Warnings do not stop the run. Say in one line what each costs: no contract → backend cases come out
@@ -84,6 +105,23 @@ An argument given with no value (`--feature` alone) counts as not given.
    its `label`; a resume of its `path`, section 1) and `Start fresh` (description: regenerates the suite,
    ~30 min; cases already reviewed in Kiwi stay as they are).
 6. Use `resolved.run_dir` from the check as `R` (a fresh `~/rfc-runs/<date>-testing-<feature>` folder).
+7. **QSphere only (`resolved.storage` is `qsphere`): which service.** Run
+   `uv run --project <PROJ> python -m workflows.testing.preflight qsphere-services --run-dir <R> --json` (read-only).
+   It gives `default` (the service this run's cases already went to, else `testing.qsphere_service` from
+   config.json; `default_from` says which), and `services`, default first. Ask with AskUserQuestion
+   **"Which QSphere service should the cases go to? Default: <default>"**: the first option is
+   `<default> (default)` (description: "from config.json" or "this run's cases are already there"), then up to
+   three more from `services`; the user can type another name under Other. Never pick for them.
+   - `default_from` is `this run` → say that choosing another service files a second copy of the suite there,
+     and that the run's later stages and status keep reading the service its cases are in unless told otherwise.
+   - `default_missing` → the configured service is not in QSphere: leave it out of the options and say so.
+   - `error` set → relay it and use the default without asking (the preflight's `qsphere` row covers a refused
+     token or an unreachable QSphere).
+   - A typed name that is not in `services` → say QSphere has no such service (services are created by people
+     in QSphere, never from here) and ask again.
+   Call the answer `S`. Every harness launch of this run below adds `--set testing.qsphere_service=<S>` (the
+   `[service]` slot); once the upload is done the run keeps `S` by itself (`qa/store.json`), so phase B, status
+   and resumes read the same service.
 
 ## 3. Phase A — launch
 
@@ -98,7 +136,7 @@ and, with `run_in_background`, ONE command that begins with the label (the task 
 shell by the start of its command):
 
 ```
-TASK="testing · <R folder name>" O1_LAUNCHER=claude-code uv run --project <PROJ> harness run testing --feature F --rfc-run-dir D --run-dir <R> --no-interactive [overrides] [--disable testing.store] > "<R>/logs/run.generate.out" 2>&1
+TASK="testing · <R folder name>" O1_LAUNCHER=claude-code uv run --project <PROJ> harness run testing --feature F --rfc-run-dir D --run-dir <R> --no-interactive [overrides] [service] [--disable testing.store] > "<R>/logs/run.generate.out" 2>&1
 ```
 
 In the same turn, start a **Monitor** (`timeout_ms` 1800000, description `testing run events`):
@@ -145,10 +183,11 @@ Run `… status <R> --json`. Each launch writes its own log (`<R>/logs/run.<kind
 ### 4b. Upload to Kiwi (phase A ran without it, or the upload failed)
 
 Re-run `… preflight check … --json`; if `kiwi` still fails, say so and stop (the user can resume later with
-`/test-agent:test --run-dir <R>`). Otherwise, in the background and monitored as in section 3:
+`/test-agent:test --run-dir <R>`). With QSphere, ask the service as in section 2 step 7 unless `S` was
+answered in this conversation. Otherwise, in the background and monitored as in section 3:
 
 ```
-TASK="testing · <R folder name> · store" O1_LAUNCHER=claude-code uv run --project <PROJ> harness run testing --feature F --rfc-run-dir D --run-dir <R> --stages store_cases,prerequisites --no-interactive > "<R>/logs/run.store.out" 2>&1
+TASK="testing · <R folder name> · store" O1_LAUNCHER=claude-code uv run --project <PROJ> harness run testing --feature F --rfc-run-dir D --run-dir <R> --stages store_cases,prerequisites --no-interactive [service] > "<R>/logs/run.store.out" 2>&1
 ```
 
 (`prerequisites` is skipped when already green.) Then section 5.
@@ -164,7 +203,10 @@ From `… status <R> --kiwi --json`, post ONE message, in this order:
    words (`structural_completeness` → "some preconditions are a bare n/a"). Otherwise one line: *"Not scored
    yet — `/test-agent:evaluate` rates it against the rubric and the 14 compliance checks (~15 min), any
    time."*
-3. **In Kiwi.** `<store.total>` cases in `<store.product>` as PROPOSED — link `store.plan_url`. If
+3. **In Kiwi.** (QSphere run: **In QSphere.** `<store.total>` cases as drafts in service `<store.service>`,
+   requirement `<store.requirement>` (`store.created` new, `store.updated` updated; `store.protected` already
+   reviewed or edited there were left as they are). There is no link: open the service, then the requirement.)
+   `<store.total>` cases in `<store.product>` as PROPOSED — link `store.plan_url`. If
    `store.protected` > 0: that many cases were already reviewed and were left as they are (a suggestion
    comment shows what changed). If `kiwi.stale` is non-empty: the plan also holds that many cases from
    earlier runs that this suite no longer has — they can be set to DISABLED.

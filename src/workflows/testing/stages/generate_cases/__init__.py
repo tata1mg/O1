@@ -28,9 +28,31 @@ SKILL_PATH = Path(__file__).resolve().parents[2] / "skills" / "qa-test-case-gene
 CHECK_SUITE = f"{sys.executable} {Path(__file__).resolve().parents[2] / 'check_suite.py'}"
 
 
+#: The no-RFC variant's grounding paragraph (O1-8): what to do when nothing describes the implementation.
+NO_RFC_RULES = [
+    "There is NO RFC in this run: the sources above (a PRD, Jira tickets and/or a brief) say what the feature",
+    "should do, and nothing here describes how it is built. Generate from what they state, and no further:",
+    "",
+    "- Mark every assumption. Anything a case needs that the sources do not state (a screen name, a",
+    "  message, a rule, a value) goes in that case's qa_comment, starting `ASSUMED:` and saying what was",
+    "  assumed. Step text may name what a source names, and nothing more specific.",
+    "- Never invent a route, URL, deep link or field name.",
+    "- Size the suite to the sources. Do not pad to reach a count: a one-line brief gives a small suite.",
+    "  The Negative + Edge Case per module rule still holds.",
+    "- `requirement` on each case is the Jira key it comes from, `PRD`, or `brief`.",
+    "- When a Jira ticket and the brief or the PRD disagree, the ticket wins; note the conflict in qa_comment.",
+    "",
+]
+
+
 def _build_prompt(ctx: RunContext) -> str:
+    from ..sources import no_rfc
+
     feature = feature_of(ctx)
     inv = read_json(ctx.path("qa/sources.json"), {}) or {}
+    # An RFC run's prompt is EXACTLY what it always was (pinned by a golden test); only a run without an RFC gets
+    # the variant, and only in the paragraphs that talk about the RFC.
+    grounded = not no_rfc(inv)
     rows = {r["label"]: r for r in inv.get("sources", [])}
     present = [r for r in inv.get("sources", []) if r["status"] == "present"]
     missing = [r for r in inv.get("sources", []) if r["status"] != "present"]
@@ -49,12 +71,15 @@ def _build_prompt(ctx: RunContext) -> str:
             "otherwise):",
         ]
         lines += [f"{r['label']}: {r['status']}{' — ' + r['note'] if r['note'] else ''}" for r in missing]
-    lines += [
-        "",
-        "The RFC is the grounded technical design produced from that PRD — use it for the implementation",
-        "detail the PRD leaves out, and the PRD for intended behaviour.",
-        "",
-    ]
+    if grounded:
+        lines += [
+            "",
+            "The RFC is the grounded technical design produced from that PRD — use it for the implementation",
+            "detail the PRD leaves out, and the PRD for intended behaviour.",
+            "",
+        ]
+    else:
+        lines += ["", *NO_RFC_RULES]
     if rows.get("API Contract", {}).get("status") == "present":
         lines += [
             "The API Contract is the authority on every route, request shape, response field, nullability",
@@ -64,6 +89,12 @@ def _build_prompt(ctx: RunContext) -> str:
             "green against the wrong endpoint, and nobody notices. If the contract does not cover an",
             "endpoint a case needs, say so in that case's qa_comment and tag it `manual` rather than",
             "guessing the path.",
+            "",
+        ]
+    elif not grounded:
+        lines += [
+            "There is NO API contract in this run, so no backend case can name a route: tag every backend",
+            "case `manual` and say why in its qa_comment.",
             "",
         ]
     else:
@@ -81,11 +112,14 @@ def _build_prompt(ctx: RunContext) -> str:
             "suggestions.",
             "",
         ]
+    if grounded:
+        lines += [
+            'Treat anything listed in the RFC under "Open questions" as an explicit coverage gap: do NOT',
+            "invent expected behaviour for it. Note it in qa_comment instead, and write a scenario that",
+            "documents the actual behaviour.",
+            "",
+        ]
     lines += [
-        'Treat anything listed in the RFC under "Open questions" as an explicit coverage gap: do NOT',
-        "invent expected behaviour for it. Note it in qa_comment instead, and write a scenario that",
-        "documents the actual behaviour.",
-        "",
         "Every case MUST carry both `execution` (http|ui|manual) and `surface` (backend|android|ios|web),",
         'per the skill\'s "Execution & Surface tagging" section. These become the store tags',
         "`exec:<execution>` and `surface:<surface>`, and the BE executor runs ONLY `exec:http` cases — an",
