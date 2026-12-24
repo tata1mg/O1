@@ -118,7 +118,7 @@ def bootstrap_run(root: Path, feature: str, plan_id: str = "", today: date | Non
 
 
 def command(kind: str, run_dir: Path, *, env: str = "", build: str = "", headed: bool = False,
-            cases: str = "", curl: str = "", flags=None, only_existing: bool = False,
+            cases: str = "", curl: str = "", personas: str = "", flags=None, only_existing: bool = False,
             engine: str = "", base_url: str = "", ui_auth: str = "", hosts: str = "",
             browser: str = "", read_only: bool = False, parallel: int = 0, production: bool = False,
             test_account: bool = False, untagged: str = "", android_mode: str = "", app_variant: str = "",
@@ -148,8 +148,9 @@ def command(kind: str, run_dir: Path, *, env: str = "", build: str = "", headed:
         missing.append("a Kiwi-direct run has no generated suite: use `ui-agent` (web and/or Android)")
     if kind == "backend":
         curl = curl or str((flags.get("testing.curl") if flags else "") or "")
-        if not curl:
-            missing.append("--curl (or testing.curl in config)")
+        personas = personas or str((flags.get("testing.personas") if flags else "") or "")
+        if not curl and not personas:
+            missing.append("--curl or --personas (or testing.curl / testing.personas in config)")
     if missing:
         raise SystemExit(f"execute {kind}: missing {', '.join(missing)}")
     cmd = ["uv", "run", "--project", str(PROJECT), "harness", "run", "testing", "--feature", feature,
@@ -168,7 +169,9 @@ def command(kind: str, run_dir: Path, *, env: str = "", build: str = "", headed:
     if kind == "web" and not only_existing:
         cmd += ["--enable", "testing.ui_only_new"]
     if kind == "backend":
-        cmd += ["--curl", str(Path(curl).expanduser())]
+        for flag, value in (("--curl", curl), ("--personas", personas)):
+            if value:
+                cmd += [flag, str(Path(value).expanduser())]
     if cases:
         cmd += ["--set", f"testing.cases={cases}"]
     if engine:  # the agents' engine (derive_spec, derive_ui); `/test` inside Axon passes axon
@@ -541,6 +544,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--headed", action="store_true")
     ap.add_argument("--cases", default="", help="comma-separated case ids (backend: narrows derive_spec)")
     ap.add_argument("--curl", default="")
+    ap.add_argument("--personas", default="", help="backend: the filled copy of qa/personas.json (a curl and the "
+                                                   "real ids per test user)")
     ap.add_argument("--base-url", default="", help="web / ui-agent: the web app's origin on the environment")
     ap.add_argument("--ui-auth", default="",
                     help="web / ui-agent: a Playwright storage-state file with a logged-in session")
@@ -649,7 +654,7 @@ def main(argv: list[str] | None = None) -> int:
         PLATFORMS[args.platform or "web"] if args.kind == "ui-agent" else (args.kind,)
     for kind in kinds:
         cmd = command(kind, run_dir, env=args.env, build=args.build, headed=args.headed, cases=args.cases,
-                      curl=args.curl, flags=flags, only_existing=args.only_existing,
+                      curl=args.curl, personas=args.personas, flags=flags, only_existing=args.only_existing,
                       engine=args.engine, base_url=args.base_url, ui_auth=args.ui_auth, hosts=args.hosts,
                       browser=args.browser, read_only=args.read_only,
                       parallel=args.parallel, production=args.production,

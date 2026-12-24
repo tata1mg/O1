@@ -397,8 +397,9 @@ sources.
 | `--jira KEY[,KEY]` | Jira tickets as sources. Each is fetched exactly as rfc-agent's Scope fetches one (its Atlassian session, Axon's on Axon), byte for byte, into `inputs/jira-<KEY>.md`. A resumed run does not fetch again. Needs `ATLASSIAN.SITE` |
 | `--brief TEXT` | A short text saying what to test, kept verbatim as `inputs/brief.md` |
 | `--flow-id` `--attempt-id` `--qsphere-job` | QSphere's ids (see below). Also on `python -m workflows.testing.execute` and `python -m workflows.testing.evaluation`, which pass them on |
-| `--from-cases` | Skip generation: load an existing `cases.json` or `.xlsx` as the suite. It is still held to the full `generate_cases` gate |
-| `--curl` `--env` `--build` `--route-map` | `execute_be` only (`--env` and `--build` name the run for every executor) |
+| `--from-cases` | Skip generation: load an existing `cases.json` or `.xlsx` as the suite. It is held to the `generate_cases` gate for shape and `http` grammar, not to the `suite_rules` a generated suite must also meet |
+| `--personas FILE` | `derive_spec`, `execute_be`: a filled copy of the run's `qa/personas.json` (or `testing.personas`). Per test user: `curl` = the path of a captured curl, `ids` = the real values behind `{{P1.name}}` in the steps, `check` = a GET and a Require that show whose session it is. A case whose persona has no curl is BLOCKED, one whose ids are empty is not derived; both say so. Never put a password, OTP, cookie or token in it |
+| `--curl` `--env` `--build` `--route-map` | `execute_be` only; `--curl` is the identity of the cases that name no persona (`--env` and `--build` name the run for every executor) |
 | `--base-url` `--ui-login` `--ui-auth` | `execute_web` |
 | `--maestro-report` `--maestro-flows` `--maestro-map` `--maestro-blocked` | `publish_app` |
 

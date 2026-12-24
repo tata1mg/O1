@@ -20,28 +20,42 @@ why in its qa_comment. Measured on TASK-29354-V2 without a contract: 1 of 3 gene
 cases named a route that actually works.
 
 Treat anything listed in the RFC under "Open questions" as an explicit coverage gap: do NOT
-invent expected behaviour for it. Note it in qa_comment instead, and write a scenario that
-documents the actual behaviour.
+invent expected behaviour for it, and do NOT write a case that records what happens. Test the
+part a source gives an answer for, and list the rest in qa/open_questions.json. Where the PRD and
+the RFC disagree, the case follows the RFC, has `basis`: "rfc" and names the difference in its
+qa_comment; list that difference too.
 
-Every case MUST carry both `execution` (http|ui|manual) and `surface` (backend|android|ios|web),
+Every case MUST carry both `execution` (http|ui|manual) and `surface` (backend|android|ios|web|admin),
 per the skill's "Execution & Surface tagging" section. These become the store tags
 `exec:<execution>` and `surface:<surface>`, and the BE executor runs ONLY `exec:http` cases — an
 untagged case never runs and nobody notices. Tag `http` only where one request against the
 deployed service, asserting on that single response, is enough to verify the case.
 
-Write exactly two files, per the skill's 'Harness output contract' section:
+Write exactly these files, per the skill's 'Harness output contract' section:
+
+  <RUN>/qa/personas.json  (the test users the cases name)
+  <RUN>/qa/setups.json  (the configured page states the cases need; {} when none)
+  <RUN>/qa/open_questions.json  (a list; [] when none)
+  <RUN>/qa/parts/<MODULE>.json  (one per module: {"scenarios": [...], "cases": [...]})
+
+Work ONE MODULE AT A TIME, one part file per message: work out a module's scenarios and cases, write its
+file, then start on the next module. Do not plan every case up front and do not put two modules in one
+message: a message that runs over the output limit is cut off and everything in it is lost. Split a module
+of more than about 20 cases into two files (`<MODULE>.1.json`, `<MODULE>.2.json`). Python joins the parts
+into the two files below. When you are fixing a previous attempt, edit those two:
 
   <RUN>/qa/cases.json
   <RUN>/qa/scenarios.json
 
 Do not build a workbook and do not write anywhere else — the run dir is the single audit trail
-for this feature. A deterministic gate reads both files the moment you finish; every rule in that
+for this feature. A deterministic gate reads the files the moment you finish; every rule in that
 contract is checked mechanically, including that each `execution: http` case's steps parse under
 the http step grammar.
 
 To check your files, run this ONE command from the run dir after writing them (and again after
 any fix). It is the gate itself: ids and their patterns, scenario<->case links, duplicates,
-Negative + Edge coverage per module, required fields, http step grammar. It also lists the
+Negative + Edge coverage per module, required fields, http step grammar, and the skill's 'Cases that
+run unattended' rules. It also lists the
 requirement refs the cases cite and the counts by execution and module:
 
   <CHECK_SUITE>

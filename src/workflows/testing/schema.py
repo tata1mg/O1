@@ -38,7 +38,10 @@ TYPE_ENUM: tuple[str, ...] = tuple(TYPE_CODES.values())
 SCENARIO_TYPES: tuple[str, ...] = tuple(TYPE_CODES)
 
 EXECUTION_ENUM: tuple[str, ...] = ("http", "ui", "manual")  # SKILL.md:96
-SURFACE_ENUM: tuple[str, ...] = ("backend", "android", "ios", "web")  # SKILL.md:98
+#: `admin` is an internal tool (DMG). It is its own surface because `web` cases are opened on the customer site.
+SURFACE_ENUM: tuple[str, ...] = ("backend", "android", "ios", "web", "admin")
+#: Which document an expected result comes from, so a reviewer can tell PRD behaviour from RFC design.
+BASIS_ENUM: tuple[str, ...] = ("prd", "rfc", "contract", "figma", "jira", "brief")
 STATUS_ENUM: tuple[str, ...] = ("Passed", "Failed", "Blocked", "Not Tested")  # SKILL.md:94
 PRIORITY_ENUM: tuple[str, ...] = ("Critical", "High", "Medium", "Low")
 
@@ -52,7 +55,11 @@ CASE_FIELDS: tuple[str, ...] = (
     "precondition", "steps", "test_data", "expected", "type", "status", "qa_comment",
 )
 #: Carried through the whole pipeline but not required to be non-empty (not a delivered column).
-CASE_OPTIONAL_FIELDS: tuple[str, ...] = ("requirement",)
+#: `persona` = who runs it (qa/personas.json), `depends_on` = case ids that must pass first, `basis` = BASIS_ENUM,
+#: `needs` = why it cannot run yet ("route-confirmation"), `page_setup` = the configured page state it needs
+#: (qa/setups.json).
+CASE_OPTIONAL_FIELDS: tuple[str, ...] = ("requirement", "persona", "depends_on", "basis", "needs",
+                                         "page_setup")
 
 SCENARIO_FIELDS: tuple[str, ...] = (
     "id", "module", "feature", "description", "type", "priority",
@@ -255,5 +262,34 @@ def case_tags(case: dict, feature: str, extra: tuple[str, ...] | list[str] = ())
     # classify it, and an unclassified case is not runnable at all (never "runs by default").
     if case.get("execution"):
         tags.append(f"exec:{str(case['execution']).lower()}")
-    tags += [t for t in extra if t not in tags]
+    tags += [t for t in (*run_tags(case), *extra) if t not in tags]
+    return tags
+
+
+#: Tags the stores manage beside exec:/surface: — a regenerated case that lost one drops it. The two `needs-` tags
+#: are named in full: a reviewer's own `needs-device` is theirs, never the store's to remove.
+RUN_TAG_PREFIXES: tuple[str, ...] = ("persona:", "depends:", "basis:", "setup:", "needs-route-confirmation",
+                                     "needs-test-data")
+
+
+def depends_on(case: dict) -> list[str]:
+    value = case.get("depends_on") or []
+    return [str(v).strip() for v in (value if isinstance(value, list) else str(value).split(",")) if str(v).strip()]
+
+
+def run_tags(case: dict) -> list[str]:
+    """How a case runs, as tags: the store keeps only the id, the text and the tags, so anything the executor
+    must know travels here."""
+    from .personas import RE_REF
+
+    tags = [f"persona:{case['persona']}"] if case.get("persona") else []
+    tags += [f"depends:{d}" for d in depends_on(case)]
+    if case.get("basis"):
+        tags.append(f"basis:{case['basis']}")
+    if case.get("page_setup"):
+        tags.append(f"setup:{case['page_setup']}")
+    if case.get("needs"):
+        tags.append(f"needs-{case['needs']}")
+    if RE_REF.search(str(case.get("steps") or "")):
+        tags.append("needs-test-data")
     return tags

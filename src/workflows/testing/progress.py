@@ -185,7 +185,8 @@ class Tracker:
 
     def _count(self, cur: StageState) -> str:
         if cur.stage == "generate_cases" and cur.phase == "writing cases":
-            n = count_ids(self.run_dir / "qa/cases.json", "TC-")
+            n = sum(count_ids(p, "TC-") for p in (self.run_dir / "qa/cases.json",
+                                                  *(self.run_dir / "qa/parts").glob("*.json")))
             return f"{n} so far" if n else ""
         if cur.stage == "generate_cases" and cur.phase == "writing scenarios":
             n = count_ids(self.run_dir / "qa/scenarios.json", "TS-")
@@ -222,7 +223,7 @@ def phase_of(stage: str, text: str) -> str:
         if stage == "generate_cases":
             if target.endswith("scenarios.json"):
                 return "writing scenarios"
-            if target.endswith("cases.json"):
+            if target.endswith("cases.json") or "parts/" in target:
                 return "writing cases"
         if stage == "evaluate" and target.endswith("eval.json"):
             return "writing the scorecard"

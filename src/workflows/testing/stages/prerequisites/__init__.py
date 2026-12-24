@@ -132,7 +132,9 @@ def _render(ctx: RunContext, facts: dict) -> None:
     doc = read_json(ctx.path(DOC_OUT), {})
     doc = doc if isinstance(doc, dict) else {}
     feature = feature_of(ctx)
-    ctx.path(MD_OUT).write_text(prereqs.render_md(feature, facts, doc), encoding="utf-8")
+    ctx.path(MD_OUT).write_text(prereqs.render_md(
+        feature, facts, doc, read_json(ctx.path("qa/personas.json"), {}), read_json(ctx.path("qa/setups.json"), {}),
+        read_json(ctx.path("qa/cases.json"), [])), encoding="utf-8")
     ctx.path(TEMPLATE_OUT).write_text(prereqs.render_template(feature, doc), encoding="utf-8")
     decisions.record(ctx, "prerequisites", "prerequisites_listed",
                      why="what prestag needs before the suite can run, for the team to provision and fill",

@@ -17,9 +17,10 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from harness.contracts import RunContext, Stage, StageResult
+from harness.contracts import RunContext, Stage, StageResult, guidance_path
 
-from ... import be_spec, schema
+from ... import be_spec, schema, suite_rules
+from ..._io import parse_json
 from .. import feature_of, guidance_note, read_json, read_json_gated, run_engine_stage, write_json
 
 SKILL_PATH = Path(__file__).resolve().parents[2] / "skills" / "qa-test-case-generator" / "SKILL.md"
@@ -87,8 +88,9 @@ def _build_prompt(ctx: RunContext) -> str:
             "paraphrase a route, never reconstruct one from RFC prose or a code citation, and never invent",
             "query parameters. A case whose route is wrong is worse than a missing case: it runs, it goes",
             "green against the wrong endpoint, and nobody notices. If the contract does not cover an",
-            "endpoint a case needs, say so in that case's qa_comment and tag it `manual` rather than",
-            "guessing the path.",
+            "endpoint a case needs but the RFC names one, write the case with the RFC's route and set",
+            "`needs`: \"route-confirmation\" — it is not run until a person confirms the route. When no source",
+            "names a route, tag the case `manual` and say so in its qa_comment.",
             "",
         ]
     elif not grounded:
@@ -115,30 +117,44 @@ def _build_prompt(ctx: RunContext) -> str:
     if grounded:
         lines += [
             'Treat anything listed in the RFC under "Open questions" as an explicit coverage gap: do NOT',
-            "invent expected behaviour for it. Note it in qa_comment instead, and write a scenario that",
-            "documents the actual behaviour.",
+            "invent expected behaviour for it, and do NOT write a case that records what happens. Test the",
+            "part a source gives an answer for, and list the rest in qa/open_questions.json. Where the PRD and",
+            "the RFC disagree, the case follows the RFC, has `basis`: \"rfc\" and names the difference in its",
+            "qa_comment; list that difference too.",
             "",
         ]
     lines += [
-        "Every case MUST carry both `execution` (http|ui|manual) and `surface` (backend|android|ios|web),",
+        "Every case MUST carry both `execution` (http|ui|manual) and `surface` (backend|android|ios|web|admin),",
         'per the skill\'s "Execution & Surface tagging" section. These become the store tags',
         "`exec:<execution>` and `surface:<surface>`, and the BE executor runs ONLY `exec:http` cases — an",
         "untagged case never runs and nobody notices. Tag `http` only where one request against the",
         "deployed service, asserting on that single response, is enough to verify the case.",
         "",
-        "Write exactly two files, per the skill's 'Harness output contract' section:",
+        "Write exactly these files, per the skill's 'Harness output contract' section:",
+        "",
+        f"  {ctx.path('qa/personas.json')}  (the test users the cases name)",
+        f"  {ctx.path('qa/setups.json')}  (the configured page states the cases need; {{}} when none)",
+        f"  {ctx.path('qa/open_questions.json')}  (a list; [] when none)",
+        f"  {ctx.path('qa/parts')}/<MODULE>.json  (one per module: {{\"scenarios\": [...], \"cases\": [...]}})",
+        "",
+        "Work ONE MODULE AT A TIME, one part file per message: work out a module's scenarios and cases, write its",
+        "file, then start on the next module. Do not plan every case up front and do not put two modules in one",
+        "message: a message that runs over the output limit is cut off and everything in it is lost. Split a module",
+        "of more than about 20 cases into two files (`<MODULE>.1.json`, `<MODULE>.2.json`). Python joins the parts",
+        "into the two files below. When you are fixing a previous attempt, edit those two:",
         "",
         f"  {ctx.path('qa/cases.json')}",
         f"  {ctx.path('qa/scenarios.json')}",
         "",
         "Do not build a workbook and do not write anywhere else — the run dir is the single audit trail",
-        "for this feature. A deterministic gate reads both files the moment you finish; every rule in that",
+        "for this feature. A deterministic gate reads the files the moment you finish; every rule in that",
         "contract is checked mechanically, including that each `execution: http` case's steps parse under",
         "the http step grammar.",
         "",
         "To check your files, run this ONE command from the run dir after writing them (and again after",
         "any fix). It is the gate itself: ids and their patterns, scenario<->case links, duplicates,",
-        "Negative + Edge coverage per module, required fields, http step grammar. It also lists the",
+        "Negative + Edge coverage per module, required fields, http step grammar, and the skill's 'Cases that",
+        "run unattended' rules. It also lists the",
         "requirement refs the cases cite and the counts by execution and module:",
         "",
         f"  {CHECK_SUITE}" + ("" if ctx.flag("testing.require_case_per_scenario", True)
@@ -173,35 +189,107 @@ def _engine(stage: Stage, ctx: RunContext):
         return StageResult(
             final_text=f"loaded {len(cases)} cases and {len(scenarios)} scenarios from {src}",
             duration_s=time.monotonic() - t0, engine_desc="python:from_cases")
-    return run_engine_stage(stage, ctx, SKILL_PATH)
+    if not guidance_path(ctx.run_dir, stage.name).exists():  # a fresh attempt, not a revision
+        for stale in (*part_files(ctx.run_dir), ctx.path("qa/cases.json"), ctx.path("qa/scenarios.json")):
+            stale.unlink(missing_ok=True)
+    result = run_engine_stage(stage, ctx, SKILL_PATH)
+    _join_parts(ctx)
+    return result
+
+
+def part_files(run_dir: Path) -> list[Path]:
+    """`qa/parts/<MODULE>.json`, in name order: the suite while the generator is still writing it.
+
+    One message cannot hold a whole suite: 108 cases' scenarios took 60,943 of a message's 64,000 output tokens
+    (2026-12-18), and the next suite was cut off mid-file and lost its 40 minutes (2026-12-24)."""
+    return sorted((Path(run_dir) / "qa" / "parts").glob("*.json"))
+
+
+def load_suite(run_dir: Path) -> tuple[list, list, list[str]]:
+    """The suite on disk -> (cases, scenarios, failures). Part files are laid over `cases.json`/`scenarios.json`,
+    each replacing its own modules, so a revision can rewrite one module without repeating the others."""
+    parts = part_files(run_dir)
+    suite: dict[str, list] = {"cases": [], "scenarios": []}
+    for name in suite:
+        path = Path(run_dir) / "qa" / f"{name}.json"
+        if parts and not path.is_file():
+            continue
+        value, bad = read_json_gated(path, expect=list)
+        if bad:
+            return [], [], bad
+        suite[name] = value
+    written: dict[str, list] = {"cases": [], "scenarios": []}
+    for path in parts:
+        part, why = parse_json(path)
+        if why or not isinstance(part, dict) or not all(isinstance(part.get(k), list) for k in suite):
+            return [], [], [f"qa/parts/{path.name}: {why or 'expected an object with `scenarios` and `cases` lists'}"]
+        for name in written:
+            written[name] += part[name]
+    modules = {r.get("module") for rows in written.values() for r in rows if isinstance(r, dict)}
+    for name in suite:
+        suite[name] = [r for r in suite[name] if not isinstance(r, dict) or r.get("module") not in modules]
+        suite[name] += written[name]
+    return suite["cases"], suite["scenarios"], []
+
+
+def _join_parts(ctx: RunContext) -> None:
+    """Write the joined suite and drop the parts. Parts that do not read stay: the gate names the broken one."""
+    parts = part_files(ctx.run_dir)
+    if not parts:
+        return
+    cases, scenarios, bad = load_suite(ctx.run_dir)
+    if bad:
+        return
+    write_json(ctx.path("qa/cases.json"), cases)
+    write_json(ctx.path("qa/scenarios.json"), scenarios)
+    for p in parts:
+        p.unlink()
 
 
 def _gate(ctx: RunContext) -> list[str]:
-    cases, bad = read_json_gated(ctx.path("qa/cases.json"), expect=list)
+    cases, scenarios, bad = load_suite(ctx.run_dir)
     if bad:
         return bad
-    scenarios, bad = read_json_gated(ctx.path("qa/scenarios.json"), expect=list)
+    side, bad = side_files(ctx.run_dir)
     if bad:
         return bad
-    return suite_failures(cases, scenarios,
+    # A suite loaded with --from-cases was written before these rules, or by hand: it is held to its shape only.
+    return suite_failures(cases, scenarios, rules=not ctx.inputs.get("from_cases"), **side,
                           require_case_per_scenario=bool(ctx.flag("testing.require_case_per_scenario", True)))
 
 
-def suite_failures(cases: list, scenarios: list, *, require_case_per_scenario: bool = True) -> list[str]:
+def side_files(run_dir: Path) -> tuple[dict, list[str]]:
+    """The suite's optional companions -> ({"users": …, "setups": …}, failures)."""
+    out, bad = {}, []
+    for key, name in (("users", "personas"), ("setups", "setups")):
+        path = Path(run_dir) / "qa" / f"{name}.json"
+        if path.is_file():
+            out[key], why = parse_json(path)
+            if why:
+                bad.append(f"qa/{name}.json: {why}")
+    return out, bad
+
+
+def suite_failures(cases: list, scenarios: list, *, require_case_per_scenario: bool = True, rules: bool = True,
+                   users: dict | None = None, setups: dict | None = None) -> list[str]:
     """The gate's checks on an already-parsed suite — shared with `check_suite.py`, so the model's check
     and the gate cannot disagree."""
     failures = schema.validate_suite(cases, scenarios, require_case_per_scenario=require_case_per_scenario)
     # The http grammar check: the same parser the deriver runs, so "executable" is decided once.
+    entries: dict[str, dict] = {}
     for c in schema.http_cases(cases):
-        entry, why = be_spec.parse_case(str(c.get("id") or "<no id>"), schema.render_text(c))
+        entry, why = be_spec.parse_case(str(c.get("id") or "<no id>"), schema.render_text(c), strict=rules)
         if entry is None:
             failures.append(f"{c.get('id')}: tagged execution=http but its steps do not parse — {why}. "
                             f"Either restate the steps in the required Send/Assert forms or retag the "
                             f"case ui/manual.")
             continue
+        entries[str(c.get("id"))] = entry
         if "expect_status" not in entry:
             failures.append(f"{c.get('id')}: tagged execution=http but no `Assert status == <code>` step — "
                             f"the status is always stated, never assumed.")
+    if rules:
+        failures += suite_rules.failures([c for c in cases if isinstance(c, dict)], entries, users, setups)
     return failures
 
 

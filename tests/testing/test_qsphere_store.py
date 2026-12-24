@@ -837,7 +837,9 @@ def test_backend_stages_read_approved_cases_from_qsphere_and_record_results_with
     monkeypatch.setenv(qmod.TOKEN_ENV, TOKEN)
     curl = tmp_path / "curl.txt"
     curl.write_text("curl 'https://svc.test/anything' -H 'x-client: web'")
-    ctx = ctx_factory(tmp_path / "run", inputs={"feature": "LABSCART", "curl": str(curl), "env": "staging",
+    users = tmp_path / "personas.json"
+    users.write_text(json.dumps({"P1": {"curl": str(curl)}}))
+    ctx = ctx_factory(tmp_path / "run", inputs={"feature": "LABSCART", "personas": str(users), "env": "staging",
                                                 "build": "b1"},
                       flags=qflags(url, tmp_path / "no-file", **{"testing.attach_responses": True}))
     write_json(ctx.path("qa/cases.json"), clean_cases)

@@ -133,6 +133,8 @@ NAMES = (
     _f("timeout_s", int, 30,
        "Per-request timeout for the executor, in seconds (was hardcoded 30 in be_execute.py:112)."),
     _f("curl", str, "", "Path to a captured curl file supplying the request envelope (host, auth, headers)."),
+    _f("personas", str, "", "Path to a filled copy of qa/personas.json: a captured curl and the real ids per test "
+                            "user."),
     _f("env", str, "", "Environment name recorded on the run and on every execution property."),
     _f("build", str, "", "Build identifier recorded on the run."),
     _f("route_map", str, "",

@@ -69,11 +69,11 @@ def test_every_case_is_executed_and_recorded_locally(be_ctx):
         result, failures = run_stage(be_ctx)
     assert failures == []
     data = json.loads(be_ctx.path("qa/results.json").read_text())
-    assert data["tally"] == {"PASS": 1, "BLOCKED": 1}   # a 404 is BLOCKED, never FAIL
+    assert data["tally"] == {"PASS": 2}   # the 404 case expects a 404, and its body is the service's own
     assert {r["extid"] for r in data["results"]} == {"TC-RSE-SLOT-FUNC-01", "TC-RSE-SLOT-NEG-01"}
     for row in data["results"]:
         assert set(row) == {"extid", "path", "status", "detail", "http_status", "duration_s"}
-    assert "PASS=1" in result.final_text
+    assert "PASS=2" in result.final_text
 
 
 def test_results_are_also_recorded_in_the_store(be_ctx):
@@ -165,7 +165,7 @@ def test_a_failed_preflight_is_an_engine_failure_and_records_nothing(be_ctx):
 def test_preflight_tolerates_blocked_and_404(be_ctx):
     """Only ERROR is fatal. The question is reachability, not correctness."""
     responses = {"/radiology/v1/slots?lab_id=42": ({"error": "nope"}, "404"),
-                 "/radiology/v1/slots?lab_id=999999": ({"error": "lab_not_found"}, "404")}
+                 "/radiology/v1/slots?lab_id=999999": ({"message": "no route"}, "404")}
     with responder(responses):
         _, failures = run_stage(be_ctx)
     assert failures == []
@@ -234,7 +234,7 @@ def test_dry_run_executes_but_writes_nothing_to_the_store(tmp_path, ctx_factory,
     with responder(HEALTHY):
         _, failures = run_stage(c)
     assert failures == []
-    assert json.loads(c.path("qa/results.json").read_text())["tally"] == {"PASS": 1, "BLOCKED": 1}
+    assert json.loads(c.path("qa/results.json").read_text())["tally"] == {"PASS": 2}
     assert not (c.run_dir / "store").exists()
 
 

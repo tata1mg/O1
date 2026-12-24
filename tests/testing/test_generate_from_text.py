@@ -149,7 +149,8 @@ def _prd_rfc_ctx(ctx_factory, tmp_path, *, contract=False, plan=False, per_scena
 @pytest.mark.parametrize("name, kw", [("rfc_bare", {}),
                                       ("rfc_contract_plan", {"contract": True, "plan": True, "per_scenario": False})])
 def test_the_prd_rfc_prompt_is_byte_identical_to_before(ctx_factory, tmp_path, name, kw):
-    """Golden files rendered from ca93036's `_build_prompt` before O1-8 touched it."""
+    """Golden files of the RFC-run prompt. Last changed on purpose 2026-12-24 (open questions, admin surface,
+    route confirmation, the personas/setups/open_questions files); any other difference is an accident."""
     ctx, src = _prd_rfc_ctx(ctx_factory, tmp_path, **kw)
     inv, failures = run_sources(ctx)
     assert failures == []

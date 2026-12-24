@@ -40,7 +40,7 @@ import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
 
-from ..schema import TYPE_CODES, render_text
+from ..schema import TYPE_CODES, render_text, run_tags
 from . import Case, Run, check_scope
 
 TOKEN_ENV = "O1_QSPHERE_TOKEN"
@@ -148,7 +148,7 @@ def case_tags(case: dict, source: str, extra: tuple[str, ...] = ()) -> list[str]
     code = code_of(_text(case.get("id")))
     tags = [source, f"exec:{case['execution']}" if case.get("execution") else "",
             f"surface:{case['surface']}" if case.get("surface") else "",
-            f"scenario:{case['scenario_id']}" if case.get("scenario_id") else "", code.lower(), *extra]
+            f"scenario:{case['scenario_id']}" if case.get("scenario_id") else "", *run_tags(case), code.lower(), *extra]
     out: list[str] = []
     for tag in tags:
         if tag and tag not in out:

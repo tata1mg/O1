@@ -14,7 +14,9 @@
     "type": "Functional",
     "status": "Not Tested",
     "qa_comment": "Covers REQ-1. Routes copied verbatim from the contract.",
-    "requirement": "REQ-1"
+    "requirement": "REQ-1",
+    "basis": "rfc",
+    "persona": "P1"
   },
   {
     "id": "TC-RSE-SLOT-NEG-01",
@@ -31,7 +33,9 @@
     "type": "Negative",
     "status": "Not Tested",
     "qa_comment": "Covers REQ-2, error contract table row 1.",
-    "requirement": "REQ-2"
+    "requirement": "REQ-2",
+    "basis": "rfc",
+    "persona": "P1"
   },
   {
     "id": "TC-RSE-SLOT-EDGE-01",
@@ -48,7 +52,8 @@
     "type": "Edge Case",
     "status": "Not Tested",
     "qa_comment": "Covers REQ-3. Interrupted-network condition.",
-    "requirement": "REQ-3"
+    "requirement": "REQ-3",
+    "basis": "rfc"
   },
   {
     "id": "TC-RSE-CAP-FUNC-01",
@@ -65,7 +70,9 @@
     "type": "Functional",
     "status": "Not Tested",
     "qa_comment": "Covers REQ-4.",
-    "requirement": "REQ-4"
+    "requirement": "REQ-4",
+    "basis": "rfc",
+    "persona": "P1"
   },
   {
     "id": "TC-RSE-CAP-NEG-01",
@@ -82,7 +89,8 @@
     "type": "Negative",
     "status": "Not Tested",
     "qa_comment": "Covers REQ-5. Manual: the assertion is on DB state, not a response.",
-    "requirement": "REQ-5"
+    "requirement": "REQ-5",
+    "basis": "rfc"
   },
   {
     "id": "TC-RSE-CAP-EDGE-01",
@@ -99,7 +107,8 @@
     "type": "Edge Case",
     "status": "Not Tested",
     "qa_comment": "Covers REQ-6, concurrency.",
-    "requirement": "REQ-6"
+    "requirement": "REQ-6",
+    "basis": "rfc"
   },
   {
     "id": "TC-RSE-SLOT-FUNC-02",
@@ -116,7 +125,8 @@
     "type": "Functional",
     "status": "Not Tested",
     "qa_comment": "Covers REQ-1.",
-    "requirement": "REQ-1"
+    "requirement": "REQ-1",
+    "basis": "rfc"
   },
   {
     "id": "TC-RSE-SLOT-FUNC-03",
@@ -133,7 +143,8 @@
     "type": "Functional",
     "status": "Not Tested",
     "qa_comment": "Covers REQ-1.",
-    "requirement": "REQ-1"
+    "requirement": "REQ-1",
+    "basis": "rfc"
   },
   {
     "id": "TC-RSE-SLOT-VALID-01",
@@ -150,7 +161,8 @@
     "type": "Validation",
     "status": "Not Tested",
     "qa_comment": "Covers REQ-7.",
-    "requirement": "REQ-7"
+    "requirement": "REQ-7",
+    "basis": "rfc"
   },
   {
     "id": "TC-RSE-CAP-FUNC-02",
@@ -167,7 +179,9 @@
     "type": "Functional",
     "status": "Not Tested",
     "qa_comment": "Covers REQ-4.",
-    "requirement": "REQ-4"
+    "requirement": "REQ-4",
+    "basis": "rfc",
+    "persona": "P1"
   },
   {
     "id": "TC-RSE-CAP-FUNC-03",
@@ -184,7 +198,9 @@
     "type": "Functional",
     "status": "Not Tested",
     "qa_comment": "Covers REQ-4.",
-    "requirement": "REQ-4"
+    "requirement": "REQ-4",
+    "basis": "rfc",
+    "persona": "P1"
   },
   {
     "id": "TC-RSE-BAD-FUNC-1",
@@ -201,7 +217,8 @@
     "type": "Functional",
     "status": "Not Tested",
     "qa_comment": "Covers REQ-8.",
-    "requirement": "REQ-8"
+    "requirement": "REQ-8",
+    "basis": "rfc"
   },
   {
     "id": "TC-RSE-SLOT-FUNC-04",
@@ -218,7 +235,8 @@
     "type": "Functional",
     "status": "Not Tested",
     "qa_comment": "No requirement reference here on purpose.",
-    "requirement": ""
+    "requirement": "",
+    "basis": "rfc"
   },
   {
     "id": "TC-RSE-SLOT-FUNC-05",
@@ -235,6 +253,7 @@
     "type": "Functional",
     "status": "Not Tested",
     "qa_comment": "Covers REQ-9.",
-    "requirement": "REQ-9"
+    "requirement": "REQ-9",
+    "basis": "rfc"
   }
 ]

@@ -134,6 +134,8 @@ def add_inputs(parser) -> None:
     g.add_argument("--test-data", dest="test_data",
                    help="Real test data the team supplied. Absent = every Test Data cell must be flagged "
                         "as invented.")
+    g.add_argument("--personas", help="derive_spec/execute_be: the filled copy of qa/personas.json — a captured "
+                                      "curl and the real ids of each test user the suite names.")
     g.add_argument("--curl", help="execute_be: file holding a captured curl — the request envelope.")
     g.add_argument("--env", help="execute_be: environment name recorded on the run.")
     g.add_argument("--build", help="execute_be: build identifier recorded on the run.")
@@ -187,7 +189,8 @@ def resolve_inputs(args) -> dict:
     """argparse Namespace -> RunContext.inputs. Only this workflow's vocabulary."""
     keys = ("feature", "rfc_run_dir", "prd", "rfc", "jira", "brief", "flow_id", "attempt_id", "qsphere_job",
             "contract", "plan", "figma", "test_data",
-            "curl", "env", "build", "route_map", "from_cases", "base_url", "ui_auth", "ui_login", "maestro_report",
+            "curl", "personas", "env", "build", "route_map", "from_cases", "base_url", "ui_auth", "ui_login",
+            "maestro_report",
             "maestro_flows", "maestro_map", "maestro_blocked")
     return {k: getattr(args, k, None) for k in keys}
 

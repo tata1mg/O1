@@ -13,7 +13,9 @@ You are acting as a **Senior QA Engineer** responsible for converting an existin
 
 **Explicit scope boundaries (Non-Goals / Out of Scope / Not Planned)**: when the RFC/PRD includes an explicit Non-Goals, Out of Scope, or Not Planned section, read it as carefully as the in-scope requirements and cross-check every module/scenario you're about to generate against it **by name** before finalizing — not just a general sense that it's "related." A capability being visible in a shared screenshot or a reused UI component does not make it in-scope if the same source document explicitly excludes that surface/flow elsewhere (e.g. an RFC that scopes a feature to one specific flow but explicitly lists a set of other flows as out of scope, even though a pasted screenshot shows the identical UI component reused in one of those excluded flows too). Flag any scenario that touches an explicitly-excluded area in its own QA Comment and in the Step 0 summary — do not silently drop it (the observation may still be worth keeping on record) and do not silently include it as if it were confirmed in-scope.
 
-**Open Questions / Unresolved sections**: when the RFC (or PRD) has an explicit Open Questions, Unresolved, or Known Gaps section, treat each entry that maps to observable product behavior as mandatory to cover with its own scenario — written as a "document actual behavior" case (not a guessed pass/fail assertion) rather than silently noted during analysis and then dropped. An open question you identify while reading the source but never actually write into the delivered sheet is a self-inflicted gap, not a smaller deliverable — hold yourself to the same "write it now or it doesn't count" discipline you'd apply to any other planned-but-unwritten scenario.
+**Open Questions / Unresolved sections**: an open question is not a test case. When the RFC (or PRD) has an Open Questions, Unresolved, or Known Gaps section, split each entry that maps to product behavior: write a normal case, with a pass and a fail, for the part a source does give an expected result for, and put the rest in `qa/open_questions.json`. Never write a case that "documents" or "records" what happens: it can never fail, so it tests nothing. Read the PRD before you call something open — an RFC question about *where* a row sits does not make it open *whether* the row shows, if the PRD states that.
+
+**When the PRD and the RFC disagree**, the case follows the RFC (it is what is being built), carries `basis: rfc`, and names the difference in its QA Comment. Add the difference to `qa/open_questions.json` for product to answer.
 
 ## Step 0: Resource Sufficiency Check (mandatory, before writing any scenario)
 
@@ -95,7 +97,7 @@ Produce **two clearly separated sections** — these define the two sheets of th
 
 **Execution values:** http, ui, manual — see "Execution & Surface tagging" below. Mandatory on every row.
 
-**Surface values:** backend, android, ios, web — mandatory on every row.
+**Surface values:** backend, android, ios, web, admin — mandatory on every row.
 
 **Requirements:**
 - **Every column in this table is mandatory for every row, with no exceptions.** Test Case ID, Linked Scenario ID, Module, Test Case Title, Priority, Execution, Surface, Precondition, Test Steps, Test Data, Expected Result, Scenario Type, Status, and QA Comment must all contain real content — never blank, never a bare placeholder left unfilled. Where a field genuinely doesn't apply (e.g. Precondition or Test Data for a case that truly needs none), write an accurate "n/a" rather than leaving the cell empty — an explicit "n/a" is populated; an empty cell is not.
@@ -131,8 +133,10 @@ column on its own question.
 ### Tag `http` only when all four hold
 
 1. **One request is enough.** Every assertion can be made against a single response. If the case needs a
-   login first, or a create-then-read sequence, or a value captured from one response and fed to the next,
-   it is **not** `http` — the executor issues one request per case and cannot chain or carry state.
+   create-then-read sequence, or a value captured from one response and fed to the next, it is **not**
+   `http` — the executor cannot carry a value from one response to the next. Being logged in is not a
+   second request: the case names its `persona`. A read-only check of the starting state (`Setup:`) and
+   putting a changed value back (`Cleanup:`) are allowed beside the one request.
 2. **The assertion is on the response, not on a side effect.** "The row is written to `orders`" or "the
    Kafka event fires" is `manual` unless there is an endpoint that returns the result and you assert on that.
 3. **The endpoint is named.** The case's steps give the exact method + path (per Test Step Granularity
@@ -146,7 +150,10 @@ over-claimed one produces a spec that cannot be written, or worse, a green resul
 
 ### Surface values
 
-`backend` · `android` · `ios` · `web`
+`backend` · `android` · `ios` · `web` · `admin`
+
+`admin` is an internal tool a case is clicked in (DMG / unified-admin-ui). It is not `web`: a web runner opens the
+customer site. An admin case expects the message on the screen, never an HTTP status the person cannot see.
 
 `web` covers dWeb and mWeb; when the two behave differently, write separate cases and say which in the
 title or QA Comment. Use `backend` for any case whose subject is the service itself rather than a client —
@@ -222,6 +229,13 @@ the source material gives, and tag it `manual` with a qa_comment saying the rout
 unconfirmed route must not be tagged `http`, because tagging it hands an unverified path to an automated
 runner.
 
+One exception: the RFC names the route and the contract does not. Write the `http` case with the RFC's route
+and set `needs: "route-confirmation"`. It is not run until a person confirms the route.
+
+**An internal route is tested through its public caller.** When the contract marks a route as internal (another
+service calls it, no gateway exposes it), a test user's session cannot reach it. Assert its effect on the public
+endpoint's response instead.
+
 From the contract, generate dedicated test cases for:
 
 - **Every documented response field** — one case asserting it is present with the documented type and
@@ -235,8 +249,8 @@ From the contract, generate dedicated test cases for:
 - **The documented status code** for each path through the endpoint, asserted explicitly — never assume 200.
 
 Each server-side case is one request against one endpoint with its assertions on that single response, per
-"Execution & Surface tagging". A case that needs a setup call first belongs in its Precondition as state
-the tester establishes, not as a second request inside the same case.
+"Execution & Surface tagging". The state it starts from is its `persona` and its `page_setup`. When a GET can
+show that state, check it with a `Setup:` step, so a wrong account is BLOCKED and not a false FAIL.
 
 #### Step form for `http` cases (required)
 
@@ -255,12 +269,37 @@ being executable, and the suite then reports coverage nobody is running.
 - **The request is step 1**, as `Send <METHOD> <path>` — the path copied from the contract, query string
   included. For a body: `Send POST /path with body {"skus": ["X"]}`.
 - **The status is its own step**, as `Assert status == <code>` — always stated, never assumed.
-- **Field assertions take exactly one of four forms**, and the path is dotted from the response root with a
+- **Headers the result depends on are on step 1**: `Send GET /v5/profile with headers {"X-CLIENT": "android"}`.
+  A header named only in Test Data is never sent.
+- **No login at all:** `Send GET /v5/user/self_patient without auth`. A 401 or 403 counts as a result only here or
+  for a persona with a `check`.
+- **Setup and cleanup**, both optional, one request each:
+  ```
+  1. Setup: Send GET /v5/user/self_patient
+  2. Setup: Require body.candidate.id == "{{P2.candidate_id}}"
+  3. Send PUT /v5/user/self_patient with body {"gender": "f"}
+  4. Assert status == 200
+  5. Assert body.patient.gender == "f"
+  6. Cleanup: Send PUT /v5/user/self_patient with body {"gender": "{{P1.gender}}"}
+  ```
+  Setup is a GET with at least one Require; unmet means BLOCKED. Cleanup is a PUT that puts the old value back.
+- **A value only a real account has** is `{{<persona>.<name>}}`, declared under that persona's `ids`. Never invent
+  an id, a phone number or a name that has to exist: a made-up one gives a wrong verdict.
+- **Field assertions take exactly one of these forms**, and the path is dotted from the response root with a
   `body.` prefix (`body.data.slots.0.available` — numeric segments index arrays):
   - `Assert body.<path> == <value>` — value is a literal: `true`, `false`, `null`, a number, or a quoted string
   - `Assert body.<path> is present`
   - `Assert body.<path> is non-empty`
+  - `Assert body.<path> is empty` — present and `[]`, `{}` or `""`
   - `Assert body.<path> matches /<regex>/`
+- **Something that must not be there** is `== null`: `Assert body.widgets.0.data.name == null` holds when the key
+  is absent. Always also assert something that must be there, so an empty response cannot pass.
+- **A list item by a value it has**, when its position is not the point:
+  `Assert body.widgets[type=banner].data.0.image is present`,
+  `Assert body.widgets[data.header="Orders & bookings"] == null`. The first match is used. When the order IS the
+  point, use the numeric index.
+- **Every check in Expected Result has its own Assert step.** "Confirmed manually" never appears in an `http` case:
+  nobody is there to do it, and the case passes without it.
 - **A condition that must hold before the assertions mean anything** is a `Require`, not an `Assert`:
   `Require body.data.experiment_enabled is non-empty — otherwise the endpoint returns the control arm and
   a status-only check would pass against the wrong branch.` These become preconditions, and an unmet one
@@ -271,6 +310,33 @@ correctly", "Assert the value is one of the documented buckets", "Assert the row
 table" — none of these are machine-checkable against a single response. Either restate the check concretely
 against a response field, or retag the case `ui`/`manual`. Do not leave a prose assertion inside an `http`
 case: the case will be selected for automated execution and then verify less than it claims.
+
+### Cases that run unattended (mandatory, checked by the gate)
+
+- **`persona`** — the test user a case runs as: an id from `qa/personas.json`. Every `http` case has one, unless it is
+  `without auth`. One persona per starting state (no patients · a family member as default · an existing Self
+  patient are three), never one account moved between states. Keep them few: a new persona only for a new state.
+- **`single_use: true`** on a persona whose state a case changes for good (creating or confirming a record). Any other
+  case that changes data puts it back with `Cleanup:`.
+- **`check`** on a persona — one `Send GET` and a `Require` that show the session is that user. It runs once, first.
+- **`depends_on`** — ids of `http` cases that must pass first. Prefer a persona or a page setup over a dependency.
+- **`page_setup`** — the configured page state a case needs: an id from `qa/setups.json`. Two cases that need opposite
+  states (a banner, no banner) or different widgets in the same position are on different setups, and different
+  setups use a different cohort or client wherever possible, so they can be true at the same time.
+- **`basis`** — the document the expected result comes from: `prd`, `rfc`, `contract`, `figma`, `jira` or `brief`.
+- **A title promises only what the steps check**, one rule per Negative case, and an Edge Case asserts what is
+  different about the edge, not that the response is non-empty.
+- **A `ui` case that needs a failing or mocked backend** says how the browser mocks the response (the route and the
+  body it returns); when it cannot be done in the browser, it is `manual`.
+- **Code internals are not QA cases.** Something that needs a special build or a direct cache read belongs in the
+  developers' tests; leave it out and name it in your final message.
+
+**Coverage to ask for by name**, where the sources describe it:
+- every component type renders on the client, and a tap opens its target;
+- every client the contract has a target or a rule for (android, ios, mweb) has its own `http` case;
+- a list with an order is tested with at least two items, and so is where a new item lands;
+- every required field of a form or component has its own "missing" case;
+- the analytics fields the contract documents are asserted. Do not test an event no source defines.
 
 ### B — Client-side compatibility cases
 
@@ -351,8 +417,11 @@ Return both tables, module-wise, ready to paste into a QA tracker — with cover
 
 ## Harness output contract (added by the `testing` workflow)
 
-When this skill runs as a harness stage, the PRIMARY DELIVERABLE IS JSON, not the workbook. Write both
+When this skill runs as a harness stage, the PRIMARY DELIVERABLE IS JSON, not the workbook. Write these
 files, relative to the run directory you were given:
+
+- `qa/parts/<MODULE>.json` — one file per module, `{"scenarios": [...], "cases": [...]}`, written one module per
+  message. The harness joins them into `qa/cases.json` and `qa/scenarios.json`, whose rows are described next.
 
 - `qa/cases.json` — a JSON array of case objects, one per Section 2 row:
 
@@ -361,8 +430,12 @@ files, relative to the run directory you were given:
    "title": "...", "priority": "High", "execution": "http", "surface": "backend",
    "precondition": "...", "steps": "1. Send GET /x\n2. Assert status == 200",
    "test_data": "...", "expected": "...", "type": "Functional", "status": "Not Tested",
-   "qa_comment": "...", "requirement": "REQ-4"}
+   "qa_comment": "...", "requirement": "REQ-4",
+   "basis": "contract", "persona": "P1", "page_setup": "S1", "depends_on": [], "needs": ""}
   ```
+
+  `basis` is on every case; `persona` on every `http` case that is not `without auth`. Leave out `page_setup`,
+  `depends_on` and `needs` when they do not apply.
 
 - `qa/scenarios.json` — a JSON array of scenario objects, one per Section 1 row:
 
@@ -372,19 +445,41 @@ files, relative to the run directory you were given:
    "precondition": "...", "expected": "...", "qa_comment": "...", "surface": "web"}
   ```
 
+- `qa/personas.json` — an object, one entry per test user the cases name. It says who is needed, never who it is:
+  leave `ids` values and `curl` empty, and never write a phone number, password, OTP, cookie or token.
+
+  ```json
+  {"P2": {"label": "Family member is the default patient, no Self patient",
+          "states": ["has at least one patient", "default patient is not Self"],
+          "ids": {"candidate_id": ""},
+          "check": "1. Send GET /v5/user/self_patient\n2. Require body.candidate.id == \"{{P2.candidate_id}}\"",
+          "how_to_create": "...", "single_use": false, "owner": "", "curl": ""}}
+  ```
+
+- `qa/setups.json` — an object, one entry per configured page state (`{}` when the feature has none). `components`
+  lists them in order; `confirmed_by` is how a person can tell the setup is live.
+
+  ```json
+  {"S1": {"page": "profile", "cohort": "...", "client": "android",
+          "components": ["banner", "list: Orders & bookings (2 rows)"], "confirmed_by": "..."}}
+  ```
+
+- `qa/open_questions.json` — a list (`[]` when there are none):
+  `{"question": "...", "sources": ["RFC Q3", "PRD R4"], "cases": ["TC-..."], "tested_as": "..."}`.
+
 Rules for the JSON, all mechanically checked by the stage gate — a violation fails the stage and the
 failures come back to you as guidance:
 
 - `id` matches `T[SC]-<FEATURE>-<MODULE>-<TYPE>-<NN>` with TYPE from the table above, and `scenario_id`
   is the case's own id with `TC-`/`TS-` swapped — nothing else.
 - `type` is one of the Scenario Type names above, and its TYPE code must equal the id's TYPE segment.
-- `execution` ∈ http|ui|manual, `surface` ∈ backend|android|ios|web, `status` ∈ Passed|Failed|Blocked|
+- `execution` ∈ http|ui|manual, `surface` ∈ backend|android|ios|web|admin, `status` ∈ Passed|Failed|Blocked|
   Not Tested, `priority` ∈ Critical|High|Medium|Low.
 - Every key listed for cases is present and non-blank (write an accurate `"n/a"`, never `""`).
 - Every scenario has at least one case; every module has at least one `NEG` and one `EDGE` scenario.
 - Every `"execution": "http"` case's `steps` must parse under the "Step form for `http` cases" grammar
   above: a `Send <METHOD> <path>` line AND an `Assert status == <code>` line, plus field assertions only
-  in the four supported forms. A case whose steps do not parse is not `http` — retag it `ui`/`manual`.
+  in the supported forms. Every Send/Assert/Require/Setup/Cleanup step must parse, not only one of them. A case whose steps do not parse is not `http` — retag it `ui`/`manual`.
 
 `steps` is a single string containing the numbered lines separated by `\n`. Do not wrap the arrays in an
 envelope object, do not emit trailing commentary in the files, and do not write markdown tables as the

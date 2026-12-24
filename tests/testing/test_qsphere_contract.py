@@ -272,10 +272,11 @@ def test_every_row_key_qsphere_reads_is_a_mandatory_case_field():
 
 
 @pytest.mark.parametrize("key", qs.GENERATE_ROW_KEYS)
-def test_a_suite_missing_a_key_qsphere_reads_fails_the_generate_gate(clean_cases, clean_scenarios, key):
-    assert gen_mod.suite_failures(clean_cases, clean_scenarios) == []
+def test_a_suite_missing_a_key_qsphere_reads_fails_the_generate_gate(clean_cases, clean_scenarios, personas, key):
+    assert gen_mod.suite_failures(clean_cases, clean_scenarios, users=personas) == []
     broken = [{k: v for k, v in c.items() if k != key} for c in clean_cases]
-    assert any(repr(key) in f or "missing field" in f for f in gen_mod.suite_failures(broken, clean_scenarios))
+    assert any(repr(key) in f or "missing field" in f for f in gen_mod.suite_failures(
+        broken, clean_scenarios, users=personas))
 
 
 def test_the_generate_gate_requires_cases_json_to_be_a_list(ctx, clean_scenarios):

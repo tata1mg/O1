@@ -6,7 +6,7 @@ hand-rolled jq/grep checks (ids, scenario<->case links, duplicates, Negative/Edg
 context, so those checks were ~2.7M of the stage's 3.9M cached-input tokens, and they repeated what the
 gate checks anyway. This prints the gate's own verdict in one call.
 
-Read-only by construction: it reads `qa/cases.json` and `qa/scenarios.json` under the run dir (the cwd,
+Read-only by construction: it reads the suite under `qa/` (`parts/`, `cases.json`, `scenarios.json`) in the run dir (cwd,
 or the one path argument) and writes nothing. It is allowlisted for `generate_cases` only, as an exact
 interpreter + script prefix (Stage.allow_commands).
 
@@ -25,20 +25,16 @@ from pathlib import Path
 if __package__ in (None, ""):  # run as a script: make `workflows.testing` importable from src/
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from workflows.testing._io import parse_json  # noqa: E402
-from workflows.testing.stages.generate_cases import suite_failures  # noqa: E402
+from workflows.testing.stages.generate_cases import load_suite, side_files, suite_failures  # noqa: E402
 
 
 def report(run_dir: Path, *, require_case_per_scenario: bool = True) -> tuple[int, str]:
     """-> (exit code, text). Split from `main` so tests need no subprocess."""
-    loaded = {}
-    for name in ("cases", "scenarios"):
-        value, why = parse_json(run_dir / "qa" / f"{name}.json")
-        if why or not isinstance(value, list):
-            return 2, f"qa/{name}.json: {why or 'not a JSON list'}"
-        loaded[name] = value
-    cases, scenarios = loaded["cases"], loaded["scenarios"]
-    failures = suite_failures(cases, scenarios, require_case_per_scenario=require_case_per_scenario)
+    cases, scenarios, bad = load_suite(run_dir)
+    if bad:
+        return 2, "\n".join(b if b.startswith("qa/") else f"qa/{b}" for b in bad)
+    side, bad = side_files(run_dir)
+    failures = bad or suite_failures(cases, scenarios, **side, require_case_per_scenario=require_case_per_scenario)
     by_exec = Counter(str(c.get("execution") or "?") for c in cases)
     by_module = Counter(str(c.get("module") or "?") for c in cases)
     cited = {m for c in cases for m in re.findall(r"\bREQ-\d+\b", str(c.get("requirement") or ""))}

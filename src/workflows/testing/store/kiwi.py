@@ -39,6 +39,7 @@ import html
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from ..schema import RUN_TAG_PREFIXES
 from . import STATUS, Case, Run, check_scope
 
 
@@ -102,7 +103,7 @@ def _conf_username() -> str:
 
 #: Tag prefixes the store owns and keeps in step with the suite. `extid:`/`feature:` never change for a case,
 #: and a tag with none of these prefixes is a person's, so it is left alone.
-MANAGED_TAG_PREFIXES = ("scenario:", "surface:", "exec:", "source:", "jira:")
+MANAGED_TAG_PREFIXES = ("scenario:", "surface:", "exec:", "source:", "jira:", *RUN_TAG_PREFIXES)
 
 
 def _tag_diff(rpc, case_id, wanted: list[str]) -> tuple[list[str], list[str]]:

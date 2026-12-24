@@ -23,6 +23,10 @@ CLEAN_CASE_IDS = (
 )
 
 
+#: The one test user the sample suite's `http` cases run as — the suite's `qa/personas.json`.
+PERSONAS = {"P1": {"label": "Any signed-in user", "states": ["signed in"], "ids": {}}}
+
+
 def load(name: str) -> list[dict]:
     return json.loads((FIXTURES / name).read_text())
 
@@ -46,6 +50,11 @@ def clean_cases() -> list[dict]:
 def clean_scenarios() -> list[dict]:
     wanted = {"TS-" + cid[3:] for cid in CLEAN_CASE_IDS}
     return [s for s in load("scenarios.sample.json") if s["id"] in wanted]
+
+
+@pytest.fixture
+def personas() -> dict:
+    return json.loads(json.dumps(PERSONAS))
 
 
 class FakeFlags:
@@ -95,6 +104,7 @@ def sourced_ctx(tmp_path, clean_cases, clean_scenarios):
     c.inputs.update({"prd": str(prd), "rfc": str(rfc)})
     write_json(c.path("qa/cases.json"), clean_cases)
     write_json(c.path("qa/scenarios.json"), clean_scenarios)
+    write_json(c.path("qa/personas.json"), PERSONAS)
     return c
 
 

@@ -8,13 +8,26 @@ case not in the run?").
 
 from __future__ import annotations
 
-from harness.contracts import RunContext, Stage
+from pathlib import Path
 
-from ... import be_spec
+from harness.contracts import EngineFailure, RunContext, Stage
+
+from ... import be_spec, personas
 from ...store import get_store
 from .. import feature_of, only_cases, python_stage, read_json, read_json_gated, write_json
 
 SPEC_OUT = "qa/spec.json"
+
+
+def suite_personas(ctx: RunContext) -> dict[str, dict]:
+    """The suite's personas with the team's filled-in copy (`--personas`, else `testing.personas`) on top."""
+    supplied = ctx.inputs.get("personas") or ctx.flag("testing.personas", "") or ""
+    if supplied and not Path(str(supplied)).expanduser().is_file():
+        raise EngineFailure(f"--personas {supplied}: no such file")
+    try:
+        return personas.merge(personas.load(ctx.path("qa/personas.json")), personas.load(supplied))
+    except ValueError as exc:
+        raise EngineFailure(f"the personas file cannot be read: {exc}") from exc
 
 
 @python_stage
@@ -24,15 +37,22 @@ def _run(stage: Stage, ctx: RunContext) -> str:
     feature = feature_of(ctx)
     exec_tag = str(ctx.flag("testing.exec_tag", "exec:http"))
     store = get_store(ctx)
-    spec, dropped, weak, total = be_spec.derive(store, feature, exec_tag=exec_tag)
-    only = only_cases(ctx)
+    users = suite_personas(ctx)
+    spec, dropped, weak, total = be_spec.derive(store, feature, exec_tag=exec_tag, personas=users)
+    asked = only_cases(ctx)
+    only = asked and be_spec.with_dependencies(
+        asked, {e: tags for e, _, tags in be_spec.confirmed_http_cases(store, feature, exec_tag=exec_tag)})
+    for extid in sorted(only - asked) if only else ():
+        decisions.record(ctx, stage.name, "dependency_included",
+                         why="a selected case depends on it, so it runs too", extid=extid)
     if only:
         spec = [e for e in spec if e["extid"] in only]
         dropped = [(e, why) for e, why in dropped if e in only]
         weak = [e for e in weak if e in only]
     write_json(ctx.path(SPEC_OUT), spec)
     write_json(ctx.path("qa/spec.report.json"),
-               {"derived": len(spec), "total_http_cases": total,
+               {"derived": len(spec), "dependencies_included": sorted(only - asked) if only else [],
+                "total_http_cases": total,
                 "dropped": [{"extid": e, "why": w} for e, w in dropped], "status_only": weak,
                 "report": be_spec.report(spec, dropped, weak, total)})
     for extid, why in dropped:

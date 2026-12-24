@@ -25,6 +25,7 @@ from pathlib import Path
 
 import pytest
 import qsphere_worker as qs
+from conftest import PERSONAS
 from test_pipeline import eval_json
 
 REPO = Path(__file__).resolve().parents[2]
@@ -106,7 +107,8 @@ def o1(sandbox, argv: list[str], timeout: int = 240) -> subprocess.CompletedProc
 def recording(root: Path, clean_cases, clean_scenarios) -> Path:
     """A replay recording for the two model stages, from the suite's clean fixtures."""
     rec = root / "recording"
-    outputs = {"generate_cases": {"qa/cases.json": clean_cases, "qa/scenarios.json": clean_scenarios},
+    outputs = {"generate_cases": {"qa/cases.json": clean_cases, "qa/scenarios.json": clean_scenarios,
+                                   "qa/personas.json": PERSONAS},
                "evaluate": {"qa/eval.json": eval_json(clean_cases, clean_scenarios)}}
     for label, files in outputs.items():
         for rel, data in files.items():

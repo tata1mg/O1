@@ -39,7 +39,9 @@ def apply_route_map(spec: list[dict], mapping: dict[str, str] | None = None,
     if not mapping:
         return spec, []
     rewrites: list[tuple[str, str, str]] = []
-    for e in spec:
+    # A case's Setup and Cleanup requests go to the same deployed surface as its own.
+    targets = [(e["extid"], r) for e in spec for r in (e, e.get("setup"), e.get("cleanup")) if r]
+    for extid, e in targets:
         base, _, qs = e["path"].partition("?")
         if base in mapping:
             tbase, _, tqs = mapping[base].partition("?")
@@ -47,5 +49,5 @@ def apply_route_map(spec: list[dict], mapping: dict[str, str] | None = None,
             # the case's own rather than dropping either side.
             merged = "&".join(x for x in (tqs, qs) if x)
             e["path"] = tbase + ("?" + merged if merged else "")
-            rewrites.append((e["extid"], base, mapping[base]))
+            rewrites.append((extid, base, mapping[base]))
     return spec, rewrites

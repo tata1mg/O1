@@ -70,40 +70,95 @@ def parse_curl(text: str) -> dict:
     return env
 
 
+#: One step of a path: a `[key=value]` selector, or a plain key / list index.
+_RE_SEGMENT = re.compile(r'\[([\w.]+)=(?:"([^"]*)"|([^\]"]+))\]|([^.\[\]]+)')
+_ABSENT = "__MISSING__"
+
+
+def is_missing(value) -> bool:
+    return isinstance(value, tuple) and bool(value) and value[0] == _ABSENT
+
+
 def dig(obj, path: str):
-    """data.mix_panel_data.labs_careplan_variant -> value, or a ("__MISSING__", path) miss marker."""
+    """data.mix_panel_data.labs_careplan_variant -> value, or a ("__MISSING__", path) miss marker.
+
+    `widgets[type=banner].data` takes the first list item whose `type` is `banner`; none counts as missing."""
     cur = obj
-    for seg in path.split("."):
+    for m in _RE_SEGMENT.finditer(path):
+        key, quoted, bare, seg = m.groups()
+        if key:
+            want = quoted if quoted is not None else bare
+            if not isinstance(cur, list):
+                return (_ABSENT, path)
+            hits = [i for i in cur if not is_missing(v := dig(i, key)) and _text(v) == want]
+            if not hits:
+                return (_ABSENT, path)
+            cur = hits[0]
+            continue
         if isinstance(cur, list):
             try:
                 cur = cur[int(seg)]
                 continue
             except (ValueError, IndexError):
-                return ("__MISSING__", path)
+                return (_ABSENT, path)
         if not isinstance(cur, dict) or seg not in cur:
-            return ("__MISSING__", path)
+            return (_ABSENT, path)
         cur = cur[seg]
     return cur
 
 
-def run_case(case: dict, env: dict, timeout: int = DEFAULT_TIMEOUT_S, curl_path: str = DEFAULT_CURL) -> dict:
-    """Issue one request and evaluate its assertions. Never raises: classifies instead."""
-    url = env["origin"] + case["path"] if case["path"].startswith("/") else case["path"]
+def _text(value) -> str:
+    return str(value).lower() if isinstance(value, bool) else str(value)
+
+
+def _selected_list_missing(payload, path: str) -> bool:
+    """Whether the list a `[key=value]` selector searches is not there. "No banner widget" means something only
+    when there was a list of widgets to look in."""
+    at = path.rfind("[")
+    return "=" in path[at:] and at > 0 and not isinstance(dig(payload, path[:at]), list)
+
+
+def _unmet(req: dict, payload) -> str | None:
+    """None when a Require holds, else what was found instead."""
+    got = dig(payload, req["path"]) if payload is not None else (_ABSENT, req["path"])
+    missing = is_missing(got)
+    if missing and "equals" in req and req["equals"] is None and not _selected_list_missing(payload, req["path"]):
+        return None  # "Require body.x == null": the state wanted is that it is not there
+    bad = (missing
+           or (req.get("non_empty") and got in (None, "", [], {}))
+           or (req.get("empty") and got not in ("", [], {}))
+           or ("equals" in req and got != req["equals"])
+           or ("matches" in req and not re.search(req["matches"], str(got))))
+    return ("missing" if missing else repr(got)) if bad else None
+
+
+#: Headers that carry an identity. `without auth` sends none of them.
+AUTH_HEADERS = ("cookie", "authorization", "x-auth-token", "x-access-token", "x-csrf-token", "x-shared-context")
+
+
+def _send(req: dict, env: dict, timeout: int, curl_path: str) -> dict:
+    """One request on the envelope, with the headers the request itself states on top.
+    -> {code, payload, elapsed} or {error, elapsed}."""
+    url = env["origin"] + req["path"] if req["path"].startswith("/") else req["path"]
     cmd = [curl_path, "-s", "-o", "-", "-w", "\n__STATUS__%{http_code}",
-           "-m", str(timeout), "-X", case.get("method", env["method"]), url]
+           "-m", str(timeout), "-X", req.get("method", env["method"]), url]
     # The body is the CASE's, never the captured curl's. The curl is the envelope (host, identity,
     # headers); its body belongs to whichever request it was captured from. Falling back to it sent that
     # one body with every POST in the suite (and with GETs too) — a request no case described.
-    body = case.get("body")
+    body = req.get("body")
     if isinstance(body, (dict, list)):  # a hand-written spec may give the body as JSON, not a string
         body = json.dumps(body, separators=(",", ":"), ensure_ascii=False)
-    for k, v in env["headers"].items():
-        if k in ("content-length",):
-            continue
+    no_auth = bool(req.get("no_auth"))
+    headers = {k: v for k, v in env["headers"].items()
+               if k != "content-length" and not (no_auth and k in AUTH_HEADERS)}
+    # The case's own headers win: they are what the case is about. A captured `x-client: mobileweb` next to a
+    # case's `X-CLIENT: android` would send both.
+    headers.update({k.lower(): v for k, v in (req.get("headers") or {}).items()})
+    for k, v in headers.items():
         cmd += ["-H", f"{k}: {v}"]
-    if body and "content-type" not in env["headers"]:
+    if body and "content-type" not in headers:
         cmd += ["-H", "content-type: application/json"]  # curl would otherwise send form-urlencoded
-    if env["cookie"]:
+    if env["cookie"] and not no_auth:
         cmd += ["-b", env["cookie"]]
     if body:
         cmd += ["--data-raw", body]
@@ -113,23 +168,75 @@ def run_case(case: dict, env: dict, timeout: int = DEFAULT_TIMEOUT_S, curl_path:
         out = subprocess.run(cmd, capture_output=True, text=True,
                              timeout=timeout + SUBPROCESS_SLACK_S).stdout
     except subprocess.TimeoutExpired:
-        return {"status": "ERROR", "detail": "request timed out", "elapsed": time.time() - t0}
+        return {"error": "request timed out", "elapsed": time.time() - t0}
     elapsed = round(time.time() - t0, 2)
-
     raw, _, code = out.rpartition("\n__STATUS__")
-    code = (code or "0").strip()
     try:
         payload = json.loads(raw)
     except json.JSONDecodeError:
         payload = None
+    return {"code": (code or "0").strip(), "payload": payload, "elapsed": elapsed}
+
+
+def check_state(req: dict, env: dict, timeout: int = DEFAULT_TIMEOUT_S, curl_path: str = DEFAULT_CURL) -> str:
+    """Send a request that only checks state and hold its Requires -> "" when they hold, else why not. Used for
+    a case's Setup and for a persona's own check."""
+    r = _send(req, env, timeout, curl_path)
+    if r.get("error"):
+        return r["error"]
+    if not str(r["code"]).startswith("2"):
+        return f"{req['path']} answered HTTP {r['code']}"
+    for need in req.get("require", []):
+        try:
+            found = _unmet(need, r["payload"])
+        except re.error as exc:
+            return f"{need['path']}: /{need['matches']}/ is not a valid regular expression ({exc})"
+        if found is not None:
+            return f"{need['path']} = {found}"
+    return ""
+
+
+def run_case(case: dict, env: dict, timeout: int = DEFAULT_TIMEOUT_S, curl_path: str = DEFAULT_CURL) -> dict:
+    """One case: its Setup check, its request and assertions, then its Cleanup. Never raises: classifies.
+
+    Cleanup runs once the case's own request has gone out, whatever the verdict. A failed Cleanup never changes
+    the verdict; it is reported as `cleanup_error`, because the account is no longer in the state others expect."""
+    if case.get("setup"):
+        why = check_state(case["setup"], env, timeout, curl_path)
+        if why:
+            return {"status": "BLOCKED", "detail": f"setup not met: {why}", "elapsed": 0}
+    result = _run_request(case, env, timeout, curl_path)
+    if case.get("cleanup"):
+        r = _send(case["cleanup"], env, timeout, curl_path)
+        if r.get("error") or not str(r["code"]).startswith("2"):
+            result["cleanup_error"] = r.get("error") or f"HTTP {r['code']}"
+            result["detail"] += f" · cleanup failed ({result['cleanup_error']}): the account keeps this change"
+    return result
+
+
+def _run_request(case: dict, env: dict, timeout: int, curl_path: str) -> dict:
+    """Issue one request and evaluate its assertions. Never raises: classifies instead."""
+    r = _send(case, env, timeout, curl_path)
+    if r.get("error"):
+        return {"status": "ERROR", "detail": r["error"], "elapsed": r["elapsed"]}
+    code, payload, elapsed = r["code"], r["payload"], r["elapsed"]
+    expected = str(case.get("expect_status", ""))
 
     # transport-level problems are ERROR/BLOCKED, never FAIL — a FAIL must mean a defect
     if code == "0":
         return {"status": "ERROR", "detail": "no response", "elapsed": elapsed}
-    if code in ("401", "403"):
+    # An auth refusal is a result only when the case is about being refused AND we know who was asking: it sent
+    # no login, or its persona's session was checked at the start of the run. Otherwise it is an expired curl,
+    # and counting it would turn every stale session into a PASS.
+    known_caller = bool(case.get("no_auth") or case.get("identity_checked"))
+    if code in ("401", "403") and not (code == expected and known_caller):
         return {"status": "BLOCKED", "detail": f"HTTP {code} - session or CSRF rejected; recapture the curl",
                 "elapsed": elapsed, "http": code}
-    if code == "404":
+    # A 404 the case expects counts only when the body has the very fields the case checks: that is the service
+    # answering. An edge that does not know the route answers 404 too, sometimes in JSON of its own.
+    from_service = payload is not None and case.get("assert") and not any(
+        is_missing(dig(payload, a["path"])) for a in case["assert"])
+    if code == "404" and not (expected == "404" and from_service):
         return {"status": "BLOCKED", "detail": f"HTTP 404 - {case['path']} not reachable at this layer",
                 "elapsed": elapsed, "http": code}
     # A 400 the case did not ask for almost always means the request was wrong — a missing required
@@ -137,7 +244,7 @@ def run_case(case: dict, env: dict, timeout: int = DEFAULT_TIMEOUT_S, curl_path:
     # documents "unchanged path/params" without listing them, so derived cases omitted types/type and four
     # came back FAIL against a service that was healthy enough to return 3 PASSes on the same endpoint
     # seconds later.
-    if code == "400" and str(case.get("expect_status", "")) != "400":
+    if code == "400" and expected != "400":
         return {"status": "BLOCKED", "elapsed": elapsed, "http": code, "payload": payload,
                 "detail": "HTTP 400 - the service rejected the request; check the parameters "
                           "and identity before suspecting the code"}
@@ -174,14 +281,8 @@ def run_case(case: dict, env: dict, timeout: int = DEFAULT_TIMEOUT_S, curl_path:
     # the endpoint returned 200 with an empty cohort and a status-only assertion would have passed while
     # verifying the wrong branch.
     for req in case.get("require", []):
-        got = dig(payload, req["path"]) if payload is not None else ("__MISSING__", req["path"])
-        missing = isinstance(got, tuple) and got and got[0] == "__MISSING__"
-        bad = (missing
-               or (req.get("non_empty") and got in (None, "", [], {}))
-               or ("equals" in req and got != req["equals"])
-               or ("matches" in req and not re.search(req["matches"], str(got))))
-        if bad:
-            shown = "missing" if missing else repr(got)
+        shown = _unmet(req, payload)
+        if shown is not None:
             return {"status": "BLOCKED", "http": code, "elapsed": elapsed, "payload": payload,
                     "detail": f"precondition not met: {req['path']} = {shown}"
                               f"{' - ' + req['why'] if req.get('why') else ''}"}
@@ -190,13 +291,15 @@ def run_case(case: dict, env: dict, timeout: int = DEFAULT_TIMEOUT_S, curl_path:
     if "expect_status" in case and code != str(case["expect_status"]):
         fails.append(f"status: expected {case['expect_status']}, got {code}")
     for a in case.get("assert", []):
-        got = dig(payload, a["path"]) if payload is not None else ("__MISSING__", a["path"])
-        if isinstance(got, tuple) and got and got[0] == "__MISSING__":
+        got = dig(payload, a["path"]) if payload is not None else (_ABSENT, a["path"])
+        if is_missing(got):
             # `equals: null` is how a case says "this must NOT be there" — the fourth slot in a
             # three-slot response, a second department that should not exist. Absent satisfies it.
             # Failing here instead would report a defect for behaving exactly as specified, which is the
             # same lie as a false PASS, pointing the other way.
             if "equals" in a and a["equals"] is None:
+                if _selected_list_missing(payload, a["path"]):
+                    fails.append(f"{a['path']}: there is no list to look in, so its absence proves nothing")
                 continue
             parent = a["path"].rsplit(".", 1)[0] if "." in a["path"] else ""
             sib = dig(payload, parent) if parent else payload
@@ -208,12 +311,38 @@ def run_case(case: dict, env: dict, timeout: int = DEFAULT_TIMEOUT_S, curl_path:
             fails.append(f"{a['path']}: expected {a['equals']!r}, got {got!r}")
         if a.get("present") and (got is None or got == ""):
             fails.append(f"{a['path']}: present but empty")
+        # `is non-empty` was derived but never judged here: `[]` passed it until 2026-12-24.
+        if a.get("non_empty") and got in (None, "", [], {}):
+            fails.append(f"{a['path']}: expected non-empty, got {got!r}")
+        if a.get("empty") and got not in ("", [], {}):
+            fails.append(f"{a['path']}: expected empty, got {str(got)[:120]!r}")
         if "matches" in a and not re.search(a["matches"], str(got)):
             fails.append(f"{a['path']}: {got!r} does not match /{a['matches']}/")
 
     return {"status": "FAIL" if fails else "PASS",
             "detail": "; ".join(fails) or "all assertions held",
             "elapsed": elapsed, "http": code, "payload": payload}
+
+
+def in_order(spec: list[dict]) -> list[dict]:
+    """Dependencies before the cases that need them; then reads before writes, so a case that changes a shared
+    account runs after the ones that only look at it. Otherwise the suite's own order."""
+    by_id = {c["extid"]: c for c in spec}
+    out: list[dict] = []
+    seen: set[str] = set()
+
+    def place(c: dict) -> None:
+        if c["extid"] in seen:
+            return
+        seen.add(c["extid"])  # before its dependencies: a cycle ends here instead of recursing
+        for dep in c.get("depends_on", []):
+            if dep in by_id:
+                place(by_id[dep])
+        out.append(c)
+
+    for c in sorted(spec, key=lambda c: c.get("method", "GET") not in ("GET", "HEAD")):
+        place(c)
+    return out
 
 
 def preflight(spec: list[dict], env: dict, timeout: int = DEFAULT_TIMEOUT_S,
@@ -224,5 +353,6 @@ def preflight(spec: list[dict], env: dict, timeout: int = DEFAULT_TIMEOUT_S,
     "can we reach anything at all", not "is this route right".
     """
     return run_case({"extid": "__preflight__", "path": spec[0]["path"],
-                     "method": spec[0].get("method", "GET"), "body": spec[0].get("body")},
+                     "method": spec[0].get("method", "GET"), "body": spec[0].get("body"),
+                     "headers": spec[0].get("headers"), "no_auth": spec[0].get("no_auth")},
                     env, timeout=timeout, curl_path=curl_path)

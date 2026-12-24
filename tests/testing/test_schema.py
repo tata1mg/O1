@@ -163,7 +163,7 @@ def test_render_text_sections_match_kiwi_writers_shape(clean_cases):
 def test_case_tags_carry_exec_and_surface(clean_cases):
     tags = schema.case_tags(clean_cases[0], "RSE-1")
     assert tags == ["extid:TC-RSE-SLOT-FUNC-01", "feature:RSE-1",
-                    "scenario:TS-RSE-SLOT-FUNC-01", "surface:backend", "exec:http"]
+                    "scenario:TS-RSE-SLOT-FUNC-01", "surface:backend", "exec:http", "persona:P1", "basis:rfc"]
 
 
 def test_case_tags_omit_exec_when_the_generator_did_not_classify(clean_cases):

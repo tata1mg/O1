@@ -49,6 +49,12 @@ CASE_COLUMNS: tuple[tuple[str, str], ...] = (
     ("Scenario Type", "type"),
     ("Status", "status"),
     ("QA Comment", "qa_comment"),
+    # How the case runs. Without these a workbook loaded back with --from-cases would lose who it runs as.
+    ("Basis", "basis"),
+    ("Persona", "persona"),
+    ("Page Setup", "page_setup"),
+    ("Depends On", "depends_on"),
+    ("Needs", "needs"),
 )
 #: SKILL.md:76.
 SCENARIO_COLUMNS: tuple[tuple[str, str], ...] = (
@@ -110,7 +116,8 @@ def write_workbook(path: Path, cases: list[dict], scenarios: list[dict]) -> Path
         ws.title = sheet_name
         ws.append([h for h, _ in columns])
         for row in rows:
-            ws.append([str(row.get(key, "") or "") for _, key in columns])
+            ws.append([", ".join(map(str, v)) if isinstance(v := row.get(key, "") or "", list) else str(v)
+                       for _, key in columns])
         for cell in ws[1]:
             cell.font = Font(name=FONT_NAME, bold=True)
         for r in ws.iter_rows(min_row=2):
@@ -243,6 +250,11 @@ def parse_cases(sheets: dict[str, list[list[str]]]) -> list[dict]:
         "status": _pick(h, "Status"),
         "requirement": _pick(h, "Requirement Ref", "Requirement"),
         "qa_comment": _pick(h, "QA Comment", "Comment"),
+        "basis": _pick(h, "Basis"),
+        "persona": _pick(h, "Persona"),
+        "page_setup": _pick(h, "Page Setup"),
+        "depends_on": _pick(h, "Depends On"),
+        "needs": _pick(h, "Needs"),
     }
     return _rows_as_dicts(sheet, colmap)
 

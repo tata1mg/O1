@@ -24,11 +24,28 @@ from pathlib import Path
 
 from harness.contracts import EngineFailure, GateFailure, RunContext, Stage
 
-from ... import be_execute, route_map
+from ... import be_execute, be_spec, personas, route_map
 from ...store import finish_run, get_store
 from .. import feature_of, python_stage, read_json, read_json_gated, write_json
+from ..derive_spec import suite_personas
 
 RESULTS_OUT = "qa/results.json"
+
+
+def _persona_envelopes(users: dict[str, dict]) -> dict[str, dict]:
+    """persona id -> its request envelope, for every persona the team gave a captured curl."""
+    out: dict[str, dict] = {}
+    for pid, row in users.items():
+        if not row.get("curl"):
+            continue
+        path = Path(str(row["curl"])).expanduser()
+        if not path.is_file():
+            raise EngineFailure(f"persona {pid}: no such curl file: {path}")
+        env = be_execute.parse_curl(path.read_text())
+        if not env.get("origin"):
+            raise EngineFailure(f"persona {pid}: no http(s) URL found in {path} — is it a captured curl command?")
+        out[pid] = env
+    return out
 
 
 @python_stage
@@ -49,19 +66,22 @@ def _run(stage: Stage, ctx: RunContext) -> str:
         raise GateFailure("qa/spec.json is empty — run derive_spec first, or fix the cases it dropped.")
 
     curl_file = ctx.inputs.get("curl") or ctx.flag("testing.curl", "")
-    if not curl_file:
+    users = suite_personas(ctx)
+    envs = _persona_envelopes(users)
+    if not curl_file and not envs:
         raise EngineFailure(
             "execute_be needs a captured curl for the request envelope (host, auth, headers): "
-            "pass --curl <file>. Capture it from the browser's network tab against the target host."
+            "pass --curl <file>, or --personas <file> with a curl per persona. "
+            "Capture it from the browser's network tab against the target host."
         )
-    curl_text = Path(str(curl_file)).expanduser().read_text()
-    env = be_execute.parse_curl(curl_text)
+    env = be_execute.parse_curl(Path(str(curl_file)).expanduser().read_text()) if curl_file \
+        else next(iter(envs.values()))
     if not env.get("origin"):
         raise EngineFailure(f"no http(s) URL found in {curl_file} — is it a captured curl command?")
 
     # Route rewriting: contract path -> deployed path.
-    spec, rewrites = route_map.apply_route_map(
-        spec, path=(ctx.inputs.get("route_map") or ctx.flag("testing.route_map", "") or None))
+    route_path = ctx.inputs.get("route_map") or ctx.flag("testing.route_map", "") or None
+    spec, rewrites = route_map.apply_route_map(spec, path=route_path)
     for extid, frm, to in rewrites:
         decisions.record(ctx, stage.name, "route_rewritten",
                          why="the contract states the in-service path; the edge exposes another. The map "
@@ -88,9 +108,10 @@ def _run(stage: Stage, ctx: RunContext) -> str:
         raise EngineFailure("execute_be needs --env and --build: they name the run and are recorded on "
                             "every execution property.")
 
+    spec = be_execute.in_order(spec)
     # Preflight: one real request against the first entry. BLOCKED and 404 pass — the question is
     # "can we reach anything at all", not "is this route right".
-    probe = be_execute.preflight(spec, env, timeout=timeout, curl_path=curl_path)
+    probe = be_execute.preflight(spec, envs.get(spec[0].get("persona"), env), timeout=timeout, curl_path=curl_path)
     if probe["status"] == "ERROR":
         raise EngineFailure(
             f"preflight failed: {probe['detail']}. No run was created and nothing was recorded. "
@@ -123,9 +144,42 @@ def _run(stage: Stage, ctx: RunContext) -> str:
                 f"ui/manual and are not the executor's to run."
             )
 
+    # Whose session is it? Asked once per persona, before any of its cases: an expired curl would otherwise turn
+    # every one of them into a wrong verdict.
+    blocked_users = {pid: f"persona {pid} not supplied: no captured curl for it in the personas file"
+                     for pid in {c.get("persona") for c in to_run} if pid and pid not in envs}
+    checked: set[str] = set()
+    for pid in sorted({c.get("persona") for c in to_run} & set(envs)):
+        text = str(users[pid].get("check") or "")
+        if not text:
+            continue
+        text, missing = personas.fill(text, users)
+        check, why = be_spec.parse_check(text) if not missing else (None, f"needs {', '.join(missing)}")
+        if check:
+            routed, _ = route_map.apply_route_map([{"extid": pid, **check}], path=route_path)
+            check = routed[0]
+            why = be_execute.check_state(check, envs[pid], timeout, curl_path)
+        if why:
+            blocked_users[pid] = f"persona {pid} session invalid or not the expected user: {why}"
+        else:
+            checked.add(pid)
+
     results, tally = [], {}
+    outcome: dict[str, str] = {}
     for c in to_run:
-        r = be_execute.run_case(c, env, timeout=timeout, curl_path=curl_path)
+        pid = c.get("persona")
+        unmet = [d for d in c.get("depends_on", []) if outcome.get(d) != "PASS"]
+        if pid in blocked_users:
+            r = {"status": "BLOCKED", "detail": blocked_users[pid], "elapsed": 0}
+        elif unmet:
+            r = {"status": "BLOCKED", "elapsed": 0, "detail": "depends on " + ", ".join(
+                f"{d} ({outcome.get(d) or 'not run'})" for d in unmet)}
+        else:
+            r = be_execute.run_case({**c, "identity_checked": pid in checked}, envs.get(pid, env),
+                                    timeout=timeout, curl_path=curl_path)
+            if r.get("cleanup_error") and pid:
+                blocked_users[pid] = f"persona {pid}: the cleanup of {c['extid']} failed ({r['cleanup_error']})"
+        outcome[c["extid"]] = r["status"]
         finished_at = datetime.now(UTC)  # when the request ended, not when its row reaches the store
         tally[r["status"]] = tally.get(r["status"], 0) + 1
         row = {"extid": c["extid"], "path": c["path"], "status": r["status"], "detail": r["detail"],

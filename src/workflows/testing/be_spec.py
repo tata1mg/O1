@@ -24,6 +24,8 @@ import html
 import json
 import re
 
+from .personas import fill
+
 # ---------------------------------------------------------------- step grammar
 #
 # Two shapes are accepted. The canonical one is what the skill asks for:
@@ -52,7 +54,11 @@ RE_STATUS = re.compile(
 
 # response.json()["a"]["b"]  /  response.json().get("a", <default>)  /  body.a.b
 RE_PYPATH = re.compile(r"response\.json\(\)\s*((?:\[\s*[\"'][^\"']+[\"']\s*\]|\.get\(\s*[\"'][^\"']+[\"'][^)]*\))+)")
-RE_BODYPATH = re.compile(r"\bbody\.([A-Za-z_][\w.\[\]0-9]*)")
+# A `[key=value]` selector picks the first list item with that value: body.widgets[type=banner].data.0.image,
+# body.widgets[data.header="Orders & bookings"].data. The value is quoted when it is more than one word.
+_SEL = r"\[[\w.]+=(?:\"[^\"]*\"|[^\]\"]+)\]"
+RE_BODYPATH = re.compile(rf"\bbody\.([A-Za-z_](?:[\w.]|{_SEL}|\[\d+\])*)")
+RE_SELECTOR = re.compile(_SEL)
 RE_BAREPATH = re.compile(r"\bAssert\s+(?:that\s+)?([A-Za-z_][\w]*(?:\[\d+\])*(?:\.[\w]+(?:\[\d+\])*)*)", re.I)
 # English that can start an assertion but is never a field name. Without this, "Assert the headline field
 # == ..." would derive a field called `the`.
@@ -69,6 +75,7 @@ RE_NONEMPTY = re.compile(r"\bnon[- ]?empty\b", re.I)
 # 18 cases unrun.
 RE_MATCHES = re.compile(r"\bmatches\s+/((?:[^/\\]|\\.)*)/", re.I)
 RE_EQUALS = re.compile(r"==\s*(.+?)\s*$")
+RE_EMPTY = re.compile(r"\bis\s+empty\b", re.I)
 
 # a step that establishes state rather than asserting on the response
 RE_REQUIRE = re.compile(r"^\s*(?:\d+\.\s*)?Require\b", re.I)
@@ -86,6 +93,18 @@ RE_KV = re.compile(r"([A-Za-z_][\w.]*)\s*=\s*([^,]+?)(?=\s*,\s*[A-Za-z_][\w.]*\s
 #   also "... with header X-Sig: <hmac> and body {...}" (NR-DIGICHEM's phrasing).
 RE_WITH_BODY = re.compile(
     r"\b(?:with|and)\s+(?:a\s+|the\s+)?(?:JSON\s+|request\s+)?(?:body|payload)\b\s*[:=]?\s*", re.I)
+
+
+# "Send GET /x with headers {"X-CLIENT": "android"}" / "Send GET /x without auth" — the headers this request is
+# about, and a request with no login at all. Before these were parsed they were ignored: an Android case went
+# out as whichever client the captured curl came from, and passed or failed as the wrong one.
+RE_WITH_HEADERS = re.compile(r"\b(?:with|and)\s+headers\b\s*[:=]?\s*", re.I)
+RE_WITHOUT_AUTH = re.compile(r"\bwithout\s+auth\b", re.I)
+# "Setup: Send GET /x", "Setup: Require body.y == 1" — checks the state before the case's own request.
+# "Cleanup: Send PUT /x with body {...}" — puts back what the case changed, whatever the verdict.
+RE_PHASE = re.compile(r"^\s*(?:\d+\.\s*)?(Setup|Cleanup)\s*:\s*", re.I)
+#: A step the parser is expected to read. Under `strict` one it cannot read drops the case.
+RE_KEYWORD = re.compile(r"^(?:Send|Assert|Require)\b", re.I)
 
 
 def _clean(line: str) -> str:
@@ -152,7 +171,7 @@ def _normalise_path(tok: str, *, explicit_body: bool = False) -> str | None:
     # checks), so only an un-rooted or `response.`-rooted name is read as the HTTP status.
     if not explicit_body and tok.lower().split(".", 1)[0] in ("status_code", "status", "http_status", "code"):
         return None
-    tok = tok.replace("[", ".").replace("]", "").strip(".")
+    tok = re.sub(r"\[(\d+)\]", r".\1", tok).strip(".")
     return tok or None
 
 
@@ -221,8 +240,78 @@ def _json_body(s: str) -> tuple[str | None, str]:
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False), ""
 
 
-def parse_case(extid: str, text: str) -> tuple[dict | None, str]:
-    """One case's step text -> one spec entry, or (None, reason it could not be derived)."""
+def _request(line: str, m: re.Match) -> tuple[dict | None, str]:
+    """The request a Send step states -> ({method, path, body?, headers?, no_auth?}, "") or (None, why)."""
+    req: dict = {"method": m.group(1).upper(), "path": m.group(2)}
+    rest = line[m.end():]
+    mh = RE_WITH_HEADERS.search(rest)
+    if mh:
+        raw = rest[mh.end():].lstrip()
+        try:
+            headers, end = json.JSONDecoder().raw_decode(raw)
+        except ValueError as exc:
+            return None, f"the request headers are not valid JSON ({exc.msg}) — write `with headers {{...}}`"
+        if not isinstance(headers, dict) or not headers:
+            return None, "`with headers` needs a JSON object of header names and values"
+        req["headers"] = {str(k): str(v) for k, v in headers.items()}
+        rest = rest[:mh.start()] + " " + raw[end:]
+    if RE_WITHOUT_AUTH.search(rest):
+        req["no_auth"] = True
+        rest = RE_WITHOUT_AUTH.sub(" ", rest)
+    mb = RE_WITH_BODY.search(rest)
+    if mb:
+        body, why = _json_body(rest[mb.end():])
+        if why:
+            return None, why
+        req["body"] = body
+        rest = rest[:mb.start()]
+    elif re.search(r"\bbody\b", rest, re.I):
+        # "with the same body as FUNC-01" — a body the step refers to but does not state. Sending
+        # the request without it would test something else, so the case is not derivable.
+        return None, ("the request body is described in prose, not given as JSON — copy the "
+                      "body into the step as `with body {...}`")
+    if "?" not in req["path"]:
+        mp = RE_WITH_PARAMS.search(rest)
+        if mp:
+            pairs = RE_KV.findall(mp.group(1))
+            # a list or object value has no single unambiguous encoding — do not guess
+            if any(("[" in v or "{" in v) for _, v in pairs):
+                return None, ("request parameters are stated in prose and include a "
+                              "list/object — put the full query string in the path")
+            if pairs:
+                req["path"] += "?" + "&".join(
+                    f"{k}={v.strip().strip(chr(34) + chr(39))}" for k, v in pairs)
+    return req, ""
+
+
+def _check(line: str) -> dict | None:
+    """One Assert/Require line as {path, <comparison>}, or None when it is not transcribable."""
+    path = _json_path(line)
+    if not path:
+        return None
+    if RE_NONEMPTY.search(line):
+        return {"path": path, "non_empty": True}
+    if RE_EMPTY.search(line):
+        return {"path": path, "empty": True}
+    if RE_PRESENT.search(line):
+        return {"path": path, "present": True}
+    if (mm := RE_MATCHES.search(line)):
+        return {"path": path, "matches": _undelimit(mm.group(1))}
+    if (mm := RE_EQUALS.search(line)):
+        val = _literal(mm.group(1))
+        if val is not _NOLIT:                       # else a prose comparison — not transcribable
+            return {"path": path, "equals": val}
+    return None
+
+
+def parse_case(extid: str, text: str, *, strict: bool = False) -> tuple[dict | None, str]:
+    """One case's step text -> one spec entry, or (None, reason it could not be derived).
+
+    `strict` also drops a case with a Send/Assert/Require step that could not be read. The generator's gate is
+    strict, so a new suite never claims a check nobody runs. Reading a stored case is not: suites written
+    before this rule carry prose steps, and those are still skipped one by one. A Setup or Cleanup step is
+    always strict — ignoring one would run the case in a state it does not expect, or leave it changed.
+    """
     text = html.unescape(text or "")
     steps = _numbered_steps(text)
     if not steps:
@@ -230,85 +319,127 @@ def parse_case(extid: str, text: str) -> tuple[dict | None, str]:
 
     entry: dict = {"extid": extid, "assert": [], "require": []}
     for raw in steps:
-        line = _clean(raw)
+        phase = RE_PHASE.match(raw)
+        line = _clean(RE_PHASE.sub("", raw) if phase else raw)
 
         m = RE_SEND.search(line)
-        if m and "path" not in entry:
-            entry["method"], entry["path"] = m.group(1).upper(), m.group(2)
-            rest = line[m.end():]
-            mb = RE_WITH_BODY.search(rest)
-            if mb:
-                body, why = _json_body(rest[mb.end():])
-                if why:
+        if phase:
+            name = phase.group(1).lower()
+            if m:
+                if name in entry:
+                    return None, f"more than one {name} request — a case has at most one"
+                req, why = _request(line, m)
+                if req is None:
                     return None, why
-                entry["body"] = body
-                rest = rest[:mb.start()]
-            elif re.search(r"\bbody\b", rest, re.I):
-                # "with the same body as FUNC-01" — a body the step refers to but does not state. Sending
-                # the request without it would test something else, so the case is not derivable.
-                return None, ("the request body is described in prose, not given as JSON — copy the "
-                              "body into the step as `with body {...}`")
-            if "?" not in entry["path"]:
-                mp = RE_WITH_PARAMS.search(rest)
-                if mp:
-                    pairs = RE_KV.findall(mp.group(1))
-                    # a list or object value has no single unambiguous encoding — do not guess
-                    if any(("[" in v or "{" in v) for _, v in pairs):
-                        return None, ("request parameters are stated in prose and include a "
-                                      "list/object — put the full query string in the path")
-                    if pairs:
-                        entry["path"] += "?" + "&".join(
-                            f"{k}={v.strip().strip(chr(34) + chr(39))}" for k, v in pairs)
+                if name == "setup" and req["method"] != "GET":
+                    return None, "a Setup request must be a GET — it checks state, it never creates it"
+                if name == "cleanup" and req["method"] != "PUT":
+                    return None, "a Cleanup request must be a PUT that restores the old value"
+                entry[name] = req
+                continue
+            got = _check(line) if name == "setup" and RE_REQUIRE.match(line) else None
+            if got is None or "setup" not in entry:
+                return None, f"cannot read the {name} step: {line[:90]!r}"
+            entry["setup"].setdefault("require", []).append(got)
             continue
+
+        if m and "path" not in entry:
+            req, why = _request(line, m)
+            if req is None:
+                return None, why
+            entry.update(req)
+            continue
+        if m and strict:
+            return None, "a second request — a case is one request (use Setup: or Cleanup:)"
 
         m = RE_STATUS.search(line)
         if m:
             entry["expect_status"] = int(m.group(1))
             continue
 
-        path = _json_path(line)
-        if not path:
+        got = _check(line)
+        if got is None:
+            if strict and RE_KEYWORD.match(line):
+                return None, f"cannot read the step {line[:90]!r}"
             continue
-
-        target = entry["require"] if RE_REQUIRE.match(raw) else entry["assert"]
-        if RE_NONEMPTY.search(line):
-            target.append({"path": path, "non_empty": True})
-        elif RE_PRESENT.search(line):
-            target.append({"path": path, "present": True})
-        elif (mm := RE_MATCHES.search(line)):
-            target.append({"path": path, "matches": _undelimit(mm.group(1))})
-        elif (mm := RE_EQUALS.search(line)):
-            val = _literal(mm.group(1))
-            if val is _NOLIT:
-                continue                    # prose comparison — not transcribable
-            target.append({"path": path, "equals": val})
+        entry["require" if RE_REQUIRE.match(line) else "assert"].append(got)
 
     if "path" not in entry:
         return None, "no request step — the route is not stated"
     if "expect_status" not in entry and not entry["assert"]:
         return None, "no transcribable assertion (no status code, no field check)"
+    if "setup" in entry and not entry["setup"].get("require"):
+        return None, "the Setup request has no `Setup: Require` — it would check nothing"
     if not entry["assert"]:
         # Status-only is legal but weak: a 200 carrying the wrong branch still passes.
         entry["_status_only"] = True
     return entry, ""
 
 
+def parse_check(text: str) -> tuple[dict | None, str]:
+    """A persona's `check`: one `Send GET` and the Requires that show whose session it is."""
+    req: dict | None = None
+    for raw in _numbered_steps(text):
+        line = _clean(raw)
+        m = RE_SEND.search(line)
+        if m and req is None:
+            req, why = _request(line, m)
+            if req is None:
+                return None, why
+            if req["method"] != "GET":
+                return None, "a persona check must be a GET"
+            continue
+        got = _check(line) if RE_REQUIRE.match(line) else None
+        if got is None or req is None:
+            return None, f"cannot read the check step {line[:90]!r}"
+        req.setdefault("require", []).append(got)
+    if req is None or not req.get("require"):
+        return None, "the check needs one `Send GET` step and at least one `Require`"
+    return req, ""
+
+
 # ---------------------------------------------------------------- store read side
-def confirmed_http_cases(store, feature: str, exec_tag: str = "exec:http") -> list[tuple[str, str]]:
-    """(extid, text) for every CONFIRMED `exec:http` case in the feature's plan.
+def confirmed_http_cases(store, feature: str, exec_tag: str = "exec:http") -> list[tuple[str, str, tuple]]:
+    """(extid, text, tags) for every CONFIRMED `exec:http` case in the feature's plan.
 
     Replaces the direct XML-RPC scan (test_agent be_spec.py:222-240). The two gates are the same two
     kiwi_runner applies, so a spec can never contain a case the executor would refuse.
     """
-    return [(c.extid, c.text) for c in store.list_cases(feature, status="CONFIRMED", tags=(exec_tag,))]
+    return [(c.extid, c.text, tuple(c.tags or ()))
+            for c in store.list_cases(feature, status="CONFIRMED", tags=(exec_tag,))]
 
 
-def derive(store, feature: str, exec_tag: str = "exec:http",
+def _tag_values(tags, prefix: str) -> list[str]:
+    return [t[len(prefix):] for t in tags if str(t).startswith(prefix)]
+
+
+def with_dependencies(only: set[str], tags_by_case: dict[str, tuple]) -> set[str]:
+    """`only` plus every case those cases depend on, however far back. A partial run without them would only
+    report the selected case as blocked."""
+    out, todo = set(only), list(only)
+    while todo:
+        for dep in _tag_values(tags_by_case.get(todo.pop(), ()), "depends:"):
+            if dep not in out:
+                out.add(dep)
+                todo.append(dep)
+    return out
+
+
+def derive(store, feature: str, exec_tag: str = "exec:http", personas: dict[str, dict] | None = None,
            ) -> tuple[list[dict], list[tuple[str, str]], list[str], int]:
     """-> (spec, [(extid, why it was dropped)], [status-only extids], total exec:http cases)"""
     cases = confirmed_http_cases(store, feature, exec_tag=exec_tag)
     spec, dropped, weak = [], [], []
-    for extid, text in cases:
+    for extid, text, tags in cases:
+        if "needs-route-confirmation" in tags:
+            dropped.append((extid, "not derivable: its route is in the RFC but not in the contract — confirm "
+                                   "the route, then remove the needs-route-confirmation tag"))
+            continue
+        text, missing = fill(html.unescape(text or ""), personas or {})
+        if missing:
+            dropped.append((extid, f"not derivable: needs test data ({', '.join(missing)}) — fill it in the "
+                                   f"personas file and pass --personas"))
+            continue
         entry, why = parse_case(extid, text)
         if entry is None:
             dropped.append((extid, why))
@@ -317,6 +448,10 @@ def derive(store, feature: str, exec_tag: str = "exec:http",
             weak.append(extid)
         if not entry["require"]:
             entry.pop("require")
+        if persona := next(iter(_tag_values(tags, "persona:")), ""):
+            entry["persona"] = persona
+        if depends := _tag_values(tags, "depends:"):
+            entry["depends_on"] = depends
         spec.append(entry)
     return spec, dropped, weak, len(cases)
 
