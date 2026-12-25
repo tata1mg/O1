@@ -105,7 +105,7 @@ Produce **two clearly separated sections** — these define the two sheets of th
 - **Every Scenario ID from Section 1 must have at least one corresponding Test Case in Section 2 — no scenario may be left without a realized, executable test case.** A scenario with no test case is not a lighter-weight deliverable, it's an incomplete one. If time/space is genuinely limited, reduce the number of scenarios generated rather than generating scenarios you don't then convert — a smaller fully-realized suite is correct; a larger suite with orphaned scenarios is not.
   - **Exception: pure analytics/instrumentation-event scenarios** (a scenario whose only purpose is confirming a tracking/analytics event fires, with no user-facing functional assertion) **may remain scenario-only** if writing a full execution-ready test case for it would just restate the scenario with no added step detail. Do not use this exception as a loophole — if an analytics scenario also has real functional behavior worth verifying (e.g. an event that gates a feature, or a UI state tied to the event), it still needs a full test case. When in doubt, write the test case.
 - **Steps must meet the Test Step Granularity bar below (mandatory) — see the dedicated section immediately after this one.** This is not the same as "detailed and realistic" prose; it's a specific, checkable standard.
-- **Every navigation step must name the exact URL/route/deep link, wherever it's known from the source material** (PRD, RFC, Figma link, ticket, API contract) — write "Navigate to `https://app.example.com/settings/billing`" or the app's deep-link/route path, not a vague "go to the billing page." This applies to every page/screen a step lands on, not just the first step of a test case. If the exact URL/route genuinely isn't stated anywhere in the source material, name the page as specifically as the source allows (screen name from Figma, page title from the PRD) and flag in that case's QA Comment that the exact URL/route was not provided/confirmed — do not invent a plausible-looking URL to fill the gap.
+- **Every navigation step must name the exact URL/route/deep link, wherever it's known from the source material** (PRD, RFC, Figma link, ticket, API contract) — write "Navigate to `https://app.example.com/settings/billing`" or the app's deep-link/route path, not a vague "go to the billing page." This applies to every page/screen a step lands on, not just the first step of a test case. If the exact URL/route genuinely isn't stated anywhere in the source material, name the page as specifically as the source allows (screen name from Figma, page title from the PRD) and flag in that case's QA Comment that the exact URL/route was not provided/confirmed — do not invent a plausible-looking URL to fill the gap. The one exception is an address the brief gives for a test environment: the step has its path, and the address goes in Test Data.
 - Include both positive and negative test cases
 - **Test Data must come from what was actually provided wherever it was provided.** If the team shared real test data (sample accounts, valid/invalid value sets, boundary values, existing records), populate the Test Data column with those actual values, not invented ones — this is what makes a case immediately executable rather than something the tester has to re-derive data for.
 - **Where no real test data was provided for a given case** (flagged already in the Step 0 Resource Inventory), fall back to realistic invented sample data (real-looking emails, IDs, payloads, etc. — never "test1234"), and mark it in that row's QA Comment as assumed/invented (e.g. "sample value — no test data provided, unconfirmed against real accounts") rather than presenting it as if it were the team's real data.
@@ -269,20 +269,22 @@ being executable, and the suite then reports coverage nobody is running.
 - **The request is step 1**, as `Send <METHOD> <path>` — the path copied from the contract, query string
   included. For a body: `Send POST /path with body {"skus": ["X"]}`.
 - **The status is its own step**, as `Assert status == <code>` — always stated, never assumed.
-- **Headers the result depends on are on step 1**: `Send GET /v5/profile with headers {"X-CLIENT": "android"}`.
+- **Headers the result depends on are on step 1**: `Send GET /v1/offers with headers {"X-Platform": "android"}`,
+  with the header names the contract uses.
   A header named only in Test Data is never sent.
-- **No login at all:** `Send GET /v5/user/self_patient without auth`. A 401 or 403 counts as a result only here or
+- **No login at all:** `Send GET /v1/addresses without auth`. A 401 or 403 counts as a result only here or
   for a persona with a `check`.
 - **Setup and cleanup**, both optional, one request each:
   ```
-  1. Setup: Send GET /v5/user/self_patient
-  2. Setup: Require body.candidate.id == "{{P2.candidate_id}}"
-  3. Send PUT /v5/user/self_patient with body {"gender": "f"}
+  1. Setup: Send GET /v1/addresses/default
+  2. Setup: Require body.address.id == "{{P2.address_id}}"
+  3. Send PUT /v1/addresses/default with body {"label": "Office"}
   4. Assert status == 200
-  5. Assert body.patient.gender == "f"
-  6. Cleanup: Send PUT /v5/user/self_patient with body {"gender": "{{P1.gender}}"}
+  5. Assert body.address.label == "Office"
+  6. Cleanup: Send PUT /v1/addresses/default with body {"label": "{{P2.label}}"}
   ```
-  Setup is a GET with at least one Require; unmet means BLOCKED. Cleanup is a PUT that puts the old value back.
+  Setup is a GET with at least one Require; unmet means BLOCKED. When the case itself reads that same page, leave Setup
+  out and put the Require after its own request: the same request twice shows nothing new. Cleanup is a PUT that puts the old value back.
 - **A value only a real account has** is `{{<persona>.<name>}}`, declared under that persona's `ids`. Never invent
   an id, a phone number or a name that has to exist: a made-up one gives a wrong verdict.
 - **Field assertions take exactly one of these forms**, and the path is dotted from the response root with a
@@ -292,12 +294,16 @@ being executable, and the suite then reports coverage nobody is running.
   - `Assert body.<path> is non-empty`
   - `Assert body.<path> is empty` — present and `[]`, `{}` or `""`
   - `Assert body.<path> matches /<regex>/`
-- **Something that must not be there** is `== null`: `Assert body.widgets.0.data.name == null` holds when the key
+- **Read a field where a source shows it**: the brief first (what a live answer looked like), then the contract's sample
+  response for that route. `response.data.data` in a document about a UI is `body.data` here, because `response.data` is the
+  body in a web client. Every case, test user check and setup reads one route at the same depth.
+- **Something that must not be there** is `== null`: `Assert body.items.0.discount == null` holds when the key
   is absent. Always also assert something that must be there, so an empty response cannot pass.
 - **A list item by a value it has**, when its position is not the point:
-  `Assert body.widgets[type=banner].data.0.image is present`,
-  `Assert body.widgets[data.header="Orders & bookings"] == null`. The first match is used. When the order IS the
-  point, use the numeric index.
+  `Assert body.items[type=offer].data.0.image is present`,
+  `Assert body.items[data.title="Free delivery"] == null`. The first match is used. When the order IS the
+  point, use the numeric index. The field in the brackets is where the contract puts it on that item: `[title=…]` when the
+  item has `title` directly, `[data.title=…]` only when it sits inside the item's `data`. Look it up for every list.
 - **Every check in Expected Result has its own Assert step.** "Confirmed manually" never appears in an `http` case:
   nobody is there to do it, and the case passes without it.
 - **A condition that must hold before the assertions mean anything** is a `Require`, not an `Assert`:
@@ -314,16 +320,76 @@ case: the case will be selected for automated execution and then verify less tha
 ### Cases that run unattended (mandatory, checked by the gate)
 
 - **`persona`** — the test user a case runs as: an id from `qa/personas.json`. Every `http` case has one, unless it is
-  `without auth`. One persona per starting state (no patients · a family member as default · an existing Self
-  patient are three), never one account moved between states. Keep them few: a new persona only for a new state.
+  `without auth`, and so does every `ui` case outside the admin tool. A case runs as one user: its text names no other.
+  A guest is a persona too: a guest or visitor session has a token, while `without auth` sends none at all. One
+  persona per starting state (no orders yet · one open order · a finished order are three), never one account moved
+  between states. Keep them few: a new persona only for a new state.
 - **`single_use: true`** on a persona whose state a case changes for good (creating or confirming a record). Any other
   case that changes data puts it back with `Cleanup:`.
-- **`check`** on a persona — one `Send GET` and a `Require` that show the session is that user. It runs once, first.
+  **One case per single-use persona**, `http`, `ui` and `manual` together: the first case to run spends the account. A
+  case that repeats a call on purpose (the same order sent twice) names the first case in `depends_on` and shares it.
+- **A call no user makes has no persona.** One service calling another is sent `without auth`. Take the id of the record
+  it needs or uses up from the test data, and say in the precondition what state that record is in. Do not invent an
+  "internal caller" persona: its `check` would pass for anyone.
+- **`check`** on a persona — one `Send GET` and a `Require` that show the session is that user. It runs once, first, and
+  has to get a 2xx on a route that answers this user differently from others. A user who has never logged in has no
+  `check`: there is no session yet. For a guest, use a page guests may open (`Require` that the name is absent), not a refused call.
+- **An admin or operator login is never `single_use`.** What it creates stays in the admin tool. Write such a case as
+  `ui`/`admin` and end it with a step that deletes or unpublishes what it made. An admin API with no contract is not an
+  `http` case.
+- **An internal route behind a public one is tested through the public one.** When a public response carries what the
+  internal route returns, assert it there, in cases and in a `check`. Any other internal route the feature adds or
+  changes is the feature: test it directly, and say in `qa_comment` that it is reachable only inside the network.
+- **"Hidden for this version" needs its opposite**: a case on the same setup, with another version, that finds the same
+  thing. Something hidden by a flag, missing data or an edit is another setup with its own record or page, never a
+  second state of the same one.
+- **An `http` case never needs a broken dependency.** That is `manual`, or `ui` with a mocked response.
+- **Do not guess where something is.** When no source says which section holds a row, find the row without naming a
+  section, or leave the check out and list it in `open_questions.json`. A wrong guess fails, or passes for nothing.
+- **A persona's `label` and `states` name every condition the expected result needs**: a case that expects an experiment
+  value runs as a user described as being in that experiment.
+- **`manual` is for what a request or a browser cannot do**: a broken service, two calls at once, a queue or a log. A
+  test account or page nobody has prepared yet is a persona or a page setup, and the case stays `http` or `ui`. An
+  undocumented request body is `manual`, with the missing document named.
+- **Each case makes what it needs.** A case that uses something another case creates and deletes can never pass.
 - **`depends_on`** — ids of `http` cases that must pass first. Prefer a persona or a page setup over a dependency.
-- **`page_setup`** — the configured page state a case needs: an id from `qa/setups.json`. Two cases that need opposite
-  states (a banner, no banner) or different widgets in the same position are on different setups, and different
-  setups use a different cohort or client wherever possible, so they can be true at the same time.
+- **`page_setup`** — the configured page state a case needs: an id from `qa/setups.json`. A setup is the WHOLE page one
+  cohort and client sees, so put everything that can be true together on one setup. States that cannot (an item and no
+  item, a full page and an empty one) go on another cohort or client. The `cohort` is whatever picks the page: a group
+  of users, or a record such as a product, test or order id. For a page about a record, every state is another record in
+  round 1: name them apart in the request too (`test_id_full`, `test_id_empty`), never one id in two states.
+  Its id goes in the setup's `ids` and is written `{{S1.test_id}}` in the steps: a record belongs to the page, not to a
+  user. When a precondition says something is published or configured, that is a setup, not a reason for `manual`.
+  Only when no other cohort is possible use another `round`: it costs a person a page change in the middle of the run.
+  Once any case of a route needs a setup, every `http` case of that route names one; the ordinary page is a setup too.
+- **`marker`** on a setup — a text only that setup's page shows, such as a section titled `QA setup S2`. Every `http`
+  case on the setup has a `Require` that finds it (`Require body.items[<field>="QA setup S2"] is present`, the field as the contract nests it), so the
+  wrong page is BLOCKED. Without it, "the hidden section is not there" also passes when nobody ever made the section.
+  A marker is a section title the contract shows, or one the tester adds (`QA setup S2`). A text seen only in a design is
+  neither: nobody knows if it is a section, a row or a tile.
+  A persona's `check` runs on whatever page is live, so it uses a route no setup changes, never a component of the page.
+  Hidden items (expired, scheduled, unpublished) go on the round 1 page together, each with its own text.
+  A request on a setup sends the setup's client header, never leaving the client to a default. Its value is spelled as
+  the sources spell the client in a list (`mobileweb, android, ios`), not as a surface is called in prose (mweb).
+  A client that must not get a flagged component is checked with the flag on; with it off nobody gets it.
+  An empty page has `components: []` and no marker; its cases `Require` the emptiness and assert what remains.
+- **The RFC's edge cases.** Each flow in the RFC has an "Edge cases & failure behaviour" list. Number its entries by
+  section and place: `4.2.3` is the third top-level entry in 4.2. Every entry gets a case that checks what the entry
+  says, with `edge 4.2.3` in its `qa_comment`. An entry about a screen is tested on the screen, not only through the API.
+- **Leave shared things as they were.** A `ui` case that saves as a shared user, or takes away something in the admin tool
+  that was already there, ends with a `Cleanup:` step that puts it back.
+- **A PUT that rebuilds the record** needs every field the record has: one field alone wipes the others. When no source
+  shows the whole body, make the change on the screen that sends it (`ui`).
+- **A number from a persona or a setup has no quotes**: `== {{P1.order_id}}` when the contract shows a number,
+  `== "{{P1.name}}"` when it shows text. `"812"` is never equal to `812`.
+- **An error code is checked at a field the contract shows.** When it lists codes in a table and shows no error response,
+  check the status only and ask for the format in `open_questions.json`.
 - **`basis`** — the document the expected result comes from: `prd`, `rfc`, `contract`, `figma`, `jira` or `brief`.
+- **The same request has one answer.** Two cases that send the same thing as the same user cannot expect different
+  results: if they should differ, something in the request, the user or the setup must.
+- **An order is checked by content at two positions**: `body.items.0.title == "A"` and `body.items.1.title == "B"`. That
+  both exist says nothing about order.
+- **"Is absent" names a text or a type a source gives.** Something no source mentions is absent from every page.
 - **A title promises only what the steps check**, one rule per Negative case, and an Edge Case asserts what is
   different about the edge, not that the response is non-empty.
 - **A `ui` case that needs a failing or mocked backend** says how the browser mocks the response (the route and the
@@ -331,11 +397,35 @@ case: the case will be selected for automated execution and then verify less tha
 - **Code internals are not QA cases.** Something that needs a special build or a direct cache read belongs in the
   developers' tests; leave it out and name it in your final message.
 
+**What the brief decides.** An answer in the brief replaces the PRD and the RFC. When it is a numbered list, every
+statement in every item has a case that says `brief item N` in its `qa_comment`, or an `open_questions.json` entry with
+`"brief": N`. "It is added in the admin tool and its position is set there" is two statements. A field it calls optional gets no
+"missing" case; one case saves without it. A thing it leaves out of this phase gets no case and no check in another
+case, only an `open_questions.json` entry. An address it gives is where the case runs: when its
+environment name can change, the step has the path (`Open /offers`) and the test data has the full address.
+
 **Coverage to ask for by name**, where the sources describe it:
-- every component type renders on the client, and a tap opens its target;
-- every client the contract has a target or a rule for (android, ios, mweb) has its own `http` case;
-- a list with an order is tested with at least two items, and so is where a new item lands;
-- every required field of a form or component has its own "missing" case;
+- every requirement in the RFC's table is cited by a case, or an `open_questions.json` entry names it and says why not;
+- every component type renders on the client; when it has a target, a separate `ui` case taps it and checks what opens;
+  the step names the contract's type, e.g. `Tap the "See all" link (offer_list)`;
+- the page as each kind of viewer sees it, a guest included, has a `ui` case;
+- every client the contract names (android, ios, mobile web, desktop web) has its own `http` case, sent in the header
+  the contract reads the client from, and so does each per-client rule (its own target, its own order, something left
+  out for that client);
+- a feature behind a flag or an experiment: on, off (today's behaviour, unchanged), each arm, each kind of caller that is
+  left out, and the fallback when the new part cannot be built. The precondition says `flag on` or `flag off`;
+- a list with an order is tested with at least two items, and so is where a new item lands, in the response as well as
+  in the editor;
+- every required field of a form or component has its own "missing" case, with everything else valid;
+- length and count limits, one case at each side: for 2 to 100 characters, exactly 1, 2, 100 and 101; for
+  at most 120, exactly 120 and 121;
+- the empty state of every read (no records at all), as its own case;
+- each error the contract documents, named by its code, `manual` when it needs a broken dependency;
+- content with a start and end time: an expired one and a scheduled one are both absent while a live one shows. The
+  title says so (`An expired offer is not returned`);
+- every choice a form offers is saved once and read back, and so is a save without each optional field;
+- a behaviour the PRD states but the RFC leaves open or gives to a client: a `manual` case for the part the PRD states;
+- what must NOT change: the previous version of a replaced route or screen still answers as before;
 - the analytics fields the contract documents are asserted. Do not test an event no source defines.
 
 ### B — Client-side compatibility cases
@@ -449,23 +539,33 @@ files, relative to the run directory you were given:
   leave `ids` values and `curl` empty, and never write a phone number, password, OTP, cookie or token.
 
   ```json
-  {"P2": {"label": "Family member is the default patient, no Self patient",
-          "states": ["has at least one patient", "default patient is not Self"],
-          "ids": {"candidate_id": ""},
-          "check": "1. Send GET /v5/user/self_patient\n2. Require body.candidate.id == \"{{P2.candidate_id}}\"",
+  {"P2": {"label": "Two saved addresses, the second is the default",
+          "states": ["has two addresses", "default address is the second one"],
+          "ids": {"address_id": "", "label": ""},
+          "check": "1. Send GET /v1/addresses/default\n2. Require body.address.id == \"{{P2.address_id}}\"",
           "how_to_create": "...", "single_use": false, "owner": "", "curl": ""}}
   ```
 
-- `qa/setups.json` — an object, one entry per configured page state (`{}` when the feature has none). `components`
-  lists them in order; `confirmed_by` is how a person can tell the setup is live.
+- `qa/setups.json` — an object, one entry per configured page state (`{}` when the feature has none). Every component
+  type a case expects on the page is in its setup's `components` by the contract's type name, also one the server adds by
+  itself (say so there): a tester prepares only what is listed. `components`
+  lists the whole page in order; `marker` is a text only this page shows; `round` is 1 unless the same cohort and client
+  must show another page later; `confirmed_by` is how a person can tell the setup is live.
 
   ```json
-  {"S1": {"page": "profile", "cohort": "...", "client": "android",
-          "components": ["banner", "list: Orders & bookings (2 rows)"], "confirmed_by": "..."}}
+  {"S1": {"page": "offers", "cohort": "users in QA group A", "client": "android",
+          "components": ["section: QA setup S1 (1 item)", "list: Free delivery (2 items)"],
+          "marker": "QA setup S1", "ids": {}, "round": 1, "confirmed_by": "..."}}
   ```
 
 - `qa/open_questions.json` — a list (`[]` when there are none):
   `{"question": "...", "sources": ["RFC Q3", "PRD R4"], "cases": ["TC-..."], "tested_as": "..."}`.
+  A requirement with no case is listed here by its `REQ-` id with the reason. A client the contract names but the suite
+  leaves out has an entry with `"client": "<name>"` and the reason. The same goes for a
+  component type nothing can tap (`"component"`), an order (`"order"`, naming the `REQ-` id), a guest view (`"guest"`), an
+  error no case gets (`"error"`), a length (`"length"`), expired or scheduled content (`"window"`), a flag state (`"flag"`, naming the flag when
+  the RFC has several), response fields not worth a check (`"field"`, names separated by commas),
+  entries of the RFC's edge case lists with nothing to test (`"edge"`, numbers separated by commas) and where a new item lands (`"last"`).
 
 Rules for the JSON, all mechanically checked by the stage gate — a violation fails the stage and the
 failures come back to you as guidance:

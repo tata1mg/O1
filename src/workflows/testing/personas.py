@@ -21,8 +21,8 @@ import re
 from pathlib import Path
 
 RE_PERSONA_ID = re.compile(r"^P\d{1,2}$")
-#: `{{P2.candidate_id}}` — a value the persona supplies at run time.
-RE_REF = re.compile(r"\{\{\s*(P\d{1,2})\.([A-Za-z_]\w*)\s*\}\}")
+#: `{{P2.candidate_id}}` — a value the persona supplies at run time; `{{S1.test_id}}` — one the page setup supplies.
+RE_REF = re.compile(r"\{\{\s*([PS]\d{1,2})\.([A-Za-z_]\w*)\s*\}\}")
 #: A credential must never be typed into this file.
 SECRET_KEYS = ("otp", "password", "token", "cookie", "secret")
 
@@ -70,8 +70,17 @@ def _curl_shaped(value) -> bool:
     return bool(re.match(r"\s*curl\s", str(value or "")))
 
 
-def validate(personas, cases: list[dict]) -> list[str]:
+def with_setups(personas: dict[str, dict], setups) -> dict[str, dict]:
+    """`personas` plus the ids of the suite's page setups: a page about a product or an order needs that record's id,
+    which belongs to the page and to no user. Nobody runs as a setup, so nothing but its ids is taken."""
+    rows = {k: {"ids": dict(v["ids"])} for k, v in (setups or {}).items()
+            if isinstance(v, dict) and isinstance(v.get("ids"), dict)}
+    return merge(rows, personas)
+
+
+def validate(personas, cases: list[dict], setups=None) -> list[str]:
     """The gate on the generator's `qa/personas.json` against its suite. [] = pass."""
+    setups = setups if isinstance(setups, dict) else {}
     if not isinstance(personas, dict):
         return ["qa/personas.json is not a JSON object of personas"]
     out: list[str] = []
@@ -98,10 +107,15 @@ def validate(personas, cases: list[dict]) -> list[str]:
             used.add(pid)
             if pid not in personas:
                 out.append(f"{cid}: persona {pid!r} is not in qa/personas.json")
-        for ref_pid, name in RE_REF.findall(str(c.get("steps") or "")):
-            row = personas.get(ref_pid)
+        for ref_pid, name in dict.fromkeys(RE_REF.findall(str(c.get("steps") or ""))):
+            place = "setups" if ref_pid.startswith("S") else "personas"
+            row = (setups if place == "setups" else personas).get(ref_pid)
             if not isinstance(row, dict) or name not in (row.get("ids") or {}):
-                out.append(f"{cid}: {{{{{ref_pid}.{name}}}}} is not declared under personas.json {ref_pid}.ids")
+                out.append(f"{cid}: {{{{{ref_pid}.{name}}}}} is not declared under {place}.json {ref_pid}.ids")
             used.add(ref_pid)
+        for left in re.findall(r"\{\{[^{}]*\}\}", RE_REF.sub("", str(c.get("steps") or ""))):
+            if c.get("execution") == "http":
+                out.append(f"{cid}: nothing can fill in {left} — a value is `{{{{P1.name}}}}` from a persona's `ids` "
+                           f"or `{{{{S1.name}}}}` from a page setup's `ids`")
     out += [f"personas.json {pid}: no case uses it — remove it" for pid in personas if pid not in used]
     return out

@@ -24,7 +24,8 @@ CLEAN_CASE_IDS = (
 
 
 #: The one test user the sample suite's `http` cases run as — the suite's `qa/personas.json`.
-PERSONAS = {"P1": {"label": "Any signed-in user", "states": ["signed in"], "ids": {}}}
+PERSONAS = {"P1": {"label": "Any signed-in user", "states": ["signed in"], "ids": {},
+                   "check": "1. Send GET /me\n2. Require body.id is present"}}
 
 
 def load(name: str) -> list[dict]:

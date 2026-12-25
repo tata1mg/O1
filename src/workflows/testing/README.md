@@ -9,7 +9,7 @@ storage MCP tool, with nothing checking either. There was no manifest for those 
 or latency accounting, and the evaluator skill was wired to nothing at all.
 
 ```
-generate and upload:  sources -> generate_cases -> render_xlsx -> store_cases -> prerequisites
+generate and upload:  sources -> generate_cases -> review_cases -> render_xlsx -> store_cases -> prerequisites
 score, on demand:     evaluate                             rubric + 14 compliance checks (/test-agent:evaluate)
                       (cases stored PROPOSED; a reviewer approves or rejects each one in Kiwi)
 run after review:     derive_spec -> execute_be            backend cases (exec:http)
@@ -43,6 +43,7 @@ pipeline left out).
 |---|---|---|---|---|
 | `sources` | python | — | `qa/sources.json` | PRD and RFC present and non-empty; the inventory names a feature |
 | `generate_cases` | model (`skills/qa-test-case-generator`) | `qa/sources.json` | `qa/cases.json`, `qa/scenarios.json` | every schema validator; every `execution: http` case's steps re-parsed through `be_spec.parse_case` with a route and a status. `retry_on_gate_failure=1`, `revise_on_retry=True` |
+| `review_cases` (off with `--disable testing.review`; skips a `--from-cases` suite) | up to five model sessions (`skills/qa-suite-reviewer`, `skills/qa-suite-fixer`) + python | the suite + `qa/sources.json` | `qa/review.json`, `qa/review.md` (what a person has to look at), `qa/rule_suggestions.json`, `qa/review/` (each round) | the suite still passes the `generate_cases` gate (a suite older than a rule: no worse than before). A finding without a real quote is not fixed, a fix the gate refuses is undone, and a read moved in or out of a wrapper such as `data` is put back unless the brief, a sample response or the contract shows it there (`response_paths.py`). What is open or not proven is written in the cases' `qa_comment` and in `qa/review.md` |
 | `render_xlsx` | python | the two suite files | `qa/<FEATURE>_QA_Suite.xlsx` (conditional) | both sheets present, headers exactly the declared columns, row count equals `cases.json` |
 | `evaluate` (on demand) | python + model (`skills/qa-test-case-evaluator`) | the suite + `qa/sources.json` | `qa/eval.mechanical.json`, `qa/eval.json` | schema valid; aggregates recomputed; every FAIL carries a violation naming a real id; `compliance_status` derived not asserted; the model's presence verdict equals the one Python computed. `retry_on_gate_failure=1`, `revise_on_retry=True` |
 | `prerequisites` | python + model (`skills/qa-test-prerequisites`) | `qa/cases.json`, `qa/sources.json` | `qa/prerequisites.facts.json`, `qa/prerequisites.json`, `qa/prerequisites.md`, `qa/test_data.template.yaml` | every case is in some item's `used_by` or in `no_prerequisites` (never both); every cited id is a real case; a case carrying a placeholder or an invented value is never prerequisite-free; every item's fields filled; fixture ids `FX-nn` and unique; no secret carries a value. `retry_on_gate_failure=1`, `revise_on_retry=True` |
@@ -337,7 +338,7 @@ engine. Each run gets a sandboxed `HOME`, a local Langfuse stand-in, and no devi
 
 | What QSphere does | What O1 must keep |
 |---|---|
-| **Generate:** `harness run testing --feature F --prd P --rfc P --run-dir R --no-interactive --engine axon --set testing.storage=json --disable testing.store --disable testing.prerequisites` | Parses, and the pipeline is `sources → generate_cases → render_xlsx`. `--prd P` alone also parses and runs (see Inputs) |
+| **Generate:** `harness run testing --feature F --prd P --rfc P --run-dir R --no-interactive --engine axon --set testing.storage=json --disable testing.store --disable testing.prerequisites` | Parses, and the pipeline is `sources → generate_cases → review_cases → render_xlsx`. The review adds 25-40 minutes to the job; `--disable testing.review` leaves it out. `--prd P` alone also parses and runs (see Inputs) |
 | Reads `R/qa/cases.json` (a list; at most 300 rows) | Each row has `id title priority surface precondition steps test_data expected execution module scenario_id`. The `generate_cases` gate enforces these keys |
 | **Seed:** `JsonCaseStore(R/store, upload_status="CONFIRMED").upsert_cases(F, rows)`, then appends `account:<profile>` to `data[extid]["tags"]` in the file at `summary["path"]`. It also writes `R/qa/sources.json` = `{feature, rfc_run_dir: "", sources: [], origin: "qsphere"}` | The summary carries `path`. The file is a dict keyed by extid, and each entry has a `tags` list. The executors' JSON store is `R/store`. `account:<profile>` is the profile `execute_app` signs the device in with (`app_agent.profile_of`) |
 | **Android:** `python -m workflows.testing.execute android --run-dir R --env E --android-mode agent --app-variant debug\|dev-release\|prod --engine axon [--maestro-repo M] [--production --test-account]` | Parses. Writes `qa/android/results.json` `results[]` with `extid status reason cause`, `qa/android/<extid>/verdict.json`, and `qa/android/<extid>/draft.yaml` for a PASS |
@@ -437,7 +438,7 @@ session of `execute_ui_agent` and `execute_app` gets its own observation under t
 
 ## Flags
 
-All 47 are `testing.*`, registered in `flags.py` with help text, and declared on `WORKFLOW.flags`. Today
+All 49 are `testing.*`, registered in `flags.py` with help text, and declared on `WORKFLOW.flags`. Today
 they are introspectable through the registry — after workflow discovery (`harness.workflows.names()`,
 which imports each workflow package and so registers its flags), `harness.flags.describe(owner="testing")`
 returns the machine-readable rows, including type, default, env var and help. `harness flags --workflow testing
@@ -463,6 +464,8 @@ drops `derive_spec` and `execute_be`, since both read from the store. The harnes
 | `testing.run_template` | str | `"{feature} · {env} · {build}"` | Test-run summary, which is also the run's reuse key |
 | `testing.upload_status` | `PROPOSED`\|`CONFIRMED` | `PROPOSED` | Status a case is stored with. CONFIRMED skips review and is accepted by the JSON store only |
 | `testing.exec_tag` | str | `"exec:http"` | The tag a case must carry to be machine-executable |
+| `testing.review` | bool | `True` | Run `review_cases` between generation and the workbook: about $6-10 and 25-40 minutes |
+| `testing.review_rounds` | int | `2` | `review_cases`: fix rounds at most |
 | `testing.evaluate` | bool | `False` | Run the evaluator stage in the pipeline. Off: it runs on demand (`--stages evaluate --enable testing.evaluate`, or `/test-agent:evaluate`) |
 | `testing.store` | bool | `True` | Run `store_cases` |
 | `testing.prerequisites` | bool | `True` | Run `prerequisites` |

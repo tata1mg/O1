@@ -20,12 +20,14 @@ SPEC_OUT = "qa/spec.json"
 
 
 def suite_personas(ctx: RunContext) -> dict[str, dict]:
-    """The suite's personas with the team's filled-in copy (`--personas`, else `testing.personas`) on top."""
+    """The suite's personas with the team's filled-in copy (`--personas`, else `testing.personas`) on top, and
+    the ids of its page setups, which the same copy fills in (`"S1": {"ids": {...}}`)."""
     supplied = ctx.inputs.get("personas") or ctx.flag("testing.personas", "") or ""
     if supplied and not Path(str(supplied)).expanduser().is_file():
         raise EngineFailure(f"--personas {supplied}: no such file")
     try:
-        return personas.merge(personas.load(ctx.path("qa/personas.json")), personas.load(supplied))
+        users = personas.merge(personas.load(ctx.path("qa/personas.json")), personas.load(supplied))
+        return personas.with_setups(users, read_json(ctx.path("qa/setups.json"), {}))
     except ValueError as exc:
         raise EngineFailure(f"the personas file cannot be read: {exc}") from exc
 

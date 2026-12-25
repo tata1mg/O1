@@ -53,7 +53,8 @@
     "status": "Not Tested",
     "qa_comment": "Covers REQ-3. Interrupted-network condition.",
     "requirement": "REQ-3",
-    "basis": "rfc"
+    "basis": "rfc",
+    "persona": "P1"
   },
   {
     "id": "TC-RSE-CAP-FUNC-01",
@@ -108,7 +109,8 @@
     "status": "Not Tested",
     "qa_comment": "Covers REQ-6, concurrency.",
     "requirement": "REQ-6",
-    "basis": "rfc"
+    "basis": "rfc",
+    "persona": "P1"
   },
   {
     "id": "TC-RSE-SLOT-FUNC-02",
@@ -144,7 +146,8 @@
     "status": "Not Tested",
     "qa_comment": "Covers REQ-1.",
     "requirement": "REQ-1",
-    "basis": "rfc"
+    "basis": "rfc",
+    "persona": "P1"
   },
   {
     "id": "TC-RSE-SLOT-VALID-01",
@@ -162,7 +165,8 @@
     "status": "Not Tested",
     "qa_comment": "Covers REQ-7.",
     "requirement": "REQ-7",
-    "basis": "rfc"
+    "basis": "rfc",
+    "persona": "P1"
   },
   {
     "id": "TC-RSE-CAP-FUNC-02",
@@ -254,6 +258,7 @@
     "status": "Not Tested",
     "qa_comment": "Covers REQ-9.",
     "requirement": "REQ-9",
-    "basis": "rfc"
+    "basis": "rfc",
+    "persona": "P1"
   }
 ]

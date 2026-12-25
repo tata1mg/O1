@@ -74,6 +74,7 @@ RE_NONEMPTY = re.compile(r"\bnon[- ]?empty\b", re.I)
 # 2026-08-26: two cases derived that way and the executor aborted the run on the first of them, leaving
 # 18 cases unrun.
 RE_MATCHES = re.compile(r"\bmatches\s+/((?:[^/\\]|\\.)*)/", re.I)
+RE_WHOLE_REF = re.compile(r"\{\{[^{}]+\}\}")
 RE_EQUALS = re.compile(r"==\s*(.+?)\s*$")
 RE_EMPTY = re.compile(r"\bis\s+empty\b", re.I)
 
@@ -140,6 +141,8 @@ def _literal(raw: str):
         return None
     if len(s) >= 2 and s[0] in "\"'" and s[-1] == s[0]:
         return s[1:-1]
+    if RE_WHOLE_REF.fullmatch(s):       # `== {{P1.order_id}}`, no quotes: a number, once it is filled in
+        return s
     try:
         return int(s)
     except ValueError:

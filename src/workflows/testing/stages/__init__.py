@@ -28,6 +28,7 @@ from .._io import atomic_write_json, parse_json
 DECISIONS: tuple[str, ...] = (
     "source_missing",            # a Step-0 inventory row came back missing/blocked
     "source_extracted",          # a contract/plan taken from the RFC's own section (no file of its own)
+    "suite_reviewed",            # review_cases: what was found, fixed, refused and left open
     "xlsx_skipped",              # openpyxl absent -> render skipped rather than failing the run
     "case_dropped_by_deriver",   # an exec:http case whose steps could not be transcribed
     "case_status_only",          # derived but weak: no body assertion

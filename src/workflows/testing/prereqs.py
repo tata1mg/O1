@@ -335,13 +335,18 @@ def _persona_sections(personas: dict, setups: dict, cases: list[dict]) -> list[s
         L.append("None.")
     L += ["", "## 11. Page setups", ""]
     if setups:
-        L += ["Configure each one before the run. Cases on different setups expect different pages.", "",
-              "| Setup | Page | Cohort | Client | Components, in order | Live when | Cases |",
-              "|---|---|---|---|---|---|---|"]
-        for sid, r in setups.items():
+        L += ["Configure every setup of round 1, run its cases, then change the page for the next round. The marker is "
+              "a text only that setup shows: a case that does not find it is BLOCKED, not failed. Put the ids of a "
+              "setup in the same file as the users: `\"S1\": {\"ids\": {...}}`.", "",
+              "| Round | Setup | Page | Cohort | Client | Components, in order | Marker | Ids to fill in | Live when "
+              "| Cases |",
+              "|---|---|---|---|---|---|---|---|---|---|"]
+        for sid, r in sorted(setups.items(), key=lambda kv: str(kv[1].get("round") or 1)):
             parts = r.get("components") or []
-            L.append(f"| {_cell(sid)} | {_cell(r.get('page'))} | {_cell(r.get('cohort'))} | {_cell(r.get('client'))} | "
+            L.append(f"| {_cell(r.get('round') or 1)} | {_cell(sid)} "
+                     f"| {_cell(r.get('page'))} | {_cell(r.get('cohort'))} | {_cell(r.get('client'))} | "
                      f"{_cell('; '.join(map(str, parts)) if isinstance(parts, list) else parts)} | "
+                     f"{_cell(r.get('marker'))} | {_cell(', '.join(r.get('ids') or {}))} | "
                      f"{_cell(r.get('confirmed_by'))} | {_cell(used('page_setup', sid))} |")
     else:
         L.append("None.")

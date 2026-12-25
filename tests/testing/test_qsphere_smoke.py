@@ -105,10 +105,11 @@ def o1(sandbox, argv: list[str], timeout: int = 240) -> subprocess.CompletedProc
 
 
 def recording(root: Path, clean_cases, clean_scenarios) -> Path:
-    """A replay recording for the two model stages, from the suite's clean fixtures."""
+    """A replay recording for the model stages, from the suite's clean fixtures; the reviewer finds nothing."""
     rec = root / "recording"
     outputs = {"generate_cases": {"qa/cases.json": clean_cases, "qa/scenarios.json": clean_scenarios,
                                    "qa/personas.json": PERSONAS},
+               "review_cases.review1": {"qa/review/round1.review.json": {"findings": []}},
                "evaluate": {"qa/eval.json": eval_json(clean_cases, clean_scenarios)}}
     for label, files in outputs.items():
         for rel, data in files.items():
@@ -166,11 +167,11 @@ def test_a_qspheres_generate_command_runs_green_on_replay(sandbox, rec):
     rows = json.loads((run / "qa" / "cases.json").read_text())
     assert isinstance(rows, list) and 0 < len(rows) <= 300
     assert all(set(qs.GENERATE_ROW_KEYS) <= set(r) for r in rows)
-    assert qs.run_cost(run) == 0.42                                 # the replayed generate_cases cost, summed
+    assert qs.run_cost(run) == pytest.approx(0.84)                  # generate_cases and the review, summed
     assert qs.last_activity(run)                                    # QSphere's progress line has something to show
     manifest = json.loads((run / "manifest.json").read_text())
     stages = {k for k, v in manifest.items() if isinstance(v, dict) and "status" in v}
-    assert stages == {"sources", "generate_cases", "render_xlsx"}   # no store, no prerequisites
+    assert stages == {"sources", "generate_cases", "review_cases", "render_xlsx"}   # no store, no prerequisites
     assert not (run / "store").exists()
     assert traced(sandbox), "the run should have exported its trace to the local Langfuse stand-in"
     assert json.loads((run / "identity.json").read_text())["session_id"] == run.name

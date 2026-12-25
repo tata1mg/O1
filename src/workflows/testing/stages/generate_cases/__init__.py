@@ -259,19 +259,26 @@ def _gate(ctx: RunContext) -> list[str]:
 
 
 def side_files(run_dir: Path) -> tuple[dict, list[str]]:
-    """The suite's optional companions -> ({"users": …, "setups": …}, failures)."""
+    """The suite's companions, and what its sources oblige it to cover -> ({"users": …, "setups": …, "questions": …,
+    "facts": …}, failures)."""
     out, bad = {}, []
-    for key, name in (("users", "personas"), ("setups", "setups")):
+    for key, name in (("users", "personas"), ("setups", "setups"), ("questions", "open_questions")):
         path = Path(run_dir) / "qa" / f"{name}.json"
         if path.is_file():
             out[key], why = parse_json(path)
             if why:
                 bad.append(f"qa/{name}.json: {why}")
+    texts = [p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
+             for p in (Path(run_dir) / "qa" / "sources" / f"{n}.md" for n in ("rfc", "contract", "brief"))]
+    out["facts"] = suite_rules.source_facts(*texts)
+    sources = sorted((Path(run_dir) / "qa" / "sources").glob("*.md"))
+    out["facts"]["text"] = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in sources).lower()
     return out, bad
 
 
 def suite_failures(cases: list, scenarios: list, *, require_case_per_scenario: bool = True, rules: bool = True,
-                   users: dict | None = None, setups: dict | None = None) -> list[str]:
+                   users: dict | None = None, setups: dict | None = None, questions: list | None = None,
+                   facts: dict | None = None) -> list[str]:
     """The gate's checks on an already-parsed suite — shared with `check_suite.py`, so the model's check
     and the gate cannot disagree."""
     failures = schema.validate_suite(cases, scenarios, require_case_per_scenario=require_case_per_scenario)
@@ -289,7 +296,8 @@ def suite_failures(cases: list, scenarios: list, *, require_case_per_scenario: b
             failures.append(f"{c.get('id')}: tagged execution=http but no `Assert status == <code>` step — "
                             f"the status is always stated, never assumed.")
     if rules:
-        failures += suite_rules.failures([c for c in cases if isinstance(c, dict)], entries, users, setups)
+        failures += suite_rules.failures([c for c in cases if isinstance(c, dict)], entries, users, setups,
+                                         questions, facts)
     return failures
 
 

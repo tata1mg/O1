@@ -116,8 +116,8 @@ def test_the_generate_command_parses_and_composes_generation_only(tmp_path):
     flags = flagmod.resolve(cli_sets=harness_cli.cli_sets(args), env={})
     assert flags.get("testing.storage") == "json"
     assert flags.get("testing.store") is False and flags.get("testing.prerequisites") is False
-    # QSphere reads qa/cases.json after the run: generation and the workbook, nothing that writes elsewhere
-    assert compose_pipeline(flags) == ("sources", "generate_cases", "render_xlsx")
+    # QSphere reads qa/cases.json after the run: generation, its review and the workbook, nothing that writes elsewhere
+    assert compose_pipeline(flags) == ("sources", "generate_cases", "review_cases", "render_xlsx")
 
 
 def test_the_generate_command_with_the_prd_alone_parses(tmp_path):

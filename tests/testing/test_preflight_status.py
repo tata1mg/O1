@@ -210,6 +210,8 @@ GEN_OK = {s: "ok" for s in status.GENERATE_STAGES}
     ({"sources": "ok", "generate_cases": "ok"}, None, "resume_generate"),
     ({**GEN_OK, "prerequisites": "gate_failed"}, None, "fix"),
     ({k: v for k, v in GEN_OK.items() if k != "store_cases"}, None, "store"),
+    ({"sources": "ok", "generate_cases": "ok", "review_cases": "engine_failure"}, None, "fix"),
+    ({**GEN_OK, "review_cases": "ok"}, {"backend": "kiwi"}, "review"),
     (GEN_OK, {"backend": "json"}, "store"),
     (GEN_OK, {"backend": "kiwi"}, "review"),
     ({**GEN_OK, "derive_spec": "ok"}, {"backend": "kiwi"}, "execute"),

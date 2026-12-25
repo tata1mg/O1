@@ -87,6 +87,12 @@ NAMES = (
     _f("exec_tag", str, "exec:http",
        "The tag a case must carry to be machine-executable (was EXEC_TAG in be_execute.py:25)."),
     # ---- pipeline shape ------------------------------------------------------------------------------
+    _f("review", bool, True,
+       "Run the review_cases stage after generation: a fresh reviewer reads the suite against its sources, a fixer "
+       "corrects what it found, and Python checks the result. ON by default: up to five more model sessions, about "
+       "$6-10 and 25-40 minutes per run. Turn it off with `--disable testing.review`. A suite loaded with "
+       "--from-cases is not reviewed."),
+    _f("review_rounds", int, 2, "review_cases: fix rounds at most. A second one runs only for a blocker or a major."),
     _f("evaluate", bool, False,
        "Run the evaluator stage (presence checks in Python, rubric checked by the model) in the pipeline. "
        "OFF by default: it runs on demand on an existing run (`--stages evaluate --enable testing.evaluate`, "

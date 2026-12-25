@@ -7,8 +7,9 @@ Run the harness `testing` workflow for: `$ARGUMENTS`
 
 YOU are its progress view and its question UI. The run has two phases split by a human review in Kiwi:
 
-- **A. Generate** (~30 min, background): sources → generate_cases → render_xlsx → store_cases →
-  prerequisites. Cases land in Kiwi as PROPOSED. Scoring the suite (`evaluate`: the rubric and the 14
+- **A. Generate** (1.5–2 h, background): sources → generate_cases → review_cases → render_xlsx →
+  store_cases → prerequisites. `review_cases` is a second agent that reads the suite and corrects it (25–40 min;
+  `--disable testing.review` leaves it out). Cases land in Kiwi as PROPOSED. Scoring the suite (`evaluate`: the rubric and the 14
   compliance checks, ~15 min) is not part of it — it runs on demand with `/test-agent:evaluate`.
 - **Review**: the user approves cases in Kiwi (status CONFIRMED). This can take a day; nothing waits on it.
 - **B. Execute** (background), on CONFIRMED cases only: backend (`exec:http`, derive_spec → execute_be), web UI
@@ -65,7 +66,7 @@ With no `--run-dir`, first run `… preflight runs --json --limit 3` (unfinished
 add `--rfc-run-dir D` / `--feature F` when those were given). If it lists any, ask **"Continue a testing run,
 or start a new one?"** with one option per run (label = `feature` and the folder's date, description =
 `label`, e.g. "waiting for review in Kiwi") and `Start a new run`. A run picked is a resume of its `path`, as
-above. Never skip this question when runs are listed: a new run regenerates the whole suite (~30 minutes).
+above. Never skip this question when runs are listed: a new run regenerates the whole suite (1.5–2 hours).
 
 Otherwise it is a **new run**: continue with section 2.
 
@@ -103,7 +104,7 @@ An argument given with no value (`--feature` alone) counts as not given.
 5. If `resolved.existing_runs` is non-empty, this feature already has an unfinished run from this RFC run.
    Ask **"<F> already has a run from this RFC — continue it?"** with `Continue <folder name>` (description =
    its `label`; a resume of its `path`, section 1) and `Start fresh` (description: regenerates the suite,
-   ~30 min; cases already reviewed in Kiwi stay as they are).
+   1.5–2 h; cases already reviewed in Kiwi stay as they are).
 6. Use `resolved.run_dir` from the check as `R` (a fresh `~/rfc-runs/<date>-testing-<feature>` folder).
 7. **QSphere only (`resolved.storage` is `qsphere`): which service.** Run
    `uv run --project <PROJ> python -m workflows.testing.preflight qsphere-services --run-dir <R> --json` (read-only).
@@ -125,7 +126,7 @@ An argument given with no value (`--feature` alone) counts as not given.
 
 ## 3. Phase A — launch
 
-Say once: *"Generating the suite in the background — about 30 minutes. I'll post each stage as it
+Say once: *"Generating the suite in the background — about 1.5 to 2 hours, with the review. I'll post each stage as it
 finishes."* Then:
 
 ```
@@ -152,7 +153,8 @@ Don't poll and don't read its `run.<kind>.out` while the run is live (its progre
 Each Monitor event is an activity line `[hh:mm:ss] [<stage>] …`, a `PROGRESS …` line, or `WATCH rearm …`:
 
 - `STAGE started` → one line: `▶ <stage>` with what it does (sources: collecting inputs · generate_cases:
-  writing the suite, the long one, ~20 min · render_xlsx: workbook · store_cases: uploading to Kiwi · prerequisites: what prestag needs).
+  writing the suite, the long one, 35–75 min · review_cases: a second agent checks and corrects it, 25–40 min ·
+  render_xlsx: workbook · store_cases: uploading to Kiwi · prerequisites: what prestag needs).
 - `PROGRESS <stage> · …` → post the rest of the line as it is, with ⏳ in front, e.g. `⏳ generate_cases · 14m
   of usually 19–22m · writing cases: 61 so far · “Now batch 4: VALSVC module (19 cases)”`. Never add a guess
   of your own about how far along it is. A line that says "no output for … look at logs/<stage>.stderr" is
