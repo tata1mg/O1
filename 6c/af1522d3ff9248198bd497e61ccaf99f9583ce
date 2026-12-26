@@ -1,0 +1,71 @@
+src/workflows/testing/stages/derive_ui/__init__.py
+  s_3752b2ac080a30::t_7f265e337ff870 23,39-44,161-175,201,209-211
+src/workflows/testing/ui_web.py
+  s_3752b2ac080a30::t_7f265e337ff870 68,75-78,188-189,199-201,214,217,219
+  s_3752b2ac080a30::t_399f98ed7abd6a 210-211
+  s_3752b2ac080a30::t_dc016bfbc5e762 190-193
+src/workflows/testing/execute.py
+  s_3752b2ac080a30::t_c109316ac61cff 591-592,594-595
+  s_3752b2ac080a30::t_397ce5e177efcf 127,191-193,240-255,270-272,278-283,298-299,338-343,588-590,683,690,703
+  s_3752b2ac080a30::t_cdd602dc6cf305 194,587,702,704
+plugins/test-agent/commands/test.md
+  s_3752b2ac080a30::t_397ce5e177efcf 282-283
+src/workflows/testing/README.md
+  s_3752b2ac080a30::t_397ce5e177efcf 133-165,266-270,563,572
+  s_3752b2ac080a30::t_216c925acb3dc6 440
+  s_3752b2ac080a30::t_a79795e24079e4 433
+src/workflows/testing/web_users.py
+  s_3752b2ac080a30::t_3f7bfd9f4bf09e 6,28-63,158,188-216,246,254-257,262-264,277-278,280,282-286,288-289,293,302
+  s_3752b2ac080a30::t_840f69ce1a32d6 8-9,154,240-245,248-253,260-261,281,287
+  s_3752b2ac080a30::t_dc016bfbc5e762 7,258-259
+  s_3752b2ac080a30::t_ae4c16126f80a2 21-25,265-276,279,290-292,294-301,303-304
+  s_3752b2ac080a30::t_bbbc199600a03c 1-5,10-20,26-27,64-153,155-157,159-187,217-239,247,305-340
+src/workflows/testing/flags.py
+  s_3752b2ac080a30::t_cdd602dc6cf305 190
+  s_3752b2ac080a30::t_397ce5e177efcf 191-192
+  s_3752b2ac080a30::t_e5cf1141c9e69e 146-147
+plugins/test-agent/commands/execute.md
+  s_3752b2ac080a30::t_397ce5e177efcf 107-118,131-132,143-145
+src/workflows/testing/stages/execute_ui_agent/__init__.py
+  s_3752b2ac080a30::t_743e3eeaa5402b 259,263-264
+  s_3752b2ac080a30::t_3f7bfd9f4bf09e 15-17,45,87,121,147-150,157,338-341,461-470,482-496,513-516,548-561,565,568-569,575-579,590-592
+  s_3752b2ac080a30::t_840f69ce1a32d6 562,566-567
+  s_3752b2ac080a30::t_397ce5e177efcf 563-564
+  s_3752b2ac080a30::t_dc016bfbc5e762 345-349
+  s_3752b2ac080a30::t_399f98ed7abd6a 234,256-257,674-675
+tests/testing/test_web_users.py
+  s_3752b2ac080a30::t_840f69ce1a32d6 156-158,163,210-211,221-222
+  s_3752b2ac080a30::t_397ce5e177efcf 197-198,382-405
+  s_3752b2ac080a30::t_e94e8c004adee5 1-6,9-142,148-155,159-162,166,168-196,199-209,212-220,223-302,308-381
+  s_3752b2ac080a30::t_ae4c16126f80a2 7-8,143-147,167,303,305-307,406-412
+  s_3752b2ac080a30::t_1b1402a87e89a0 304
+  s_3752b2ac080a30::t_c109316ac61cff 164-165
+src/workflows/testing/prepare_users.py
+  s_3752b2ac080a30::t_ae4c16126f80a2 379
+  s_3752b2ac080a30::t_64677636d8726e 1,376-377,381-386,403-404,416,422,424,483
+src/workflows/testing/stages/execute_web/__init__.py
+  s_3752b2ac080a30::t_3f7bfd9f4bf09e 11,139-141
+  s_3752b2ac080a30::t_ae4c16126f80a2 142
+  s_3752b2ac080a30::t_7f265e337ff870 26,31,33,37-38,47-61,63-65,78-79,83,89-96,98,100,103-107,113-115,117-138,143-150,153-154,156-164
+  s_3752b2ac080a30::t_dc016bfbc5e762 12-18
+src/workflows/testing/prereqs.py
+  s_3752b2ac080a30::t_ffec189931c949 324
+src/workflows/testing/stages/__init__.py
+  s_3752b2ac080a30::t_dcfb65d4ac6a06 47-48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6caf1522d3ff9248198bd497e61ccaf99f9583ce",
+  "prompts": {},
+  "sessions": {
+    "s_3752b2ac080a30": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b05f4722-c264-40dc-abc5-a8b94eff5562",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Prabhashish S.Wasu <prabhashish.wasu@1mg.com>"
+    }
+  }
+}
