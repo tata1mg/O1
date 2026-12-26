@@ -377,7 +377,8 @@ QSphere and the service with QSphere's read-only MCP `list_services`.
 |---|---|
 | Route | `POST <url>/worker/import/cases` (only on QSphere `master`; `main` has no such route) |
 | Identity of a case | service + `testing.qsphere_source` (default `test-agent`, the source QSphere's own worker uses, so O1 and QSphere keep one set of cases per PRD) + the case id. A later upload updates an unedited draft and leaves a case reviewed or edited in QSphere alone (counted as `protected`) |
-| Mapping | as QSphere's own `testagent_cases.cases_from_rows`: id → `external_id`; the id's code → category; surface → platform (`backend` → `api`); module → group; QA comment → reference; steps one per line |
+| Ids that are taken | before the upload, `store_cases` reads the ids in the whole service. A case with the id of another case (another title and other steps; approved, rejected or in another requirement) gets the next free number in every file of the run and in the workbook; `qa/store.json` lists them under `renumbered`. The same case keeps its id. An unreviewed draft of the same requirement is updated in place, as before |
+| Mapping | as QSphere's own `testagent_cases.cases_from_rows`, but the title is `[<case id>] <title>`, because QSphere's lists do not show the id (taken off again when a case is read back); id → `external_id`; the id's code → category; surface → platform (`backend` → `api`); module → group; QA comment → reference; steps one per line |
 | Tags | at most 8 (QSphere keeps no more): source, `exec:`, `surface:`, `scenario:`, the code, then `source:` / `jira:` |
 | Not supported | reading cases back, runs, executions, attachments, comments (flow 2): those calls raise, naming the store. Approved cases run from QSphere itself |
 | Runs QSphere starts | never upload: `O1_LAUNCHER=qsphere` always gets the JSON store (F3) |

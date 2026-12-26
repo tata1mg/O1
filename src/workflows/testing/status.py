@@ -111,7 +111,7 @@ def store_summary(run_dir: Path) -> dict | None:
         return None
     keys = ("backend", "total", "created", "updated", "unchanged", "protected", "product", "plan_url", "status")
     if st.get("backend") == "qsphere":  # where in QSphere the drafts are: service -> requirement
-        keys += ("service", "requirement", "source", "url")
+        keys += ("service", "requirement", "source", "url", "renumbered")
     return {k: st.get(k) for k in keys}
 
 
@@ -404,7 +404,8 @@ def milestone(run_dir: Path, stage: str) -> str:
         s = store_summary(run_dir) or {}
         return (f"store_cases: {s.get('total')} cases in {s.get('backend')} {s.get('plan_url') or ''} "
                 f"({s.get('created')} new, {s.get('updated')} updated, {s.get('protected')} kept as "
-                f"reviewed) as {s.get('status')}{took}")
+                f"reviewed) as {s.get('status')}"
+                + (f", {len(s['renumbered'])} got a new id" if s.get("renumbered") else "") + took)
     if stage == "prerequisites":
         p = prerequisites_summary(run_dir) or {"counts": {}}
         k = p["counts"]

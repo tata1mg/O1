@@ -35,6 +35,7 @@ DECISIONS: tuple[str, ...] = (
     "route_rewritten",           # route map turned a contract path into the deployed one
     "case_not_attached",         # spec entry with no runnable case in the store
     "cases_stored",              # upsert summary
+    "cases_renumbered",          # store_cases: ids that belonged to other cases in the store
     "case_kept_for_human",       # a reviewed/edited case the upload left alone (suggestion offered)
     "response_attached",         # the full response body was attached to the execution as evidence
     "presence_check_mismatch",   # model's presence verdict != the mechanical one

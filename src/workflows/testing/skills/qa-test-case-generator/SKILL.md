@@ -334,6 +334,10 @@ case: the case will be selected for automated execution and then verify less tha
 - **`check`** on a persona — one `Send GET` and a `Require` that show the session is that user. It runs once, first, and
   has to get a 2xx on a route that answers this user differently from others. A user who has never logged in has no
   `check`: there is no session yet. For a guest, use a page guests may open (`Require` that the name is absent), not a refused call.
+  **It never relies on another API this suite tests.** A fault there would block cases about something else. Read the
+  user in the answer of the route its own cases call: check a user of the profile page by the name on the profile page, and through the patient API only for
+  cases about the patient. When cases of one user call several routes, write one persona per route and say in `label` that
+  the same account serves both. When that route shows nothing of the user, use one no case tests (`/me`); only when there is none, say why in `check_why`.
 - **An admin or operator login is never `single_use`.** What it creates stays in the admin tool. Write such a case as
   `ui`/`admin` and end it with a step that deletes or unpublishes what it made. An admin API with no contract is not an
   `http` case.
@@ -363,11 +367,16 @@ case: the case will be selected for automated execution and then verify less tha
   Only when no other cohort is possible use another `round`: it costs a person a page change in the middle of the run.
   Once any case of a route needs a setup, every `http` case of that route names one; the ordinary page is a setup too.
 - **`marker`** on a setup — a text only that setup's page shows, such as a section titled `QA setup S2`. Every `http`
-  case on the setup has a `Require` that finds it (`Require body.items[<field>="QA setup S2"] is present`, the field as the contract nests it), so the
-  wrong page is BLOCKED. Without it, "the hidden section is not there" also passes when nobody ever made the section.
+  case that checks something the tester prepares (a section, a row, a hidden item, a record of the setup) has a `Require` that
+  finds it (`Require body.items[<field>="QA setup S2"] is present`, the field as the contract nests it), so the wrong page is
+  BLOCKED. Without it, "the hidden section is not there" also passes when nobody ever made the section.
   A marker is a section title the contract shows, or one the tester adds (`QA setup S2`). A text seen only in a design is
   neither: nobody knows if it is a section, a row or a tile.
-  A persona's `check` runs on whatever page is live, so it uses a route no setup changes, never a component of the page.
+  A case that checks only what the page always has (the user's own card, a part the server adds) does not `Require` the
+  marker: it would be BLOCKED until somebody prepares a section it never looks at. When all its checks are absences, it
+  `Require`s something the ordinary page shows.
+  A persona's `check` runs on whatever page is live, so it reads what every page shows of this user, never a component a
+  tester prepares.
   Hidden items (expired, scheduled, unpublished) go on the round 1 page together, each with its own text.
   A request on a setup sends the setup's client header, never leaving the client to a default. Its value is spelled as
   the sources spell the client in a list (`mobileweb, android, ios`), not as a surface is called in prose (mweb).
@@ -547,14 +556,14 @@ files, relative to the run directory you were given:
   ```
 
 - `qa/setups.json` — an object, one entry per configured page state (`{}` when the feature has none). Every component
-  type a case expects on the page is in its setup's `components` by the contract's type name, also one the server adds by
-  itself (say so there): a tester prepares only what is listed. `components`
+  type a case expects on the page is in its setup's `components` by the contract's type name, also one the tester does not add,
+  because the server sends it or it is on the page today: start that one with `already there:`. `components`
   lists the whole page in order; `marker` is a text only this page shows; `round` is 1 unless the same cohort and client
   must show another page later; `confirmed_by` is how a person can tell the setup is live.
 
   ```json
   {"S1": {"page": "offers", "cohort": "users in QA group A", "client": "android",
-          "components": ["section: QA setup S1 (1 item)", "list: Free delivery (2 items)"],
+          "components": ["already there: user_details", "section: QA setup S1 (1 item)", "list: Free delivery (2 items)"],
           "marker": "QA setup S1", "ids": {}, "round": 1, "confirmed_by": "..."}}
   ```
 

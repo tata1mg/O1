@@ -48,7 +48,7 @@ def _failures(ctx: RunContext) -> list[str]:
         require_case_per_scenario=bool(ctx.flag("testing.require_case_per_scenario", True)))
 
 
-def _digest(files: dict[str, str]) -> str:
+def digest(files: dict[str, str]) -> str:
     return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
 
 
@@ -187,7 +187,7 @@ def _engine(stage: Stage, ctx: RunContext) -> StageResult:
 
     t0, qa = time.monotonic(), ctx.path("qa")
     done = read_json(ctx.path(DONE), {}) or {}
-    if done.get("suite") == _digest(sr.snapshot(qa)) and done.get("review"):
+    if done.get("suite") == digest(sr.snapshot(qa)) and done.get("review"):
         write_json(ctx.path(REVIEW_OUT), done["review"])
         return StageResult(final_text="this suite is already reviewed", engine_desc="python",
                            duration_s=time.monotonic() - t0)
@@ -233,7 +233,7 @@ def _engine(stage: Stage, ctx: RunContext) -> StageResult:
               "gate_at_end": len(left), "findings": ledger,
               "sessions": [{"name": n, "cost_usd": round(c, 4), "duration_s": round(d)} for n, c, d in spent]}
     write_json(ctx.path(REVIEW_OUT), review)
-    write_json(ctx.path(DONE), {"suite": _digest(sr.snapshot(qa)), "review": review})
+    write_json(ctx.path(DONE), {"suite": digest(sr.snapshot(qa)), "review": review})
     t = review["tally"]
     text = "; ".join(f"{k} {sum(v.values())}" for k, v in t.items()) + f"; {len(changed)} cases changed"
     if any(t["open"].values()) or any(t["unproven"].values()):

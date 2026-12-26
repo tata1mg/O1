@@ -9,16 +9,38 @@ the store itself reports.
 Cases are stored PROPOSED. A case a human has already reviewed or edited is never overwritten: the store
 reports it as protected, and each one is recorded as a `case_kept_for_human` decision so the trace shows
 which of the agent's changes a reviewer's work outranked.
+
+A store that finds a case by its id alone (QSphere) says which ids are taken (`used_ids`). A case whose id belongs to
+another case gets a free one first, in every file of the run, and `qa/store.json` lists it under `renumbered`.
 """
 
 from __future__ import annotations
 
 from harness.contracts import RunContext, Stage
 
+from ... import case_ids, suite_review
 from ...store import get_store
 from .. import feature_of, python_stage, read_json, read_json_gated, write_json
 
 STORE_OUT = "qa/store.json"
+
+
+def _free_ids(ctx: RunContext, store, feature: str, cases: list[dict]) -> dict[str, str]:
+    """Give each case whose id another case has a free one -> {old id: new id}."""
+    used_ids = getattr(store, "used_ids", None)
+    ids = case_ids.clashes(cases, used_ids(feature)) if callable(used_ids) and cases else {}
+    if not ids:
+        return {}
+    from .. import render_xlsx, review_cases
+
+    qa, done = ctx.path("qa"), ctx.path(review_cases.DONE)
+    record = read_json(done, {}) or {}
+    reviewed = bool(record) and record.get("suite") == review_cases.digest(suite_review.snapshot(qa))
+    case_ids.rename_files(qa, ids)
+    if reviewed:  # only ids changed: a resumed run must not pay for a second review
+        write_json(done, {**(read_json(done, {}) or {}), "suite": review_cases.digest(suite_review.snapshot(qa))})
+    render_xlsx.STAGE.engine(render_xlsx.STAGE, ctx)
+    return ids
 
 
 @python_stage
@@ -36,8 +58,16 @@ def _run(stage: Stage, ctx: RunContext) -> str:
 
     store = get_store(ctx)
     extra = suite_tags(read_json(ctx.path("qa/sources.json"), {}) or {})
+    renumbered = _free_ids(ctx, store, feature, cases)
+    if renumbered:
+        cases = read_json(ctx.path("qa/cases.json"), []) or []
     # only a suite with suite-level tags passes them, so every other upsert is the call it always was
     summary = store.upsert_cases(feature, cases, extra_tags=extra) if extra else store.upsert_cases(feature, cases)
+    if renumbered:
+        summary = {**summary, "renumbered": renumbered}
+        decisions.record(ctx, stage.name, "cases_renumbered",
+                         why="their ids already belong to other cases in the store, so a result would have been "
+                             "recorded on the wrong case", ids=renumbered)
     write_json(ctx.path(STORE_OUT), summary)
     decisions.record(ctx, stage.name, "cases_stored",
                      why="the suite was upserted into the case store; the summary is the record the "
@@ -54,7 +84,8 @@ def _run(stage: Stage, ctx: RunContext) -> str:
     return (f"{summary.get('backend')}: created {summary.get('created')}, "
             f"updated {summary.get('updated')}, unchanged {summary.get('unchanged', 0)}, "
             f"kept for human {summary.get('protected', 0)} of {summary.get('total')} "
-            f"(stored {summary.get('status', 'PROPOSED')})")
+            f"(stored {summary.get('status', 'PROPOSED')})"
+            + (f"; {len(renumbered)} took a new id, theirs belongs to another case" if renumbered else ""))
 
 
 def _gate(ctx: RunContext) -> list[str]:

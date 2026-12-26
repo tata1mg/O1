@@ -1007,3 +1007,40 @@ def test_a_write_sent_as_nobody_next_to_writes_sent_as_a_user():
                           "3. Assert body.a.id is present", persona="")
     assert any("writes `without auth`" in f for f in suite(user, nobody))
     assert suite(nobody, users={}) == []
+
+
+# ---- what running the profile cases on mars showed (2026-12-25) ---------------------------------------------------
+def test_a_user_is_checked_on_the_route_its_cases_read():
+    page = http("TC-A", GOOD.replace("/x", "/page"))
+    me = http("TC-B", GOOD, persona="P2")
+    users = {"P1": USERS["P1"], "P2": USERS["P1"]}
+    route = be_spec.parse_check(USER_CHECK)[0]["path"]
+    me["steps"] = me["steps"].replace("/x", route)
+    found = suite(page, me, users=users)
+    assert len(found) == 1 and "personas.json P1" in found[0] and "/page" in found[0], found
+    many = [{**page, "id": f"TC-A-{n}", "scenario_id": f"TS-A-{n}"} for n in range(5)]
+    assert all(c["id"] in suite(*many, me, users=users)[0] for c in many)      # the fixer may change only named cases
+    here = {"P1": {**USERS["P1"], "check": USER_CHECK.replace(route, "/page")}, "P2": USERS["P1"]}
+    assert suite(page, me, users=here) == []
+    said = {"P1": {**USERS["P1"], "check_why": "the page is the same for everyone"}, "P2": USERS["P1"]}
+    assert suite(page, me, users=said) == []
+    refused = http("TC-A", "1. Send GET /page\n2. Assert status == 401")          # nobody can be checked there
+    assert suite(refused, me, users=users) == []
+
+
+@pytest.mark.parametrize("checks, expected, needed", [
+    ('body.w.0.type == "card"\n4. Assert body.w.0.data.name is present', "x", False),
+    ("body.w[type=card].data.name is present", "x", False),
+    ("body.w[type=card].data.name is present", "The guest QA section is there", True),
+    ('body.w[h="QA Row"] == null\n4. Assert body.w.0.type == "card"', "x", True),
+    ("body.w.3.data.name is present", "x", True),                                  # nobody can say what that is
+    ("body.flags.on == true", "x", False)])
+def test_only_a_case_about_prepared_content_requires_the_marker(checks, expected, needed):
+    row = {"S1": setup("QA S1", components=["already there: card", "section: QA S1 (1 row: QA Row [unpublished])"])}
+    bare = f'1. Send GET /p with headers {{"X-CLIENT": "android"}}\n2. Assert status == 200\n3. Assert {checks}'
+    marked = bare + '\n9. Require body.w[h="QA S1"] is present'
+    users = {"P1": {**USERS["P1"], "check_why": "x"}}
+    without = suite(http("TC-A", bare, page_setup="S1", expected=expected), users=users, setups=row)
+    with_it = suite(http("TC-A", marked, page_setup="S1", expected=expected), users=users, setups=row)
+    good, bad, says = (with_it, without, "is live") if needed else (without, with_it, "remove that `Require`")
+    assert good == [] and len(bad) == 1 and says in bad[0], (good, bad)

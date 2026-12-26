@@ -207,7 +207,8 @@ From `… status <R> --kiwi --json`, post ONE message, in this order:
    time."*
 3. **In Kiwi.** (QSphere run: **In QSphere.** `<store.total>` cases as drafts in service `<store.service>`,
    requirement `<store.requirement>` (`store.created` new, `store.updated` updated; `store.protected` already
-   reviewed or edited there were left as they are). There is no link: open the service, then the requirement.)
+   reviewed or edited there were left as they are; when `store.renumbered` is there, say how many cases got a new
+   id because theirs belonged to another case in the service). Each title starts with its case id. There is no link: open the service, then the requirement.)
    `<store.total>` cases in `<store.product>` as PROPOSED — link `store.plan_url`. If
    `store.protected` > 0: that many cases were already reviewed and were left as they are (a suggestion
    comment shows what changed). If `kiwi.stale` is non-empty: the plan also holds that many cases from

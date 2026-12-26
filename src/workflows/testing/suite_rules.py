@@ -331,6 +331,40 @@ def http_users(cases: list[dict], entries: dict[str, dict], users: dict, interna
     return out
 
 
+def checked_where_used(cases: list[dict], entries: dict[str, dict], users: dict) -> list[str]:
+    """A user's `check` runs before each of its cases. When it reads another API this suite tests, a fault there blocks
+    cases about something else: 44 of 48 profile cases waited on the new patient API, which answered 500 (2026-12-25).
+    A route nobody tests here (`/me`) is a fine check."""
+    def shows_user(e: dict) -> bool:
+        return not e.get("no_auth") and int(e.get("expect_status") or 0) not in (401, 403)
+
+    open_to_all = {_route(e["path"]) for e in entries.values() if e.get("no_auth") and e.get("method") == "GET"
+                   and 200 <= int(e.get("expect_status") or 0) < 300}
+    readable = {_route(e["path"]) for e in entries.values() if e.get("method") == "GET" and shows_user(e)
+                and 200 <= int(e.get("expect_status") or 0) < 300} - open_to_all
+    tested = {_route(e["path"]) for e in entries.values()}
+    out = []
+    for pid, row in users.items():
+        check, _ = be_spec.parse_check(str(row.get("check") or "")) if isinstance(row, dict) else (None, "")
+        if not check or _route(check["path"]) not in tested or str(row.get("check_why") or "").strip():
+            continue
+        elsewhere: dict[str, list[str]] = {}
+        for c in cases:
+            e = entries.get(str(c.get("id")))
+            if c.get("persona") != pid or not e or not shows_user(e):
+                continue
+            calls = {_route(e["path"])} | ({_route(e["setup"]["path"])} if e.get("setup") else set())
+            if _route(check["path"]) not in calls and _route(e["path"]) in readable:
+                elsewhere.setdefault(e["path"].split("?")[0], []).append(str(c.get("id")))
+        for path, ids in elsewhere.items():
+            out.append(f"personas.json {pid}: its `check` reads {check['path'].split('?')[0]}, which "
+                       f"{', '.join(ids)} never call. That route is itself under test, so a fault there "
+                       f"blocks them too — check the user in the answer of {path}. A user whose cases call several "
+                       f"routes becomes one persona per route. If {path} shows nothing of the user, keep the check "
+                       f"and say so in `check_why`")
+    return out
+
+
 def absence_pairs(cases: list[dict], entries: dict[str, dict]) -> list[str]:
     """"Hidden for version X" is only shown by the same thing being there for another version."""
     out, there = [], {}
@@ -363,6 +397,53 @@ def _finds(check: dict, marker: str, keys: list[str]) -> bool:
                or (check.get("equals") == marker and re.search(rf"(?:^|\.){k}$", path)) for k in keys)
 
 
+#: How a setup says a component is on the page without the tester adding it.
+RE_STANDING = re.compile(r"^\s*already there\b|\bserver[- ]side\b|\b(?:added|sent) by the server\b", re.I)
+
+
+def _prepared(row: dict, standing: bool = False) -> str:
+    """The components of a setup that the tester adds, as one text; with `standing`, the ones the page always has."""
+    return "\n".join(str(c) for c in row.get("components") or [] if bool(RE_STANDING.search(str(c))) is standing)
+
+
+def _mentions(check: dict, marker: str) -> bool:
+    return marker in json.dumps(check, ensure_ascii=False).replace('\\"', '"')
+
+
+def _needs_marker(case: dict, entry: dict, sid: str, row: dict) -> bool:
+    """False only when every check reads what the page always has. Prepared content, a record of the setup, or a check
+    that cannot be placed all need the marker: without it a case can pass on the wrong page."""
+    if f"{{{{{sid}." in str(case.get("steps") or ""):
+        return True
+    added, always = _prepared(row), _prepared(row, standing=True)
+    marker = str(row.get("marker") or "")
+    if re.search(r"\bQA\b", expected := str(case.get("expected") or "")) or marker and marker in expected:
+        return True                                     # the prepared section is what the case is about
+
+    def named(value: str, text: str) -> bool:
+        return len(value) > 2 and bool(re.search(rf"(?<!\w){re.escape(value)}(?!\w)", text))
+
+    checks = [k for k in (*entry.get("assert", []), *entry.get("require", []),
+                          *(entry.get("setup") or {}).get("require", []))
+              if "path" in k and not (_mentions(k, marker) and k not in entry.get("assert", []))]
+    if not checks:
+        return True
+    known = {k["path"].rsplit(".", 1)[0] for k in checks if RE_WIDGET_TYPE.search("." + k["path"])
+             and named(str(k.get("equals")), always) and not named(str(k.get("equals")), added)}
+    for k in checks:
+        path = k["path"].replace('\\"', '"')
+        values = [v.strip('"') for v in re.findall(r"\[[\w.]+=(\"[^\"]*\"|[^\]]*)\]", path)]
+        said = [*values, *([k["equals"]] if isinstance(k.get("equals"), str) else [])]
+        if any(named(v, added) for v in said):
+            return True
+        if values and named(values[0], always) or any(path == p or path.startswith(p + ".") for p in known):
+            continue
+        words = re.findall(r"[A-Za-z_]\w*", path)
+        if values or RE_INDEX.search("." + path) or any(named(w, added) for w in words):
+            return True
+    return False
+
+
 def page_setups(cases: list[dict], entries: dict[str, dict], setups, titles: dict | None = None) -> list[str]:
     """`qa/setups.json`: the configured states of a page. One cohort and client shows one page at a time, so a setup
     is the whole page, and two of them on the same cohort and client are two rounds with a page change between."""
@@ -378,7 +459,7 @@ def page_setups(cases: list[dict], entries: dict[str, dict], setups, titles: dic
                 out.append(f"setups.json {sid}: `{field}` is empty")
         if not isinstance(row.get("components"), list):
             out.append(f"setups.json {sid}: `components` must list the page's components in order ([] = empty)")
-        elif row["components"] and not row.get("marker"):
+        elif _prepared(row) and not row.get("marker"):
             out.append(f"setups.json {sid}: `marker` is empty — name a text that only this setup's page shows, so a "
                        f"case can tell it is live")
         elif row["components"] and titles and row["marker"] not in titles and not str(row["marker"]).startswith("QA"):
@@ -430,8 +511,12 @@ def page_setups(cases: list[dict], entries: dict[str, dict], setups, titles: dic
             continue
         needs = [*entry.get("require", []), *(entry.get("setup") or {}).get("require", [])]
         marker = str((rows.get(sid) or {}).get("marker") or "")
-        if marker and not any(marker in json.dumps(r, ensure_ascii=False).replace('\\"', '"') and not _absence(r)
-                              for r in needs):
+        if marker and not _needs_marker(c, entry, sid, rows[sid]):
+            if any(_mentions(r, marker) for r in needs):
+                out.append(f"{cid}: it requires {marker!r}, which the tester adds, but checks only what the page "
+                           f"always has, so it is BLOCKED wherever nobody prepared the page — remove that `Require`. "
+                           f"When its checks are all absences, `Require` something the ordinary page shows instead")
+        elif marker and not any(_mentions(r, marker) and not _absence(r) for r in needs):
             out.append(f"{cid}: nothing shows setup {sid} is live, so it can pass or fail on the wrong page — add a "
                        f"`Require` that finds its marker {marker!r}")
         elif (keys := (titles or {}).get(marker)) and not any(_finds(r, marker, keys) for r in needs):
@@ -540,8 +625,7 @@ def persona_checks_hold(cases: list[dict], setups, users: dict, types: list[str]
         if lacking:
             out.append(f"personas.json {pid}: its check needs {', '.join(sorted(needs))} on the page, but "
                        f"{', '.join(lacking)} do not have it, so {', '.join(map(str, lacking.values()))} would be "
-                       f"BLOCKED — check who the user is through a route no setup changes, or use another persona "
-                       f"there")
+                       f"BLOCKED — check something every page shows of this user, or use another persona there")
     return out
 
 
@@ -1061,6 +1145,7 @@ def failures(cases: list[dict], entries: dict[str, dict], users=None, setups=Non
     out += same_request(cases, entries)
     out += users_of(cases, known)
     out += http_users(cases, entries, known, (facts or {}).get("internal", []))
+    out += checked_where_used(cases, entries, known)
     out += absence_pairs(cases, entries)
     out += dependencies(cases)
     out += fixed_addresses(cases, (facts or {}).get("hosts", []))
