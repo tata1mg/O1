@@ -416,6 +416,10 @@ def _tag_values(tags, prefix: str) -> list[str]:
     return [t[len(prefix):] for t in tags if str(t).startswith(prefix)]
 
 
+def persona_of(tags) -> str:
+    return next(iter(_tag_values(tags, "persona:")), "")
+
+
 def with_dependencies(only: set[str], tags_by_case: dict[str, tuple]) -> set[str]:
     """`only` plus every case those cases depend on, however far back. A partial run without them would only
     report the selected case as blocked."""
@@ -426,6 +430,23 @@ def with_dependencies(only: set[str], tags_by_case: dict[str, tuple]) -> set[str
                 out.add(dep)
                 todo.append(dep)
     return out
+
+
+#: Words a precondition uses for "nobody is signed in" beyond the ones `ui_agent.case_auth` knows.
+RE_NO_LOGIN = re.compile(r"\bvisitor\b|\b(?:no|without(?:\s+an?|\s+any)?)\s+"
+                         r"(?:auth\w*|login|(?:session\s+)?token)\b", re.I)
+
+
+def _for_a_guest(text: str, tags: tuple) -> bool:
+    """Whether a case that names no persona says it runs with nobody signed in."""
+    from types import SimpleNamespace
+
+    from .ui_agent import _RE_GUEST, _RE_USER, GUEST, case_auth, precondition
+    need = case_auth(SimpleNamespace(text=text, tags=tags))
+    if need:
+        return need == GUEST
+    pre = precondition(text)
+    return bool(RE_NO_LOGIN.search(pre)) and not _RE_USER.search(_RE_GUEST.sub(" ", pre))
 
 
 def derive(store, feature: str, exec_tag: str = "exec:http", personas: dict[str, dict] | None = None,
@@ -451,8 +472,10 @@ def derive(store, feature: str, exec_tag: str = "exec:http", personas: dict[str,
             weak.append(extid)
         if not entry["require"]:
             entry.pop("require")
-        if persona := next(iter(_tag_values(tags, "persona:")), ""):
+        if persona := persona_of(tags):
             entry["persona"] = persona
+        elif not entry.get("no_auth") and _for_a_guest(text, tags):
+            entry["guest"] = True
         if depends := _tag_values(tags, "depends:"):
             entry["depends_on"] = depends
         spec.append(entry)

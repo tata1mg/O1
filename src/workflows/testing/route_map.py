@@ -24,9 +24,13 @@ def load_map(path: str | Path | None) -> dict[str, str]:
     if not path:
         return {}
     p = Path(path).expanduser()
-    if not p.exists():
-        return {}
-    return {k: v for k, v in json.loads(p.read_text()).items() if not k.startswith("_")}
+    if not p.is_file():
+        # Going on without it sends every case to its contract route, and the whole suite ends as a 404.
+        raise FileNotFoundError(f"--route-map {path}: no such file")
+    data = json.loads(p.read_text())
+    if not isinstance(data, dict):
+        raise ValueError(f"--route-map {path}: not a JSON object of contract path -> deployed path")
+    return {k: v for k, v in data.items() if not k.startswith("_")}
 
 
 def apply_route_map(spec: list[dict], mapping: dict[str, str] | None = None,

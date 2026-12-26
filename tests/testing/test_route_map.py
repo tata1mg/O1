@@ -36,10 +36,17 @@ def test_route_map_parity(tmp_path, name, mapping, path, want):
 
 
 # ---- beyond parity ----------------------------------------------------------------------------------
-def test_a_missing_map_file_is_not_an_error():
-    """A run without a route-map file returns the spec untouched rather than failing."""
-    spec, rewrites = apply_route_map([{"extid": "T", "path": "/a"}], path="/nonexistent/map.json")
-    assert spec[0]["path"] == "/a" and rewrites == []
+def test_a_named_map_file_that_is_not_there_is_an_error():
+    """Going on without the map the operator named would send every case to a route that answers 404."""
+    with pytest.raises(FileNotFoundError, match="/nonexistent/map.json: no such file"):
+        apply_route_map([{"extid": "T", "path": "/a"}], path="/nonexistent/map.json")
+
+
+def test_a_map_that_is_not_an_object_is_an_error(tmp_path):
+    f = tmp_path / "m.json"
+    f.write_text("[]")
+    with pytest.raises(ValueError, match="not a JSON object"):
+        load_map(f)
 
 
 def test_no_path_and_no_mapping_means_no_rewriting():

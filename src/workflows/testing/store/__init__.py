@@ -161,14 +161,19 @@ def upload_limit(store, default: int) -> int:
 def finish_run(store, run_id: str) -> str:
     """Close the run on a store that keeps runs open until told (QSphere); Kiwi and JSON have nothing to close.
     -> "" or why it failed. Never raises: every verdict is already recorded and on disk."""
+    return close_run(store, run_id)[0]
+
+
+def close_run(store, run_id: str) -> tuple[str, dict]:
+    """`finish_run` with the store's own count of what it holds -> (error or "", its receipt or {})."""
     close = getattr(store, "finish_run", None)
     if not callable(close) or not run_id:
-        return ""
+        return "", {}
     try:
-        close(run_id)
+        receipt = close(run_id)
     except Exception as exc:  # report, never raise
-        return f"{type(exc).__name__}: {exc}"
-    return ""
+        return f"{type(exc).__name__}: {exc}", {}
+    return "", receipt if isinstance(receipt, dict) else {}
 
 
 def qsphere_service(ctx) -> str:
