@@ -217,6 +217,9 @@ From `… status <R> --kiwi --json`, post ONE message, in this order:
    (fixtures, config, external systems, secrets — secrets by name only), how many fixtures nobody knows how to
    create yet (`fixtures_unknown_how`), and the top blockers (`top_blockers`: id, entity, how many cases need
    it). Point to `qa/prerequisites.md` for the full checklist.
+   **Test users.** When the suite has `http` cases, say how many kinds of test user they need and that the run logs
+   them in itself from the environment's accounts file. It can be filled while the cases are being reviewed: offer
+   `Set up test users` in the question below.
 5. **Test data.** If `test_data_supplied` is false: the suite uses invented values. To use real ones, fill
    `qa/test_data.template.yaml` and re-run generation with `--test-data <filled file>` (cases already reviewed
    in Kiwi stay protected), or correct the values in Kiwi while reviewing.
@@ -228,10 +231,12 @@ From `… status <R> --kiwi --json`, post ONE message, in this order:
 Send the files with SendUserFile (one call): the `xlsx`, `qa/prerequisites.md`, `qa/test_data.template.yaml`.
 
 Then ask **"Ready to execute the confirmed cases?"** with: `I've confirmed — execute`, `Check Kiwi status`,
-`Later`.
+`Set up test users` (only when the suite has `http` cases), `Later`.
 
 - `Check Kiwi status` → re-run `… status <R> --kiwi --json`, post `kiwi.by_status` as one line per status
   (e.g. `CONFIRMED: 41 http · 2 manual`), and ask the same question again.
+- `Set up test users` → ask the environment (`… preflight envs --json`), do section 6 step 3 "Test users", and ask the
+  same question again.
 - `Later` → say they can come back any time with `/test-agent:test --run-dir <R>`, which lands here.
 - `I've confirmed — execute` → section 6.
 
@@ -242,7 +247,7 @@ in the SAME Kiwi test run, `<feature> · <env> · <build>`:
 
 | Kind | Cases | Stages | Needs |
 |---|---|---|---|
-| Backend | `exec:http` | derive_spec → execute_be | a captured curl |
+| Backend | `exec:http` | derive_spec → execute_be | test users in the accounts file, or a captured curl |
 | Web UI | `exec:ui` + `surface:web` | derive_ui (an agent writes one Playwright test per case, locators cited from the RFC's repo snapshot) → execute_web | the web app's base URL, a recorded login |
 | App UI | `exec:ui` + `surface:android`/`ios` | publish_app (records a Maestro run you did on a device) | the Maestro JUnit report, the flows folder |
 | Manual, by an agent | `exec:manual` + `surface:web`/`android` | `/test-agent:execute ui-agent --include-manual` (an agent drives a browser or the emulator through the case) | the same as the web / Android agent |
@@ -267,7 +272,10 @@ in the SAME Kiwi test run, `<feature> · <env> · <build>`:
    - the **build** (a version or git sha, or `unknown`) — free text via "Other".
 3. **Inputs, only for the kinds chosen.** Every file below carries a login or a session: **never read,
    print or copy one** — check only that it exists and is non-empty (`test -s <path> && echo ok`).
-   - **Backend:** the path of a captured curl against the target host (DevTools → Network → a request to
+   - **Backend — Test users** (recommended): the run logs its test users in from `~/.config/test-users/<env>.json`.
+     Follow step 1c of `<PROJ>/plugins/test-agent/commands/execute.md` (check the file, add this suite's users, have the
+     user fill it in, log them in on their yes). Never open that file or ask for a number or an OTP in chat.
+   - **Backend — a captured curl** (one user for every case, when they prefer it): the path of a curl against the target host (DevTools → Network → a request to
      that host → Copy as cURL → save to a file, e.g. `~/.secrets/curls/prestag.txt`).
    - **Web UI:**
      - **Base URL:** the chosen environment's `base_url` from `preflight envs`; ask only when it has none.
@@ -307,13 +315,14 @@ in the SAME Kiwi test run, `<feature> · <env> · <build>`:
    per launch). Same `TASK=` label rule; `<common>` is `--feature F --rfc-run-dir D --run-dir <R> --env <env>
    --build <build> --no-interactive`:
 
-   - Backend: `TASK="testing · <R folder name> · backend" O1_LAUNCHER=claude-code uv run --project <PROJ> harness run testing <common> --stages derive_spec,execute_be --enable testing.execute --curl <path> > "<R>/logs/run.backend.out" 2>&1`
+   - Backend: `TASK="testing · <R folder name> · backend" O1_LAUNCHER=claude-code uv run --project <PROJ> harness run testing <common> --stages derive_spec,execute_be --enable testing.execute [--curl <path>] > "<R>/logs/run.backend.out" 2>&1`
    - Web UI: `TASK="testing · <R folder name> · web" O1_LAUNCHER=claude-code uv run --project <PROJ> harness run testing <common> --stages derive_ui,execute_web --enable testing.execute_web [--base-url <url>] [--ui-login <path> | --ui-auth <path>] [--enable testing.ui_headed] > "<R>/logs/run.web.out" 2>&1`
    - App UI: `TASK="testing · <R folder name> · app" O1_LAUNCHER=claude-code uv run --project <PROJ> harness run testing <common> --stages publish_app --enable testing.publish_app --maestro-report <report> --maestro-flows <flows> > "<R>/logs/run.app.out" 2>&1`
 
    Relay as in section 4. `derive_ui` is an agent (a few minutes): after its ✓ line, post the skipped cases
    from `status --json` → `ui_plan.skipped` (id: reason) — those stay in the Kiwi run for a person.
-   If execute_be stops with "preflight failed", the target host was not reachable with that curl (VPN, an
+   Without `--curl` the backend run uses the accounts file. Cases BLOCKED with "test user … is not ready" name the
+   account and why: relay it. If execute_be stops with "preflight failed", the target host was not reachable with that curl (VPN, an
    expired session): offer `Retry with a fresh curl`. If execute_web's cases come back mostly BLOCKED with
    `net::ERR_` or a navigation timeout, the base URL is unreachable from here (VPN). If they are BLOCKED
    with "not run — the login step failed", the login failed (a wrong number/OTP, or the login page

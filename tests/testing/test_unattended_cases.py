@@ -251,7 +251,9 @@ def test_a_case_missing_test_data_or_a_confirmed_route_is_not_run(staged, tmp_pa
                 http("TC-X-M-FUNC-03", "1. Send GET /c\n2. Assert status == 200", needs="route-confirmation")],
                {"P1": {"curl": str(tmp_path / "p1.curl")}})
     rows, _ = go(c, {})
-    assert set(rows) == {ok["id"]}
+    assert rows[ok["id"]]["status"] != "BLOCKED"
+    assert {i for i, r in rows.items() if r["status"] == "BLOCKED"} == {"TC-X-M-FUNC-02", "TC-X-M-FUNC-03"}
+    assert "P1.gone" in rows["TC-X-M-FUNC-02"]["detail"]                # in the results, never sent
     report = c.path("qa/spec.report.json").read_text()
     assert "needs test data (P1.gone)" in report and "confirm the route" in report
 

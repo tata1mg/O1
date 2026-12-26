@@ -330,16 +330,36 @@ def test_derive_spec_flags_a_status_only_case_as_weak(sourced_ctx, clean_cases, 
     assert any(x["decision"] == "case_status_only" for x in lines)
 
 
-def test_the_gate_says_to_fix_the_cases_not_the_parser(sourced_ctx):
+def test_the_gate_says_to_fix_the_cases_not_the_parser(sourced_ctx, clean_cases, approve):
     from workflows.testing.stages import write_json
 
-    write_json(sourced_ctx.path("qa/cases.json"), [])
-    write_json(sourced_ctx.path("qa/store.json"),
-               {"created": 0, "updated": 0, "total": 0, "backend": "json"})
-    run_stage(derive_spec.STAGE, sourced_ctx)
-    failures = derive_spec.STAGE.gate(sourced_ctx)
+    cases = [{**c, "steps": "1. Look at the slots"} for c in clean_cases if c["execution"] == "http"]
+    write_json(sourced_ctx.path("qa/cases.json"), cases)
+    run_stage(store_cases.STAGE, sourced_ctx)
+    approve(sourced_ctx.run_dir / "store")
+    _, failures = run_stage(derive_spec.STAGE, sourced_ctx)
     assert len(failures) == 1
     assert "Fix the cases in the suite, not the parser" in failures[0]
+
+
+def test_a_suite_that_was_never_stored_says_how_to_store_it(sourced_ctx):
+    _, failures = run_stage(derive_spec.STAGE, sourced_ctx)
+    assert len(failures) == 1
+    assert "not in the json store yet" in failures[0] and "--stages store_cases" in failures[0]
+
+
+def test_a_stored_suite_nobody_confirmed_says_to_confirm_it(sourced_ctx, clean_cases):
+    run_stage(store_cases.STAGE, sourced_ctx)
+    _, failures = run_stage(derive_spec.STAGE, sourced_ctx)
+    n = sum(c["execution"] == "http" for c in clean_cases)
+    assert len(failures) == 1
+    assert f"{n} exec:http cases are stored" in failures[0] and "none is CONFIRMED" in failures[0]
+
+
+def test_an_unknown_feature_is_not_blamed_on_the_cases(tmp_path, ctx_factory):
+    c = ctx_factory(tmp_path / "run", inputs={"feature": "NOPE"})
+    _, failures = run_stage(derive_spec.STAGE, c)
+    assert failures == ["the json store has no case for 'NOPE' — check the feature name and testing.storage"]
 
 
 def test_the_exec_tag_is_a_flag(tmp_path, ctx_factory, clean_cases, approve):

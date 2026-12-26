@@ -1,0 +1,10 @@
+{
+  "_about": "Where a test user's own values come from, for the cases of this service. Reviewed by a person: a wrong entry makes a case prove the wrong thing. Never read a value from the route under test (GET /v5/user/self_patient), and not `name` from GET /v5/profile: the persona check compares it with that page, so it would always hold.",
+  "_status": "2026-12-26: the route needs `types=labs` (mars answers 400 without it). With it mars answered 500 for the one test account tried, so the shape of a good answer is NOT confirmed. The fields are read from the source: api-gateway base_agg_service_handler.py:702, patient_service_torpedo app/models/abc.py.",
+  "patient_id": {"get": "/v4/user/patients?types=labs", "list": ["patients", "data.patients", "data", ""], "where": {"source": "profile"}, "pick": ["id", "patient_id"], "is": "the Self patient"},
+  "name": {"get": "/v4/user/patients?types=labs", "list": ["patients", "data.patients", "data", ""], "where": {"source": "profile"}, "pick": ["name"], "is": "the Self patient"},
+  "gender": {"get": "/v4/user/patients?types=labs", "list": ["patients", "data.patients", "data", ""], "where": {"source": "profile"}, "pick": ["gender"], "is": "the Self patient", "as": {"male": "m", "female": "f", "M": "m", "F": "f", "O": "o", "D": "d"}, "one_of": ["m", "f", "o", "d"]},
+  "profile_photo": {"get": "/v4/user/patients?types=labs", "list": ["patients", "data.patients", "data", ""], "where": {"source": "profile"}, "pick": ["profile_photo"], "is": "the Self patient"},
+  "candidate_patient_id": {"get": "/v4/user/patients?types=labs", "list": ["patients", "data.patients", "data", ""], "none": {"source": "profile"}, "where": {"is_default": true}, "pick": ["id", "patient_id"], "is": "the default family member"},
+  "candidate_name": {"get": "/v4/user/patients?types=labs", "list": ["patients", "data.patients", "data", ""], "none": {"source": "profile"}, "where": {"is_default": true}, "pick": ["name"], "is": "the default family member"}
+}

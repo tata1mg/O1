@@ -32,6 +32,8 @@ DECISIONS: tuple[str, ...] = (
     "xlsx_skipped",              # openpyxl absent -> render skipped rather than failing the run
     "case_dropped_by_deriver",   # an exec:http case whose steps could not be transcribed
     "case_status_only",          # derived but weak: no body assertion
+    "test_user_prepared",        # derive_spec / execute_be: a persona has a login and its values from an account
+    "test_user_not_ready",       # the same, with why not: only its own cases are blocked
     "route_rewritten",           # route map turned a contract path into the deployed one
     "case_not_attached",         # spec entry with no runnable case in the store
     "cases_stored",              # upsert summary

@@ -321,8 +321,11 @@ def _persona_sections(personas: dict, setups: dict, cases: list[dict]) -> list[s
 
     L = ["", "## 10. Test users", ""]
     if personas:
-        L += ["Fill a copy of `qa/personas.json` (a captured curl and the ids per user) and pass it as `--personas`. "
-              "Keep it out of the repository.", "",
+        L += ["Backend cases: type one number per kind of user, and the environment's OTP, into its accounts "
+              "file; the run then logs them in and reads their ids itself. Add this suite's users to it with "
+              "`python -m workflows.testing.prepare_users init --env <env> --run-dir <run> --write`. Or fill a copy of "
+              "`qa/personas.json` (a captured curl and the ids per user) and pass it as `--personas`. "
+              "Keep both out of the repository.", "",
               "| Persona | Who | State it must be in | How to create | Ids to supply | One use only | Cases |",
               "|---|---|---|---|---|---|---|"]
         for pid, p in personas.items():

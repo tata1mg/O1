@@ -149,8 +149,13 @@ def command(kind: str, run_dir: Path, *, env: str = "", build: str = "", headed:
     if kind == "backend":
         curl = curl or str((flags.get("testing.curl") if flags else "") or "")
         personas = personas or str((flags.get("testing.personas") if flags else "") or "")
-        if not curl and not personas:
-            missing.append("--curl or --personas (or testing.curl / testing.personas in config)")
+        from workflows.testing.accounts import file_for
+
+        setting = next((s.partition("=")[2] for s in reversed(sets or []) if s.startswith("testing.accounts=")),
+                       str((flags.get("testing.accounts", "auto") if flags else "") or "auto"))
+        if not curl and not personas and not file_for(env, setting):
+            missing.append("--curl or --personas (or testing.curl / testing.personas in config), or an accounts file "
+                           f"for this environment (~/.config/test-users/{env or '<env>'}.json)")
     if missing:
         raise SystemExit(f"execute {kind}: missing {', '.join(missing)}")
     cmd = ["uv", "run", "--project", str(PROJECT), "harness", "run", "testing", "--feature", feature,

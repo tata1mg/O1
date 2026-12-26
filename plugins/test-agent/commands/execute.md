@@ -67,6 +67,33 @@ Execute cases for: `$ARGUMENTS`
    in the Preview step ("Production.") still applies after this and is asked separately — do not merge or
    skip it. From here continue with the steps below, using the built flags as `$ARGUMENTS`.
 
+1c. **Backend: are the test users ready?** When the kind includes `backend` and neither `--personas` nor `--curl` was
+   given, the run logs its test users in from `~/.config/test-users/<env>.json`. Never open, print or edit that file,
+   and never ask for a number or an OTP in chat: the user types them there. Run
+   `uv run --project <PROJ> python -m workflows.testing.prepare_users check --env <env> --run-dir <run dir> --json`
+   (add `--cases …`, `--account …`); it makes no request. Then:
+   - `error` says there is no accounts file, or a row says `no account` → add this suite's users, below. A user who
+     would rather pass `--personas` or `--curl` can, as in step 3.
+   - `not filled in` → name the accounts and what is missing, and give the file's path. Their cases will be BLOCKED;
+     ask whether to go on with the others.
+   - `nobody has said where these values come from: X (test user P)` → look for a GET route that returns X in the run's
+     contract and the service's code. Never use the route under test, nor the page the persona's `check` reads. Show the
+     route, the field and how the row is chosen, and ask (AskUserQuestion) `Use this` / `Another route`. Only on
+     `Use this`, add the entry to the file the message names (create it; keep what is there), then check again.
+   - Everything is filled in and the users were never tried → ask once whether to log them in now. On yes, the same
+     command with `--login`; report account, persona and state per row. `login failed` is not retried: say why and stop
+     for that account.
+
+   **Adding this suite's users to the file.** Run `… prepare_users init --env <env> --run-dir <run dir> --json`; it
+   writes nothing. `error` naming `--origin` → ask for the environment's address. From `unserved` (who, states,
+   single_use, guest) and `accounts`, propose the fewest accounts: users go together only when ONE real user can be
+   all of them at the same time, `single_use` users stay apart from ordinary ones, and an account already there is
+   reused only when its `who` says the same state. Show one row per account (name, who it must be, how many cases) and
+   ask `Add them` / `Change the grouping`. On yes, the same command with one `--group <account>=P2,P9` per account and
+   `--write` (ask the user to close the file first if it is open in an editor). Then give the file's path and what to
+   type: the OTP once, and one number per account, starting with the account that serves the most cases. The user types
+   them; an account left empty only blocks its own cases.
+
 2. **Web: run now, or write new tests first?** When the kind includes `web` and `--only-existing` was not
    given, run `… execute --pending [--run-dir R]` (it reads Kiwi). Then:
    - `error` set → Kiwi is unreachable; say so and stop.

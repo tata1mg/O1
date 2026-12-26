@@ -152,6 +152,18 @@ def test_a_route_map_rewrite_is_applied_and_recorded(be_ctx, tmp_path):
     assert any(x["decision"] == "route_rewritten" for x in lines)
 
 
+@pytest.mark.parametrize("content, why", [(None, "no such file"), ("{", "route map cannot be read"),
+                                          ("[]", "not a JSON object")])
+def test_an_unusable_route_map_stops_the_run_before_any_request(be_ctx, tmp_path, content, why):
+    rmap = tmp_path / "map.json"
+    if content is not None:
+        rmap.write_text(content)
+    be_ctx.inputs["route_map"] = str(rmap)
+    with mock.patch.object(be_execute.subprocess, "run", side_effect=AssertionError("a request was sent")):
+        with pytest.raises(EngineFailure, match=why):
+            execute_be.STAGE.engine(execute_be.STAGE, be_ctx)
+
+
 # ---- exit semantics ----------------------------------------------------------------------------------
 def test_a_failed_preflight_is_an_engine_failure_and_records_nothing(be_ctx):
     """A failed preflight creates no run and records nothing."""
@@ -289,3 +301,112 @@ def test_execute_be_is_not_in_the_default_pipeline():
 
     assert "execute_be" not in WORKFLOW.default_pipeline
     assert "execute_be" in [s.name for s in WORKFLOW.stages]
+
+
+# ---- who asks, as which client, and what is said when it cannot run (mars, 2026-12-25) ------------------------
+SIGNED_IN = "curl 'https://svc.test/anything' -H 'x-platform: mobileweb-0.0.1' -b 'city=Delhi; authToken=t; userId=7'"
+SLOT, NEG = "TC-RSE-SLOT-FUNC-01", "TC-RSE-SLOT-NEG-01"
+
+
+def _with(ctx, tmp_path, personas=None, curl=SIGNED_IN, **entry):
+    """The first case changed by `entry`, run with a signed-in curl -> its row in the results."""
+    (tmp_path / "user.curl").write_text(curl)
+    ctx.inputs["curl"] = str(tmp_path / "user.curl")
+    if personas:
+        for row in personas.values():
+            row.setdefault("curl", str(tmp_path / "user.curl"))
+        (tmp_path / "p.json").write_text(json.dumps(personas))
+        ctx.inputs["personas"] = str(tmp_path / "p.json")
+    spec = json.loads(ctx.path("qa/spec.json").read_text())
+    spec[0].update(entry)
+    write_json(ctx.path("qa/spec.json"), spec)
+
+
+def _rows(ctx, by_path=HEALTHY):
+    with responder(by_path):
+        result, failures = run_stage(ctx)
+    assert failures == []
+    data = json.loads(ctx.path("qa/results.json").read_text())
+    return {r["extid"]: r for r in data["results"]}, data, result.final_text
+
+
+def test_a_case_for_another_client_is_blocked_until_the_header_is_mapped(be_ctx, tmp_path):
+    _with(be_ctx, tmp_path, headers={"X-CLIENT": "android"})
+    row = _rows(be_ctx)[0][SLOT]
+    assert row["status"] == "BLOCKED" and "asks for android" in row["detail"]
+    (tmp_path / "h.json").write_text(json.dumps({"x-client": {"android": {"x-platform": "android-99.0.0"}}}))
+    be_ctx.inputs["header_map"] = str(tmp_path / "h.json")
+    assert _rows(be_ctx)[0][SLOT]["status"] == "PASS"
+
+
+def test_a_broken_header_map_stops_the_run(be_ctx, tmp_path):
+    be_ctx.inputs["header_map"] = str(tmp_path / "none.json")
+    with responder(HEALTHY), pytest.raises(EngineFailure, match="no such file"):
+        run_stage(be_ctx)
+
+
+def test_a_guest_case_never_runs_with_a_login(be_ctx, tmp_path):
+    _with(be_ctx, tmp_path, guest=True)
+    row = _rows(be_ctx)[0][SLOT]
+    assert row["status"] == "BLOCKED" and "for a guest" in row["detail"]
+    _with(be_ctx, tmp_path, curl="curl 'https://svc.test/x' -b 'city=Delhi; authToken='", guest=True)
+    assert _rows(be_ctx)[0][SLOT]["status"] == "PASS"
+
+
+def test_a_guest_persona_with_a_signed_in_curl_is_not_used(be_ctx, tmp_path):
+    _with(be_ctx, tmp_path, persona="P1", personas={"P1": {"label": "Guest", "states": ["not logged in"]}})
+    row = _rows(be_ctx)[0][SLOT]
+    assert row["status"] == "BLOCKED" and "P1 is a guest, but its curl carries a login" in row["detail"]
+
+
+@pytest.mark.parametrize("answer, said", [
+    (({"error": "x"}, "500"), "could not be checked: /me answered HTTP 500"),
+    (({}, "401"), "was refused, it has probably expired"),
+    (({"id": "other"}, "200"), "is not the expected user, or not in the expected state: id = 'other'"),
+    (({"id": "u1"}, "200"), "")])
+def test_each_reason_a_test_user_cannot_be_used_has_its_own_words(be_ctx, tmp_path, answer, said):
+    _with(be_ctx, tmp_path, persona="P2", personas={"P2": {"label": "Member", "states": ["logged in"],
+                                                           "check": '1. Send GET /me\n2. Require body.id == "u1"'}})
+    row = _rows(be_ctx, {**HEALTHY, "/me": answer})[0][SLOT]
+    assert (said in row["detail"] and row["status"] == "BLOCKED") if said else row["status"] == "PASS"
+
+
+def test_a_test_user_with_a_missing_id_names_the_id(be_ctx, tmp_path):
+    _with(be_ctx, tmp_path, persona="P2", personas={"P2": {
+        "label": "Member", "states": ["logged in"], "ids": {"patient_id": ""},
+        "check": '1. Send GET /me\n2. Require body.id == "{{P2.patient_id}}"'}})
+    assert "test user P2 needs P2.patient_id" in _rows(be_ctx)[0][SLOT]["detail"]
+
+
+def test_a_selected_case_with_no_request_is_in_the_results(be_ctx):
+    """Ten selected cases gave nine results: the tenth was only in qa/spec.report.json."""
+    spec = json.loads(be_ctx.path("qa/spec.json").read_text())
+    write_json(be_ctx.path("qa/spec.json"), spec[:1])
+    write_json(be_ctx.path("qa/spec.report.json"), {
+        "dropped": [{"extid": NEG, "why": "not derivable: needs test data (P2.patient_id)"}],
+        "not_confirmed": ["TC-X-1"]})
+    rows, data, said = _rows(be_ctx)
+    assert rows[NEG]["status"] == "BLOCKED" and "P2.patient_id" in rows[NEG]["detail"]
+    assert data["tally"] == {"PASS": 1, "BLOCKED": 1} and data["not_confirmed"] == ["TC-X-1"] and "TC-X-1" in said
+    run_file = next((be_ctx.run_dir / "store" / "runs").rglob("*.json"))
+    assert json.loads(run_file.read_text())["executions"][NEG]["status"] == "BLOCKED"
+
+
+def test_evidence_is_masked_and_a_refused_upload_is_reported(be_ctx, tmp_path):
+    from workflows.testing.store.json_store import JsonCaseStore
+
+    be_ctx.flags._v["testing.attach_responses"] = "true"
+    body = {"slots": [{"remaining_capacity": 1}], "phone_number": "9876543210"}
+    by_path = {**HEALTHY, "/radiology/v1/slots?lab_id=42": (body, "200")}
+    _rows(be_ctx, by_path)
+    kept = next((be_ctx.run_dir / "store" / "attachments").rglob(f"response-{SLOT}.json")).read_text()
+    assert "9876543210" not in kept and json.loads(kept)["slots"] == body["slots"]
+    with mock.patch.object(JsonCaseStore, "attach", lambda *a, **k: False):
+        _, data, said = _rows(be_ctx, by_path)
+    assert set(data["evidence_not_uploaded"]) == {SLOT, NEG} and "evidence NOT uploaded for 2" in said
+
+
+def test_an_unknown_evidence_setting_is_refused(be_ctx):
+    be_ctx.flags._v["testing.attach_responses"] = "flase"
+    with responder(HEALTHY), pytest.raises(EngineFailure, match="auto, true or false"):
+        run_stage(be_ctx)

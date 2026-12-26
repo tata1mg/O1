@@ -148,6 +148,9 @@ def add_inputs(parser) -> None:
     g.add_argument("--build", help="execute_be: build identifier recorded on the run.")
     g.add_argument("--route-map", dest="route_map",
                    help="execute_be: JSON {contract_path: deployed_path}. Keys starting '_' are notes.")
+    g.add_argument("--header-map", dest="header_map",
+                   help="execute_be: JSON {header: {value: {header to add: value}}}, for an environment that picks "
+                        "the client by another header than the contract's.")
     g.add_argument("--base-url", dest="base_url",
                    help="execute_web: the web app's origin on the target environment.")
     g.add_argument("--ui-auth", dest="ui_auth",
@@ -196,8 +199,8 @@ def resolve_inputs(args) -> dict:
     """argparse Namespace -> RunContext.inputs. Only this workflow's vocabulary."""
     keys = ("feature", "rfc_run_dir", "prd", "rfc", "jira", "brief", "flow_id", "attempt_id", "qsphere_job",
             "contract", "plan", "figma", "test_data",
-            "curl", "personas", "env", "build", "route_map", "from_cases", "base_url", "ui_auth", "ui_login",
-            "maestro_report",
+            "curl", "personas", "env", "build", "route_map", "header_map", "from_cases", "base_url", "ui_auth",
+            "ui_login", "maestro_report",
             "maestro_flows", "maestro_map", "maestro_blocked")
     return {k: getattr(args, k, None) for k in keys}
 

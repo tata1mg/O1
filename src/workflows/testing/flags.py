@@ -141,15 +141,23 @@ NAMES = (
     _f("curl", str, "", "Path to a captured curl file supplying the request envelope (host, auth, headers)."),
     _f("personas", str, "", "Path to a filled copy of qa/personas.json: a captured curl and the real ids per test "
                             "user."),
+    _f("accounts", str, "auto",
+       "The environment's test users (account -> number, personas it serves; one OTP). A backend run logs in from it "
+       "and fills each persona's curl and ids: `auto` = ~/.config/test-users/<env>.json when it exists, `off`, or a "
+       "path. What --personas gives wins over it. Mode 600, outside every repository; never put its values here."),
     _f("env", str, "", "Environment name recorded on the run and on every execution property."),
     _f("build", str, "", "Build identifier recorded on the run."),
     _f("route_map", str, "",
        "Path to a JSON {contract_path: deployed_path} map. Empty = no rewriting (test_agent defaulted to "
        "config/route-map/<feature>.json inside its own repo, which a run dir has no business reading)."),
-    _f("attach_responses", bool, False,
+    _f("header_map", str, "",
+       "Path to a JSON {header: {value: {header to add: value}}} map, e.g. {\"x-client\": {\"android\": "
+       "{\"x-platform\": \"android-99.0.0\"}}}: what this environment's edge reads for a header the contract names. "
+       "Empty = no header is added, and a case for another client than the captured curl's is BLOCKED."),
+    _f("attach_responses", str, "auto",
        "Attach each case's full JSON response to its execution (`response-<extid>.json`), beyond the "
-       "900-character `actual` property. OFF by default: Kiwi attachments are readable by every account, "
-       "so only turn it on where responses carry no personal data or secrets."),
+       "900-character `actual` property: `auto` (on for storage=qsphere, off for kiwi and json), `true` or "
+       "`false`. Phone numbers, emails, names, dates of birth and credentials are masked before it leaves."),
     _f("cohort_path", str, "",
        "Dotted response path recorded as the `cohort_observed` execution property. Empty = do not record "
        "it. In test_agent this was hardcoded to `data.mix_panel_data.labs_careplan_variant` "

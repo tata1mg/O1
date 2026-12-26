@@ -32,6 +32,12 @@ def load(name: str) -> list[dict]:
     return json.loads((FIXTURES / name).read_text())
 
 
+@pytest.fixture(autouse=True)
+def no_real_test_users(tmp_path, monkeypatch):
+    """A run logs in whoever the machine's accounts file names; no test may ever find the developer's own."""
+    monkeypatch.setenv("O1_TEST_USERS_DIR", str(tmp_path / "test-users"))
+
+
 @pytest.fixture
 def sample_cases() -> list[dict]:
     return load("cases.sample.json")

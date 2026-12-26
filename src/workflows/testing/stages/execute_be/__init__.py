@@ -24,10 +24,11 @@ from pathlib import Path
 
 from harness.contracts import EngineFailure, GateFailure, RunContext, Stage
 
-from ... import be_execute, be_spec, personas, route_map
-from ...store import finish_run, get_store
+from ... import accounts, be_execute, be_spec, header_map, personas, route_map
+from ...masking import mask, mask_text
+from ...store import Case, close_run, get_store
 from .. import feature_of, python_stage, read_json, read_json_gated, write_json
-from ..derive_spec import suite_personas
+from ..derive_spec import USERS_OUT, suite_personas
 
 RESULTS_OUT = "qa/results.json"
 
@@ -48,9 +49,61 @@ def _persona_envelopes(users: dict[str, dict]) -> dict[str, dict]:
     return out
 
 
+def _wants_evidence(ctx: RunContext) -> bool:
+    """`testing.attach_responses`: `auto` is on for QSphere, where a result without its response cannot be reviewed."""
+    asked = str(ctx.flag("testing.attach_responses", "auto")).strip().lower()
+    if asked in ("", "auto"):
+        return str(ctx.flag("testing.storage", "json")) == "qsphere"
+    if asked in ("true", "1", "yes", "on"):
+        return True
+    if asked in ("false", "0", "no", "off"):
+        return False
+    raise EngineFailure(f"testing.attach_responses is auto, true or false, not {asked!r}")
+
+
+def _is_guest(user: dict) -> bool:
+    """Whether a persona is somebody who is not signed in, by its own label and states."""
+    from ...ui_agent import GUEST, case_auth
+
+    told = "; ".join([str(user.get("label") or ""), *map(str, user.get("states") or [])])
+    return case_auth(Case(extid="", text=f"**Precondition**\n\n{told}", status="")) == GUEST
+
+
+def user_problem(pid: str, user: dict, users: dict, env: dict, routes: dict, headers: dict, timeout: int,
+                 curl_path: str) -> tuple[str, str]:
+    """Why nothing can run as this test user -> (`state_problem`'s kind, why), ("", "") when it can. Each cause has its
+    own words: what a person does about a missing id, a service that is down, an expired login and the wrong account are
+    four different things."""
+    if _is_guest(user) and be_execute.signed_in(env, headers_too=False):
+        return be_execute.OTHER_STATE, (f"test user {pid} is a guest, but its curl carries a login — capture it again "
+                                        f"without signing in")
+    text = str(user.get("check") or "")
+    if not text:
+        return "", ""
+    text, missing = personas.fill(text, users)
+    if missing:
+        return be_execute.UNCHECKED, (f"test user {pid} needs {', '.join(missing)} — fill it in the personas file and "
+                                      f"pass --personas")
+    check, why = be_spec.parse_check(text)
+    if check is None:
+        return be_execute.UNCHECKED, f"the check of test user {pid} cannot be read: {why}"
+    routed, _ = route_map.apply_route_map([{"extid": pid, **check}], mapping=routes)
+    header_map.apply_header_map(routed, headers)
+    kind, why = be_execute.state_problem(routed[0], env, timeout, curl_path)
+    return kind, {
+            "": "",
+            be_execute.UNCHECKED: f"test user {pid} could not be checked: {why}",
+            be_execute.REFUSED: f"the login of test user {pid} was refused, it has probably expired — capture its "
+                                f"curl again ({why})",
+            be_execute.OTHER_STATE: f"test user {pid} is not the expected user, or not in the expected state: {why}",
+            }[kind]
+
+
 @python_stage
 def _run(stage: Stage, ctx: RunContext) -> str:
     from rfc_agent import decisions
+
+    from ... import prepare_users
 
     feature = feature_of(ctx)
     exec_tag = str(ctx.flag("testing.exec_tag", "exec:http"))
@@ -59,34 +112,66 @@ def _run(stage: Stage, ctx: RunContext) -> str:
     timeout = int(ctx.flag("testing.timeout_s", be_execute.DEFAULT_TIMEOUT_S))
     curl_path = str(ctx.flag("testing.curl_path", be_execute.DEFAULT_CURL))
     cohort_path = str(ctx.flag("testing.cohort_path", "") or "")
-    attach_responses = bool(ctx.flag("testing.attach_responses", False))
+    attach_responses = _wants_evidence(ctx)
 
     spec = read_json(ctx.path("qa/spec.json"), []) or []
     if not spec:
         raise GateFailure("qa/spec.json is empty — run derive_spec first, or fix the cases it dropped.")
 
     curl_file = ctx.inputs.get("curl") or ctx.flag("testing.curl", "")
-    users = suite_personas(ctx)
+    # A number that an earlier stage could not log in is not tried again, and a single-use number stays the same one.
+    prepared, book = prepare_users.for_run(ctx, [(str(c.get("persona") or ""), "") for c in spec], suite_personas(ctx),
+                                           before=read_json(ctx.path(USERS_OUT), {}) or {})
+    users = prepared.users
+    if book is not None and not offline:
+        prepare_users.record(ctx, stage.name, prepared)
     envs = _persona_envelopes(users)
-    if not curl_file and not envs:
+    nobody = book is not None and not curl_file  # a case that names no test user then runs as a visitor, or not at all
+    if not curl_file and not envs and not nobody:
         raise EngineFailure(
             "execute_be needs a captured curl for the request envelope (host, auth, headers): "
-            "pass --curl <file>, or --personas <file> with a curl per persona. "
+            "pass --curl <file>, or --personas <file> with a curl per persona, or keep the environment's test users "
+            "in an accounts file (testing.accounts). "
             "Capture it from the browser's network tab against the target host."
         )
     env = be_execute.parse_curl(Path(str(curl_file)).expanduser().read_text()) if curl_file \
-        else next(iter(envs.values()))
+        else prepare_users.anonymous(book, timeout, offline) if nobody else next(iter(envs.values()))
     if not env.get("origin"):
         raise EngineFailure(f"no http(s) URL found in {curl_file} — is it a captured curl command?")
 
     # Route rewriting: contract path -> deployed path.
-    route_path = ctx.inputs.get("route_map") or ctx.flag("testing.route_map", "") or None
-    spec, rewrites = route_map.apply_route_map(spec, path=route_path)
+    route_path = ctx.inputs.get("route_map") or ctx.flag("testing.route_map", "") or (book.route_map if book else "") \
+        or None
+    try:
+        routes = route_map.load_map(route_path)
+    except FileNotFoundError as exc:
+        raise EngineFailure(str(exc)) from exc
+    except ValueError as exc:
+        raise EngineFailure(f"the route map cannot be read: {exc}") from exc
+    spec, rewrites = route_map.apply_route_map(spec, mapping=routes)
     for extid, frm, to in rewrites:
         decisions.record(ctx, stage.name, "route_rewritten",
                          why="the contract states the in-service path; the edge exposes another. The map "
                              "is explicit and reviewed, never inferred.",
                          extid=extid, **{"from": frm, "to": to})
+
+    # Header mapping: the header the contract names -> the one this environment's edge reads.
+    try:
+        headers = header_map.load_map(ctx.inputs.get("header_map") or ctx.flag("testing.header_map", "")
+                                      or (book.header_map if book else "") or None)
+    except FileNotFoundError as exc:
+        raise EngineFailure(str(exc)) from exc
+    except ValueError as exc:
+        raise EngineFailure(f"the header map cannot be read: {exc}") from exc
+    for extid, stated, added in header_map.apply_header_map(spec, headers):
+        decisions.record(ctx, stage.name, "header_added",
+                         why="the contract's header is not the one this environment reads. The map is explicit "
+                             "and reviewed, never inferred.", extid=extid, **{"for": stated, "added": added})
+
+    # Selected and CONFIRMED, but derive_spec could not make a request of them. They are part of this run's answer.
+    derived = read_json(ctx.path("qa/spec.report.json"), {}) or {}
+    in_spec = {c["extid"] for c in spec}
+    left_out = {d["extid"]: str(d.get("why") or "") for d in derived.get("dropped") or [] if d["extid"] not in in_spec}
 
     env_name = str(ctx.inputs.get("env") or ctx.flag("testing.env", "") or "")
     build = str(ctx.inputs.get("build") or ctx.flag("testing.build", "") or "")
@@ -95,6 +180,9 @@ def _run(stage: Stage, ctx: RunContext) -> str:
         "headers": len(env["headers"]), "cookie": bool(env["cookie"]),
         "cases": len(spec), "dry_run": dry_run, "offline": offline,
         "rewrites": [{"extid": e, "from": f, "to": t} for e, f, t in rewrites],
+        **({"not_confirmed": derived["not_confirmed"]} if derived.get("not_confirmed") else {}),
+        **({"test_users": {p: {"account": r["account"], "status": r["status"]} for p, r in prepared.rows.items()}}
+           if prepared.rows else {}),
     }
     if offline:
         # Parse-and-validate only: the spec was read, the envelope parsed, the routes rewritten, and no
@@ -122,7 +210,8 @@ def _run(stage: Stage, ctx: RunContext) -> str:
     run = None
     to_run = spec
     if store is not None:
-        run = store.create_run(feature, build, env_name, [c["extid"] for c in spec], require_tag=exec_tag)
+        run = store.create_run(feature, build, env_name, [*(c["extid"] for c in spec), *left_out],
+                               require_tag=exec_tag)
         header["run_id"] = run.run_id
         header["run_url"] = run.url
         header["skipped_unconfirmed"] = list(run.skipped_unconfirmed)
@@ -131,6 +220,7 @@ def _run(stage: Stage, ctx: RunContext) -> str:
         # nobody ever sees. Skip it loudly instead.
         attached = set(run.attached)
         to_run = [c for c in spec if c["extid"] in attached]
+        left_out = {e: why for e, why in left_out.items() if e in attached}
         for orphan in [c["extid"] for c in spec if c["extid"] not in attached]:
             decisions.record(ctx, stage.name, "case_not_attached",
                              why="a spec entry with no runnable case in the store: either it was never "
@@ -148,37 +238,51 @@ def _run(stage: Stage, ctx: RunContext) -> str:
     # every one of them into a wrong verdict.
     blocked_users = {pid: f"persona {pid} not supplied: no captured curl for it in the personas file"
                      for pid in {c.get("persona") for c in to_run} if pid and pid not in envs}
+    blocked_users |= prepared.problems()
     checked: set[str] = set()
-    for pid in sorted({c.get("persona") for c in to_run} & set(envs)):
-        text = str(users[pid].get("check") or "")
-        if not text:
-            continue
-        text, missing = personas.fill(text, users)
-        check, why = be_spec.parse_check(text) if not missing else (None, f"needs {', '.join(missing)}")
-        if check:
-            routed, _ = route_map.apply_route_map([{"extid": pid, **check}], path=route_path)
-            check = routed[0]
-            why = be_execute.check_state(check, envs[pid], timeout, curl_path)
-        if why:
-            blocked_users[pid] = f"persona {pid} session invalid or not the expected user: {why}"
-        else:
+    for pid in sorted(({c.get("persona") for c in to_run} & set(envs)) - set(blocked_users)):
+        if why := user_problem(pid, users[pid], users, envs[pid], routes, headers, timeout, curl_path)[1]:
+            blocked_users[pid] = why
+        elif users[pid].get("check"):
             checked.add(pid)
 
-    results, tally = [], {}
+    results, tally, not_uploaded = [], {}, {}
     outcome: dict[str, str] = {}
-    for c in to_run:
+    # The ones with no request go last: they are answers already, and never stop a case that can run.
+    for c in [*to_run, *({"extid": e, "path": "", "left_out": why} for e, why in left_out.items())]:
         pid = c.get("persona")
+        own_env = envs.get(pid, env)
         unmet = [d for d in c.get("depends_on", []) if outcome.get(d) != "PASS"]
-        if pid in blocked_users:
-            r = {"status": "BLOCKED", "detail": blocked_users[pid], "elapsed": 0}
+        blocked = ""
+        if c.get("left_out"):
+            blocked = c["left_out"]
+        elif pid in blocked_users:
+            blocked = blocked_users[pid]
+        elif nobody and not pid and not c.get("guest") and not c.get("no_auth"):
+            blocked = "the case names no test user, so nobody knows whose login it needs — pass --curl"
+        elif c.get("guest") and be_execute.signed_in(own_env):
+            blocked = ("the case is for a guest, but names no test user and the captured curl carries a login — "
+                       "give it a guest persona with its own curl")
+        elif why := header_map.client_conflict(c, own_env):
+            blocked = why
         elif unmet:
-            r = {"status": "BLOCKED", "elapsed": 0, "detail": "depends on " + ", ".join(
-                f"{d} ({outcome.get(d) or 'not run'})" for d in unmet)}
+            blocked = "depends on " + ", ".join(f"{d} ({outcome.get(d) or 'not run'})" for d in unmet)
+        if blocked:
+            r = {"status": "BLOCKED", "detail": blocked, "elapsed": 0}
         else:
-            r = be_execute.run_case({**c, "identity_checked": pid in checked}, envs.get(pid, env),
+            row = prepared.rows.get(pid) or {}
+            if row.get("account") and users[pid].get("single_use") and c.get("method", "GET") not in ("GET", "HEAD"):
+                # before the request: a run that dies here must not leave a changed user that looks fresh
+                accounts.mark_used(book, row["account"], book.accounts[row["account"]].phones[row["slot"]],
+                                   ctx.run_dir.name, c["extid"])
+            r = be_execute.run_case({**c, "identity_checked": pid in checked}, own_env,
                                     timeout=timeout, curl_path=curl_path)
             if r.get("cleanup_error") and pid:
-                blocked_users[pid] = f"persona {pid}: the cleanup of {c['extid']} failed ({r['cleanup_error']})"
+                # every persona on this login: they are one account, and it is no longer as any of them expects
+                for other in [p for p, u in users.items() if u.get("curl") and u["curl"] == users[pid].get("curl")]:
+                    blocked_users[other] = (f"persona {other}: the cleanup of {c['extid']} failed "
+                                            f"({r['cleanup_error']}), and it runs on that account")
+        r["detail"] = mask_text(r["detail"])
         outcome[c["extid"]] = r["status"]
         finished_at = datetime.now(UTC)  # when the request ended, not when its row reaches the store
         tally[r["status"]] = tally.get(r["status"], 0) + 1
@@ -198,15 +302,27 @@ def _run(stage: Stage, ctx: RunContext) -> str:
                 # The `actual` property is cut at 900 characters; the attachment is the whole body. One
                 # name per case, replaced on a re-run, so the execution holds this run's evidence only.
                 name = f"response-{c['extid']}.json"
-                body = json.dumps(r["payload"], indent=2, sort_keys=True).encode()
+                body = json.dumps(mask(r["payload"]), indent=2, sort_keys=True).encode()
                 if store.attach("execution", execution_id, name, body, replace=True):
                     decisions.record(ctx, stage.name, "response_attached",
-                                     why="full response body kept as evidence beside the execution",
+                                     why="response body kept as evidence beside the execution, personal data masked",
                                      extid=c["extid"], name=name, bytes=len(body))
-    closed = finish_run(store, header.get("run_id", ""))
+                else:
+                    not_uploaded[c["extid"]] = str(getattr(store, "last_error", "") or "the store did not take it")
+                    decisions.record(ctx, stage.name, "response_not_attached",
+                                     why=f"the result is recorded, its evidence is not: {not_uploaded[c['extid']]}",
+                                     extid=c["extid"], name=name)
+    closed, receipt = close_run(store, header.get("run_id", ""))
     write_json(ctx.path(RESULTS_OUT), {**header, "results": results, "tally": tally,
+                                       **({"evidence_not_uploaded": not_uploaded} if not_uploaded else {}),
+                                       **({"store_receipt": receipt} if receipt else {}),
                                        **({"finish_run_error": closed} if closed else {})})
-    return "  ".join(f"{k}={v}" for k, v in sorted(tally.items()))
+    said = "  ".join(f"{k}={v}" for k, v in sorted(tally.items()))
+    if not_uploaded:
+        said += f"  · evidence NOT uploaded for {len(not_uploaded)}: {', '.join(sorted(not_uploaded))}"
+    if left := derived.get("not_confirmed"):
+        said += f"  · selected but not a CONFIRMED {exec_tag} case: {', '.join(left)}"
+    return said
 
 
 def _gate(ctx: RunContext) -> list[str]:

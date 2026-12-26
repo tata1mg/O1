@@ -915,7 +915,7 @@ def test_backend_stages_read_approved_cases_from_qsphere_and_record_results_with
     users.write_text(json.dumps({"P1": {"curl": str(curl)}}))
     ctx = ctx_factory(tmp_path / "run", inputs={"feature": "LABSCART", "personas": str(users), "env": "staging",
                                                 "build": "b1"},
-                      flags=qflags(url, tmp_path / "no-file", **{"testing.attach_responses": True}))
+                      flags=qflags(url, tmp_path / "no-file"))   # evidence is on by default here
     write_json(ctx.path("qa/cases.json"), clean_cases)
     write_json(ctx.path("qa/sources.json"), {"feature": "LABSCART", "sources": []})
     store_cases.STAGE.engine(store_cases.STAGE, ctx)
@@ -943,6 +943,7 @@ def test_backend_stages_read_approved_cases_from_qsphere_and_record_results_with
     data = json.loads(ctx.path("qa/results.json").read_text())
     assert "finish_run_error" not in data and data["run_id"] in fake.executions
     execution = fake.executions[data["run_id"]]
+    assert data["store_receipt"]["results"] == len(data["results"]) and "evidence_not_uploaded" not in data
     assert execution["done"] and execution["args"]["environment"] == "staging"
     posted = results(fake)
     assert set(posted) == {r["extid"] for r in data["results"]}
@@ -950,6 +951,39 @@ def test_backend_stages_read_approved_cases_from_qsphere_and_record_results_with
                                                 "ERROR": "blocked"}[r["status"]] for r in data["results"])
     assert sorted(e["filename"] for e in execution["evidence"]) == sorted(
         f"response-{r['extid']}.json" for r in data["results"])
+
+
+def test_a_run_started_from_a_qsphere_requirement_runs_its_approved_backend_cases(
+        qsphere, ctx_factory, tmp_path, clean_cases, monkeypatch):
+    """Through the pipeline runner, which is what checks a stage's required files: this run uploaded nothing, so it has
+    no qa/store.json, and until 2026-12-25 it stopped there."""
+    import unittest.mock as mock
+
+    from rfc_agent.runner import run_pipeline
+    from workflows.testing import WORKFLOW, be_execute, execute
+
+    url, fake = qsphere
+    monkeypatch.setenv(qmod.TOKEN_ENV, TOKEN)
+    uploaded(url, fake, clean_cases, approve=by_tag(clean_cases, "http"))
+    curl = tmp_path / "curl.txt"
+    curl.write_text("curl 'https://svc.test/anything' -H 'x-client: web'")
+    users = tmp_path / "personas.json"
+    users.write_text(json.dumps({"P1": {"curl": str(curl)}}))
+    run = execute.bootstrap_run(tmp_path, "LABSCART", origin=execute.QSPHERE_DIRECT)
+    ctx = ctx_factory(run, inputs={"feature": "LABSCART", "personas": str(users), "env": "staging", "build": "b1"},
+                      flags=qflags(url, tmp_path / "no-file"))
+    assert not ctx.path("qa/store.json").exists()
+
+    def fake_run(cmd, **kw):
+        class R:
+            stdout = json.dumps({"ok": True}) + "\n__STATUS__200"
+        return R()
+
+    names = ["derive_spec", "execute_be"]
+    with mock.patch.object(be_execute.subprocess, "run", fake_run):
+        run_pipeline([WORKFLOW.stage(n) for n in names], ctx, selected=names)
+    ran = {r["extid"] for r in json.loads(ctx.path("qa/results.json").read_text())["results"]}
+    assert ran and ran == set(results(fake)) <= set(by_tag(clean_cases, "http"))
 
 
 def _png(path: Path) -> Path:
