@@ -1,0 +1,49 @@
+src/workflows/testing/skills/qa-test-case-generator/SKILL.md
+  s_6a8d8d0dd9060a::t_d2e554b0496025 339,370-372,375-379,559-560,566
+  s_6a8d8d0dd9060a::t_a0b4e71558f10f 337-338,340
+src/workflows/testing/store/qsphere.py
+  s_6a8d8d0dd9060a::t_692cd6dcb9955f 10-11,44,173,226,312-325,433,439
+  s_6a8d8d0dd9060a::t_d2e554b0496025 435-437
+tests/testing/test_unattended_cases.py
+  s_6a8d8d0dd9060a::t_00007cd19d9d04 1010-1045
+  s_6a8d8d0dd9060a::t_7fe5840b4d40d4 1046
+tests/testing/test_qsphere_store.py
+  s_6a8d8d0dd9060a::t_00007cd19d9d04 262-263,318-388
+  s_6a8d8d0dd9060a::t_27d166f5e1da54 389-390
+src/workflows/testing/stages/__init__.py
+  s_6a8d8d0dd9060a::t_692cd6dcb9955f 38
+src/workflows/testing/suite_rules.py
+  s_6a8d8d0dd9060a::t_d2e554b0496025 421,427-430
+  s_6a8d8d0dd9060a::t_00007cd19d9d04 420
+  s_6a8d8d0dd9060a::t_692cd6dcb9955f 334,338-348,350-360,365-367,400-419,422-426,431-446,462,514-519,628,1148
+  s_6a8d8d0dd9060a::t_f11f07fa39d8f3 335-337,349,361-364
+src/workflows/testing/stages/review_cases/__init__.py
+  s_6a8d8d0dd9060a::t_692cd6dcb9955f 51,190,236
+src/workflows/testing/stages/store_cases/__init__.py
+  s_6a8d8d0dd9060a::t_692cd6dcb9955f 12-14,21,28-45,61-63,66-70,87-88
+plugins/test-agent/commands/test.md
+  s_6a8d8d0dd9060a::t_00007cd19d9d04 210-211
+src/workflows/testing/status.py
+  s_6a8d8d0dd9060a::t_00007cd19d9d04 407-408
+  s_6a8d8d0dd9060a::t_d2e554b0496025 114
+src/workflows/testing/case_ids.py
+  s_6a8d8d0dd9060a::t_692cd6dcb9955f 1-74
+src/workflows/testing/README.md
+  s_6a8d8d0dd9060a::t_5a3af54b80ff29 380-381
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e78de646dea14f40f6b1477d23a91d3639049c7f",
+  "prompts": {},
+  "sessions": {
+    "s_6a8d8d0dd9060a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "adb478ab-056e-4de7-ba4d-8232461ec687",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Prabhashish S.Wasu <prabhashish.wasu@1mg.com>"
+    }
+  }
+}
