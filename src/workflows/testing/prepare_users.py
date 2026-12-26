@@ -1,4 +1,4 @@
-"""Prepare the test users of a backend run: from an account's number to a persona's curl and ids. No model is involved.
+"""Prepare the test users of a run: from an account's number to a persona's curl and ids. No model is involved.
 
     needs(...)    which personas the selected cases run as, and which of their values the steps and checks really use
     prepare(...)  persona -> account -> a login (a saved one while it works, else one new login) -> its values
@@ -373,10 +373,17 @@ def check(run_dir: Path, env: str, flag, cases: set[str], only: str = "", login:
          "why": r["why"].partition(f"{r['status']}: ")[2]} for p, r in done.rows.items()]}
 
 
-def _http_cases(run_dir: Path) -> tuple[list[dict], str]:
+def _user_cases(run_dir: Path, users: dict[str, dict]) -> tuple[list[dict], str]:
+    """The backend and web cases that run as an account. A web case that tests the login itself never does."""
     from workflows.testing.stages import read_json
+    from workflows.testing.web_users import own_login
 
-    rows = [c for c in read_json(run_dir / "qa" / "cases.json", []) or [] if c.get("execution") == "http"]
+    def web(c: dict) -> bool:
+        text = f"{c.get('precondition') or ''}\n{c.get('steps') or ''}"
+        return c.get("execution") == "ui" and c.get("surface") == "web" and \
+            not own_login(text, users.get(str(c.get("persona") or ""), {}))
+
+    rows = [c for c in read_json(run_dir / "qa" / "cases.json", []) or [] if c.get("execution") == "http" or web(c)]
     return rows, str((read_json(run_dir / "qa" / "sources.json", {}) or {}).get("feature") or "")
 
 
@@ -393,7 +400,8 @@ def _groups(texts: list[str], unserved: dict[str, dict]) -> dict[str, list[str]]
         if not re.fullmatch(r"[a-z][a-z0-9_]*", name) or not listed:
             raise ValueError(f"--group {text!r}: write it as account_name=P2,P9")
         if wrong := [p for p in listed if p not in unserved]:
-            raise ValueError(f"--group {name}: {', '.join(wrong)} has an account already, or no backend case needs it")
+            raise ValueError(f"--group {name}: {', '.join(wrong)} has an account already, or no backend or web case "
+                             "needs it")
         out.setdefault(name, []).extend(listed)
     seen = [p for pids in out.values() for p in pids]
     if twice := sorted({p for p in seen if seen.count(p) > 1}):
@@ -405,15 +413,15 @@ def _groups(texts: list[str], unserved: dict[str, dict]) -> dict[str, list[str]]
 
 
 def init(run_dir: Path, env: str, flag, groups: list[str], origin: str = "", write: bool = False) -> dict:
-    """Give every test user of the suite's backend cases an account to fill in. Holds and returns no number."""
+    """Give every test user of the suite's backend and web cases an account to fill in. Holds and returns no number."""
     from workflows.testing.preflight import environments
 
     if not re.fullmatch(r"[\w-]+", env):
         raise ValueError(f"{env!r} is not an environment's name")
     users = personas.load(run_dir / "qa" / "personas.json")
-    cases, feature = _http_cases(run_dir)
+    cases, feature = _user_cases(run_dir, users)
     if not cases or not feature:
-        raise ValueError(f"{run_dir} has no backend case to add test users for")
+        raise ValueError(f"{run_dir} has no backend or web case to add test users for")
     setting = str(flag("testing.accounts", "auto") or "auto")
     path = accounts.root() / f"{env}.json" if setting in ("auto", "off") else Path(setting).expanduser()
     live = str(flag("testing.production_base_url", "") or "")
@@ -472,7 +480,7 @@ def _init_table(report: dict) -> str:
     new = report.get("added", report.get("would_add"))
     lines = [f"accounts file: {report['file']}", f"suite: {report['feature']}", ""]
     if not new:
-        return "\n".join([*lines, "every test user of the backend cases has an account"])
+        return "\n".join([*lines, "every test user of the backend and web cases has an account"])
     lines += [f"  {n:<32} {', '.join(p)}" for n, p in new.items()]
     return "\n".join([*lines, "", f"added {len(new)} accounts: type their numbers in the file" if report["written"]
                       else f"{len(new)} accounts to add; nothing was written (--write adds them)"])

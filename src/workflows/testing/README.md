@@ -130,13 +130,39 @@ RFC was written against (the RFC run's repo snapshots, `_snap/*`). It writes one
 each citing the `file:line` that renders the element, and each skipped case's reason (a native-app step, a
 placeholder value, a human judgement). `execute_web` runs them with the pinned Playwright in
 `tools/ui-runner` (installed once: `npm ci && npx playwright install chromium` there; each run's
-`qa/ui/node_modules` links to it) against `--base-url`, emulating a phone. Login, one of two ways:
-`--ui-login <file>` (`{"phone", "otp"}` of a test account whose number and OTP stay fixed on the
-environment): `derive_ui` also writes `tests/login.setup.ts`, a Playwright setup step that logs in from
-`UI_LOGIN_PHONE` / `UI_LOGIN_OTP` and saves the session the cases start from, so nothing expires; the values
-reach the Playwright process only, and the login step is not a case, so its trace is never attached to the
-store. A failed login records every case BLOCKED ("not run — the login step failed …"). Or `--ui-auth
-<file>`, a session recorded with `npx playwright codegen --save-storage=<file> <base url>`, which expires.
+`qa/ui/node_modules` links to it) against `--base-url`, emulating a phone.
+
+**Login: every account in one command.** When the environment has an
+[accounts file](#test-users-from-an-accounts-file), `execute web` runs the cases of all its accounts:
+
+```
+python -m workflows.testing.execute web --run-dir R --env mars --build B
+```
+
+The cases are grouped by the account that serves their test user (`web_users.py`). Each account logs in once (a saved
+login is used again while it works), each group runs in its own browser session, and guests run logged out. Everything
+is recorded in one store run. Every selected case ends with a result or a reason: a case whose account has no number,
+cannot log in or is not in the file is BLOCKED with that reason and stops nobody else; one with no test written yet is
+listed in `qa/ui/results.json` under `no_test`. `--ui-account <name>` runs one account's cases only (the rest are in
+`left_out`). A case that names no test user runs as before, with `--ui-login` / `--ui-auth` from config or logged out.
+`execute web --pending` shows who runs as whom, with no request.
+
+- Cases that go through the login themselves (a fresh login, the login overlay, a first login, an account merge) are
+  BLOCKED: starting signed in would change what they test, and neither a test nor an agent is given a number or an OTP.
+- A `single_use` test user takes one number of its account's `phones` per case. It is spent when the case starts.
+- A session is cookies only (read in the mweb source; not yet tried on a real environment). It is kept beside the
+  saved logins, mode 600, never in the run folder. What a run leaves there (traces, reports, page snapshots) has the
+  session and the number taken out; a screenshot shows what the page showed. The profile page shows its user's number.
+- With several accounts each one has its own `report-<n>-<account>.json` and `html-report-<n>-<account>`.
+
+Two overrides give every case one login instead, when passed on the command line. `--ui-login <file>` (`{"phone",
+"otp"}` of a test account whose number and OTP stay fixed on the environment): `derive_ui` also writes
+`tests/login.setup.ts`, a Playwright setup step that logs in from `UI_LOGIN_PHONE` / `UI_LOGIN_OTP` and saves the
+session the cases start from, so nothing expires; the values reach the Playwright process only, and the login step is
+not a case, so its trace is never attached to the store. A failed login records every case BLOCKED ("not run — the
+login step failed …"). `--ui-auth <file>`: a session recorded with `npx playwright codegen --save-storage=<file>
+<base url>`, which expires.
+
 The base URL can come from the environment: `testing.environments` (the names a run may target) and
 `testing.base_url_template` (`https://{env}.1mg.com`) give `--env jupiter` the URL `https://jupiter.1mg.com`;
 `preflight setup-web` stores both, and the login file's path, under `TESTING` in config.json, and preflight
@@ -237,8 +263,11 @@ not work, and writes `qa/agent/<extid>/verdict.json` with a screenshot for every
   `rfc_agent/hooks/guard_browser.py` refuses a navigation off the run's base address; the base address must
   be a named test environment (`testing.agent_hosts`, or `testing.base_url_template` with an environment
   from `testing.environments`; `execute ui-agent --hosts <host>` passes it); and the agent is never given a
-  credential — login is a recorded session (`--ui-auth`), `testing.ui_login` is ignored, and without a
-  session the cases run logged out. Runs on claude-code and on axon (not plain `pi`, which has no MCP): the guard is one script, a Claude Code hook there and run by `rfc-tools.js` on Axon, where the verdict check also runs on each write of the verdict instead of through a shell. The guard cannot see where a click leads, so none of this
+  credential — it starts in a browser signed in as its case's account (the accounts file, grouped as in
+  `execute_web`) or with a recorded session (`--ui-auth`); `testing.ui_login` is ignored, and without either
+  the cases run logged out. Its only shell command is the verdict check, and the test users' folder is closed
+  to its file tools. It sees what the page shows, which can be its test user's own number; what it writes is
+  masked. A failed case of a single-use user is not run a second time. Runs on claude-code and on axon (not plain `pi`, which has no MCP): the guard is one script, a Claude Code hook there and run by `rfc-tools.js` on Axon, where the verdict check also runs on each write of the verdict instead of through a shell. The guard cannot see where a click leads, so none of this
   makes the stage safe to point at production.
 - **Needs.** `npm ci` in `tools/ui-runner`, then one `npx playwright install chromium` there, or
   `testing.agent_browser=chrome`. `tools/ui-runner/package.json` pins `@playwright/mcp` and `@playwright/test`
@@ -401,14 +430,14 @@ sources.
 | `--flow-id` `--attempt-id` `--qsphere-job` | QSphere's ids (see below). Also on `python -m workflows.testing.execute` and `python -m workflows.testing.evaluation`, which pass them on |
 | `--from-cases` | Skip generation: load an existing `cases.json` or `.xlsx` as the suite. It is held to the `generate_cases` gate for shape and `http` grammar, not to the `suite_rules` a generated suite must also meet |
 | `--personas FILE` | `derive_spec`, `execute_be`: a filled copy of the run's `qa/personas.json` (or `testing.personas`). Per test user: `curl` = the path of a captured curl, `ids` = the real values behind `{{P1.name}}` in the steps, `check` = a GET and a Require that show whose session it is. A case whose persona has no curl is BLOCKED, one whose ids are empty is not derived; both say so. Never put a password, OTP, cookie or token in it |
-| (no flag) `~/.config/test-users/<env>.json` | `derive_spec`, `execute_be`: the environment's test users, see [Test users from an accounts file](#test-users-from-an-accounts-file). `testing.accounts` names another file or turns it `off`; `--personas` and `--curl` win over it |
+| (no flag) `~/.config/test-users/<env>.json` | `derive_spec`, `execute_be`, `derive_ui`, `execute_web`, `execute_ui_agent`: the environment's test users, see [Test users from an accounts file](#test-users-from-an-accounts-file). `testing.accounts` names another file or turns it `off`; `--personas` and `--curl` win over it |
 | `--curl` `--env` `--build` `--route-map` | `execute_be` only; `--curl` is the identity of the cases that name no persona (`--env` and `--build` name the run for every executor) |
 | `--base-url` `--ui-login` `--ui-auth` | `execute_web` |
 | `--maestro-report` `--maestro-flows` `--maestro-map` `--maestro-blocked` | `publish_app` |
 
 ### Test users from an accounts file
 
-A backend run logs its own test users in. A person types each number,
+A backend run and a web run (`execute web`, `execute ui-agent`) log their own test users in. A person types each number,
 and the environment's one fixed OTP, into `~/.config/test-users/<env>.json` (mode 600, never in a repository);
 `accounts.py` documents the format. Before
 `derive_spec` and `execute_be` work on the cases, `prepare_users.py`:
@@ -531,7 +560,7 @@ drops `derive_spec` and `execute_be`, since both read from the store. The harnes
 | `testing.timeout_s` | int | `30` | Per-request timeout |
 | `testing.curl` / `.env` / `.build` / `.route_map` | str | `""` | `execute_be` inputs, also settable as CLI inputs. A route map that is not there stops the run |
 | `testing.header_map` | str | `""` | `execute_be` (`--header-map`): what this environment's edge reads for a header the contract names, `{"x-client": {"android": {"x-platform": "android-99.0.0"}}}`. The case's own header still goes out. Without a map, a case for another client than the captured curl's `x-platform` is BLOCKED |
-| `testing.accounts` | str | `"auto"` | The test users a backend run logs in: `auto` = `~/.config/test-users/<env>.json` when it exists, `off`, or a path. Its `route_map` and `header_map` apply when the flags above are empty |
+| `testing.accounts` | str | `"auto"` | The test users a backend or web run logs in: `auto` = `~/.config/test-users/<env>.json` when it exists, `off`, or a path. Its `route_map` and `header_map` apply when the flags above are empty |
 | `testing.attach_responses` | str | `auto` | Attach each case's full JSON response to its execution: `auto` = on for QSphere, off for Kiwi and JSON; `true` / `false`. Phone numbers, emails, people's names, dates of birth, addresses, photos and credentials are masked |
 | `testing.cohort_path` | str | `""` | Dotted response path recorded as the `cohort_observed` execution property. Empty = not recorded |
 | `testing.base_url` | str | `""` | `execute_web`: the web app's origin on the target environment (`--base-url`) |
@@ -540,6 +569,7 @@ drops `derive_spec` and `execute_be`, since both read from the store. The harnes
 | `testing.environments` | str | `""` | Comma-separated environments a run may target; the command offers them |
 | `testing.base_url_template` | str | `""` | `execute_web`: base URL with `{env}`, used when `--base-url` is absent |
 | `testing.ui_headed` | bool | `False` | `execute_web`: a visible, slowed-down browser to watch the suite |
+| `testing.ui_account` | str | `""` | `execute_web`, `execute_ui_agent`: run only this account's cases (`execute --ui-account normal_user`). Empty = every account's |
 | `testing.ui_login` | str | `""` | `execute_web`: JSON `{"phone", "otp"}` of a test account; a login step runs before the cases (`--ui-login`) |
 | `testing.ui_device` | str | `"Pixel 7"` | `execute_web`: device emulated (the web cases are mweb); empty = desktop |
 | `testing.ui_timeout_s` | int | `60` | `execute_web`: per-test timeout |

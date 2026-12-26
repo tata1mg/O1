@@ -124,7 +124,7 @@ def command(kind: str, run_dir: Path, *, env: str = "", build: str = "", headed:
             test_account: bool = False, untagged: str = "", android_mode: str = "", app_variant: str = "",
             devices: str = "", maestro_repo: str = "", device_roles: str = "", allow: str = "",
             include_manual: bool = False, ids: list[str] | None = None,
-            sets: list[str] | None = None) -> list[str]:
+            sets: list[str] | None = None, ui_account: str = "", ui_login: str = "") -> list[str]:
     """The harness command line for one kind, or SystemExit naming what is missing."""
     stages, enable, results = KINDS[kind]
     if kind == "web" and only_existing:
@@ -188,6 +188,10 @@ def command(kind: str, run_dir: Path, *, env: str = "", build: str = "", headed:
             cmd += ["--base-url", base_url]
         if ui_auth:
             cmd += ["--ui-auth", str(Path(ui_auth).expanduser())]
+    if kind == "web" and ui_login:
+        cmd += ["--ui-login", str(Path(ui_login).expanduser())]
+    if kind in ("web", "ui-agent") and ui_account:
+        cmd += ["--set", f"testing.ui_account={ui_account}"]
     if kind == "ui-agent" and hosts:
         cmd += ["--set", f"testing.agent_hosts={hosts}"]
     if kind == "ui-agent" and production:
@@ -233,7 +237,22 @@ def command(kind: str, run_dir: Path, *, env: str = "", build: str = "", headed:
     return cmd
 
 
-def pending(run_dir: Path) -> dict:
+def web_accounts(run_dir: Path, flags, env: str, cases: list, account: str = "") -> dict | None:
+    """Which account each web case runs as and which cannot run, with why; None without an accounts file. No request."""
+    from harness.contracts import EngineFailure
+    from workflows.testing import web_users
+
+    lasts = [_load(run_dir / r) for _, _, r in KINDS.values()]
+    env = env or str(flags.get("testing.env") or "") or \
+        next((str(x["environment"]) for x in lasts if x.get("environment")), "")
+    feature = str(_load(run_dir / "qa" / "sources.json").get("feature") or "")
+    try:
+        return web_users.preview(run_dir, env, flags, feature, cases, account)
+    except EngineFailure as exc:
+        return {"error": str(exc)}
+
+
+def pending(run_dir: Path, env: str = "", account: str = "") -> dict:
     """{tests, skipped, new, error}: web cases with a test, skipped ones, and CONFIRMED ones with neither —
     the choice between running now (`--only-existing`) and writing the new tests first."""
     import socket
@@ -248,14 +267,20 @@ def pending(run_dir: Path) -> dict:
     previous = socket.getdefaulttimeout()
     socket.setdefaulttimeout(KIWI_TIMEOUT_S)
     try:
-        confirmed = [c.extid for c in store_for(resolved_flags(load_config()), run_dir).list_cases(
-            feature, status="CONFIRMED", tags=("exec:ui", "surface:web"))]
+        flags = resolved_flags(load_config())
+        cases = store_for(flags, run_dir).list_cases(feature, status="CONFIRMED", tags=("exec:ui", "surface:web"))
+        confirmed = [c.extid for c in cases]
     except Exception as exc:  # report, never raise: the command turns this into a message
         out["error"] = f"{type(exc).__name__}: {exc}"
         return out
     finally:
         socket.setdefaulttimeout(previous)
-    out["new"] = [e for e in confirmed if e not in tests and e not in skipped]
+    users = web_accounts(run_dir, flags, env, cases, account)
+    # nobody writes a test for a case that cannot run yet
+    waiting = {*(users.get("blocked") or {}), *(users.get("left_out") or {})} if users else set()
+    out["new"] = [e for e in confirmed if e not in tests and e not in skipped and e not in waiting]
+    if users:
+        out["users"] = users
     out["not_confirmed_any_more"] = [e for e in tests if e not in confirmed]
     return out
 
@@ -270,7 +295,8 @@ class _Overrides:
         return self._over[name] if name in self._over else self._flags.get(name, default)
 
 
-def pending_agent(run_dir: Path, untagged: str = "", include_manual: bool = False) -> dict:
+def pending_agent(run_dir: Path, untagged: str = "", include_manual: bool = False, env: str = "",
+                  account: str = "") -> dict:
     """{will_run, no_expected_result, skipped_backend, error} for `ui-agent`: the CONFIRMED web cases the
     agent will take, those of them with no Expected Result (the agent cannot give a verdict on them), and
     the CONFIRMED `exec:http` cases it leaves to the backend executor. Reads the Kiwi plan the run names."""
@@ -309,6 +335,12 @@ def pending_agent(run_dir: Path, untagged: str = "", include_manual: bool = Fals
                 out["needs_allow"][group] = hits
         out["needs_session"] = [c.extid for c in cases if c.extid in out["will_run"] and
                                 ui_agent.case_auth(c) == ui_agent.USER]
+        if users := web_accounts(run_dir, flags, env, cases, account):
+            out["users"] = users
+            plain = (users.get("accounts") or {}).get("no test user named") or []
+            out["needs_session"] = [e for e in out["needs_session"] if e in plain]
+            out["will_run"] = [e for e in out["will_run"] if e not in (users.get("blocked") or {}) and
+                               e not in (users.get("left_out") or {})]
         out["skipped_backend"] = len(store.list_cases(feature, status="CONFIRMED", tags=("exec:http",)))
     except Exception as exc:  # report, never raise: the command turns this into a message
         out["error"] = f"{type(exc).__name__}: {exc}"
@@ -552,8 +584,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--personas", default="", help="backend: the filled copy of qa/personas.json (a curl and the "
                                                    "real ids per test user)")
     ap.add_argument("--base-url", default="", help="web / ui-agent: the web app's origin on the environment")
+    ap.add_argument("--ui-account", default="",
+                    help="web / ui-agent: run only the cases of this account of ~/.config/test-users/<env>.json. "
+                         "Without it every account's cases run, each with its own login")
+    ap.add_argument("--ui-login", default="",
+                    help="web: one test account for every case, from a {\"phone\", \"otp\"} file (not "
+                         "the accounts file)")
     ap.add_argument("--ui-auth", default="",
-                    help="web / ui-agent: a Playwright storage-state file with a logged-in session")
+                    help="web / ui-agent: one recorded session for every case, a Playwright storage-state file (not "
+                         "the accounts file)")
     ap.add_argument("--production", action="store_true",
                     help="ui-agent: the base address is PRODUCTION. With a logged-in session you are asked to "
                          "confirm it is a test account")
@@ -641,14 +680,14 @@ def main(argv: list[str] | None = None) -> int:
         out = {"run_dir": str(run_dir), "kind": args.kind, "platform": args.platform or "auto"}
         kinds = PLATFORMS[args.platform or "auto"] if args.kind == "ui-agent" else ("android",)
         if "ui-agent" in kinds:
-            out |= pending_agent(run_dir, args.untagged, args.include_manual)
+            out |= pending_agent(run_dir, args.untagged, args.include_manual, args.env, args.ui_account)
         if "android" in kinds:
             out["android"] = pending_android(run_dir, args.maestro_repo, args.android_mode, args.untagged,
                                              args.include_manual)
         print(json.dumps(out, indent=2))
         return 0
     if args.pending:
-        print(json.dumps({"run_dir": str(run_dir), **pending(run_dir)}, indent=2))
+        print(json.dumps({"run_dir": str(run_dir), **pending(run_dir, args.env, args.ui_account)}, indent=2))
         return 0
     flags = resolved_flags(cfg)
     test_account = confirm_production(args.production, args.test_account,
@@ -660,7 +699,9 @@ def main(argv: list[str] | None = None) -> int:
     for kind in kinds:
         cmd = command(kind, run_dir, env=args.env, build=args.build, headed=args.headed, cases=args.cases,
                       curl=args.curl, personas=args.personas, flags=flags, only_existing=args.only_existing,
-                      engine=args.engine, base_url=args.base_url, ui_auth=args.ui_auth, hosts=args.hosts,
+                      engine=args.engine, base_url=args.base_url, ui_auth=args.ui_auth, ui_account=args.ui_account,
+                      ui_login=args.ui_login,
+                      hosts=args.hosts,
                       browser=args.browser, read_only=args.read_only,
                       parallel=args.parallel, production=args.production,
                       # the web question is about a recorded browser session; on Android the statement is

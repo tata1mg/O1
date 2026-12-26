@@ -104,6 +104,18 @@ Execute cases for: `$ARGUMENTS`
      at once) and `Write <len(new)> new tests first` (~1–2 min per case, then everything runs). When `tests`
      is empty there is nothing to run yet: say the tests are being written, and go on without asking.
 
+   **Who the browser is.** Same for `web` and `ui-agent`. When `~/.config/test-users/<env>.json` exists the run logs in
+   every account it needs from that file: one command covers all of them, guests run logged out, and everything is one
+   recorded run. Never ask for a separate login file or a recorded session. Pass `--env` to `--pending` too, and read
+   its `users` (nothing is requested):
+   - `accounts` → one line: how many cases run as which account.
+   - `blocked` → say how many cannot run, grouped by reason. `no number is typed for it` → name the accounts and give the
+     file's path; the user types there, never in chat. `it tests the login itself` → a person runs these by hand.
+   - `error` → say it and stop.
+   These cases are recorded BLOCKED with the reason and stop nobody else. "Only as X" / "just the X user" → add
+   `--ui-account <name>`; the others are then left out, say how many. `--ui-login <file>` and `--ui-auth <file>` give
+   every case one login instead: only when the user asks for that.
+
 2a. **`ui-agent`: what will run.** When the kind is `ui-agent`, skip step 2 and run
    `… execute ui-agent --pending [--run-dir R | --feature F [--kiwi-plan ID]]` (it reads Kiwi). Then:
    - `error` set → Kiwi is unreachable, or the plan id does not exist; say so and stop.
@@ -116,7 +128,8 @@ Execute cases for: `$ARGUMENTS`
      and an agent could run them, but `--include-manual` was not given. Ask once: `Include them` (add
      `--include-manual` and re-run `--pending`) or `Leave them for a person`. `manual_included` true → say how
      many of `will_run` are manual. Never add `--include-manual` yourself.
-   - `needs_session` non-empty and no `--ui-auth` → say these cases need a logged-in user (their
+   - `needs_session` non-empty and no `--ui-auth` (with an accounts file: only cases that name no test user) → say these
+     cases need a logged-in user (their
      Precondition, or an `auth:user` tag) and will be BLOCKED with no session started; offer to add
      `--ui-auth`. Guest cases (Precondition says guest / not logged in, or `auth:guest`) run without the
      session even when one is given, so one run covers both.
@@ -127,9 +140,9 @@ Execute cases for: `$ARGUMENTS`
      NeuCoins on a logged-in run also needs `--test-account` (step 3's question). The agent is told to undo
      what it applied. Never add `--allow` yourself.
    - Say once, before the first `ui-agent` run of a session: each case is a model session on every run
-     (cost and time are per case), the agent acts on the environment as a real user, and it logs in only
-     from a recorded session (`testing.ui_auth` / `--ui-auth`), never from a number and OTP — without one the
-     cases run logged out. `--headed` shows the browser and runs the cases one at a time.
+     (cost and time are per case), the agent acts on the environment as a real user, and it starts signed in
+     from the accounts file (or a recorded session, `--ui-auth`) and is never given a number or an OTP — without
+     either the cases run logged out. `--headed` shows the browser and runs the cases one at a time.
    - **Platform.** Run `--pending` with the same `--platform` (default `auto`). It reports the web side as
      above and, for Android, `android.by_flow` (cases that run as their VALIDATED Maestro flow — no model),
      `android.by_agent` (no validated flow: an agent drives the app), `android.not_run` (with why: a gated

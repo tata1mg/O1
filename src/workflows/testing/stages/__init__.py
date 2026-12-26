@@ -44,6 +44,8 @@ DECISIONS: tuple[str, ...] = (
     "prerequisites_listed",      # prerequisites.md rendered: counts per section
     "ui_cases_selected",         # derive_ui: the CONFIRMED web UI cases it was given, and the snapshots
     "ui_case_not_automated",     # derive_ui: a case skipped with a reason (stays in the run for a person)
+    "web_users_grouped",         # derive_ui / execute_web / execute_ui_agent: the cases that share one login
+    "web_case_not_run",          # the same: a web case that cannot run (or is another account's), with the reason
     "ui_evidence_attached",      # execute_web / publish_app: a screenshot, trace or timeline on an execution
     "app_case_unattributed",     # publish_app: a CONFIRMED app case no flow in the report covers
     "ui_agent_cases_selected",   # execute_ui_agent: the cases handed to agents, and those with nothing to judge

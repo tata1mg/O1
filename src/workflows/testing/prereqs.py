@@ -321,7 +321,7 @@ def _persona_sections(personas: dict, setups: dict, cases: list[dict]) -> list[s
 
     L = ["", "## 10. Test users", ""]
     if personas:
-        L += ["Backend cases: type one number per kind of user, and the environment's OTP, into its accounts "
+        L += ["Backend and web cases: type one number per kind of user, and the environment's OTP, into its accounts "
               "file; the run then logs them in and reads their ids itself. Add this suite's users to it with "
               "`python -m workflows.testing.prepare_users init --env <env> --run-dir <run> --write`. Or fill a copy of "
               "`qa/personas.json` (a captured curl and the ids per user) and pass it as `--personas`. "

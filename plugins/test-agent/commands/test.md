@@ -279,7 +279,8 @@ in the SAME Kiwi test run, `<feature> · <env> · <build>`:
      that host → Copy as cURL → save to a file, e.g. `~/.secrets/curls/prestag.txt`).
    - **Web UI:**
      - **Base URL:** the chosen environment's `base_url` from `preflight envs`; ask only when it has none.
-     - **Login:** when preflight's `ui_login` check is ✅, use that file (`--ui-login`) without asking. When
+     - **Login:** when `~/.config/test-users/<env>.json` exists the web run logs every account in from it: ask
+       for no login file and pass no `--ui-login`. Otherwise, when preflight's `ui_login` check is ✅, use that file (`--ui-login`) without asking. When
        it is ⚠️ (none set), ask how the run logs in — `Test account (number + OTP)` (recommended: the run
        logs itself in every time, nothing expires) or `Recorded session`. When it is ❌, relay its fix. **Never
        ask for the number or OTP in chat**: the user writes them to a file themselves; you pass only its path.

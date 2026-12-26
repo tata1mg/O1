@@ -65,15 +65,17 @@ if (process.env.UI_DEVICE && !device) throw new Error(`unknown Playwright device
 // UI_LOGIN=1: tests/login.setup.ts logs in first and writes STORAGE_STATE; the cases depend on it.
 const login = process.env.UI_LOGIN === '1';
 const state = process.env.STORAGE_STATE || undefined;
+const part = process.env.UI_RUN ? `-${process.env.UI_RUN}` : '';
 
 export default defineConfig({
   testDir: './tests',
   timeout: Number(process.env.UI_TIMEOUT_MS || 60000),
   retries: 0,
   workers: 1,
-  outputDir: './artifacts',
-  reporter: [['json', { outputFile: './report.json' }], ['html', { outputFolder: './html-report', open: 'never' }],
-             ['list']],
+  // UI_RUN names one login's part of a run, so the parts keep their own reports and evidence.
+  outputDir: `./artifacts${part}`,
+  reporter: [['json', { outputFile: `./report${part}.json` }],
+             ['html', { outputFolder: `./html-report${part}`, open: 'never' }], ['list']],
   use: {
     ...device,
     baseURL: process.env.BASE_URL,
@@ -183,15 +185,20 @@ def list_titles(ui: Path, login: bool = False) -> tuple[list[str], str]:
 
 
 def run(ui: Path, *, base_url: str, storage_state: str = "", device: str = "", timeout_s: int = 60,
-        wall_s: int = 1800, login: dict | None = None, headed: bool = False) -> tuple[dict | None, str]:
-    """Run every spec. -> (the JSON report, error). A run whose assertions failed still returns its report.
+        wall_s: int = 1800, login: dict | None = None, headed: bool = False, only: list[str] | None = None,
+        part: str = "") -> tuple[dict | None, str]:
+    """Run every spec, or `only` these cases'. -> (the JSON report, error).
+
+    A run whose assertions failed still returns its report. `part` names one login's share of a run: its
+    reports are `report-<part>.json` and `html-report-<part>`.
 
     `login` ({"phone", "otp"}) runs the login step first; its values go to the Playwright process's
     environment and nowhere else. Otherwise `storage_state` is a recorded session to start from.
     """
     prepare(ui)
-    (ui / REPORT).unlink(missing_ok=True)
-    env = {"BASE_URL": base_url, "UI_TIMEOUT_MS": str(timeout_s * 1000), "UI_DEVICE": device,
+    report = ui / (f"report-{part}.json" if part else REPORT)
+    report.unlink(missing_ok=True)
+    env = {"UI_RUN": part, "BASE_URL": base_url, "UI_TIMEOUT_MS": str(timeout_s * 1000), "UI_DEVICE": device,
            "STORAGE_STATE": str(Path(storage_state).expanduser()) if storage_state else "", "UI_LOGIN": "",
            "UI_HEADED": "1" if headed else "", "UI_SLOWMO_MS": "400" if headed else "0"}
     if login:
@@ -200,15 +207,16 @@ def run(ui: Path, *, base_url: str, storage_state: str = "", device: str = "", t
         env.update(UI_LOGIN="1", STORAGE_STATE=str(state), UI_LOGIN_PHONE=str(login["phone"]),
                    UI_LOGIN_OTP=str(login["otp"]))
     try:
-        proc = _playwright(ui, [], env=env, timeout=wall_s)
+        specs = [rf"{TESTS_DIR}/{re.escape(spec_name(e))}$" for e in only or []]
+        proc = _playwright(ui, specs, env=env, timeout=wall_s)
     except subprocess.TimeoutExpired:
         return None, f"the Playwright run exceeded {wall_s}s"
-    if not (ui / REPORT).is_file():
+    if not report.is_file():
         return None, (proc.stderr or proc.stdout).strip()[-1500:] or f"playwright exited {proc.returncode}"
     try:
-        return json.loads((ui / REPORT).read_text()), ""
+        return json.loads(report.read_text()), ""
     except ValueError as exc:
-        return None, f"{REPORT} is not JSON: {exc}"
+        return None, f"{report.name} is not JSON: {exc}"
 
 
 def classify(status: str, message: str) -> str:

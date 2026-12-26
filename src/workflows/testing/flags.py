@@ -143,7 +143,8 @@ NAMES = (
                             "user."),
     _f("accounts", str, "auto",
        "The environment's test users (account -> number, personas it serves; one OTP). A backend run logs in from it "
-       "and fills each persona's curl and ids: `auto` = ~/.config/test-users/<env>.json when it exists, `off`, or a "
+       "and fills each persona's curl and ids, a web run gives each case its account's browser session: "
+       "`auto` = ~/.config/test-users/<env>.json when it exists, `off`, or a "
        "path. What --personas gives wins over it. Mode 600, outside every repository; never put its values here."),
     _f("env", str, "", "Environment name recorded on the run and on every execution property."),
     _f("build", str, "", "Build identifier recorded on the run."),
@@ -186,6 +187,9 @@ NAMES = (
        "execute_web: a JSON file {\"phone\", \"otp\"} for a test account whose number and OTP stay fixed "
        "on the environment (--ui-login). derive_ui writes a login step that runs before every test run, so "
        "no session expires; the values reach the Playwright process's environment and nothing else."),
+    _f("ui_account", str, "",
+       "execute_web / execute_ui_agent: run only the cases of this account of the environment's accounts file "
+       "(testing.accounts). Empty = every account's cases, each with its own login."),
     _f("ui_device", str, "Pixel 7",
        "execute_web: the Playwright device to emulate. Default a phone, because the web cases are mweb; "
        "empty = a desktop browser."),
