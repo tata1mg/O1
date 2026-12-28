@@ -1,0 +1,38 @@
+src/workflows/testing/ui_web.py
+  s_3752b2ac080a30::t_623dc37b83cb96 109-110
+  s_3752b2ac080a30::t_0a70992414098e 48-49,103-106,108,111-114,156,159,428-497,519
+  s_3752b2ac080a30::t_cb1000715215ee 107
+tests/testing/test_api_calls.py
+  s_3752b2ac080a30::t_e6ac42c84774c8 1-61,64-109,112-141,144-168,171-175,177-189,191-193,196-206
+  s_3752b2ac080a30::t_623dc37b83cb96 62-63,110-111,142-143,169-170
+  s_3752b2ac080a30::t_d9f39e3ccec9ba 176,190,194-195
+src/workflows/testing/stages/derive_ui/__init__.py
+  s_3752b2ac080a30::t_0a70992414098e 194-202
+tools/ui-runner/api-calls.ts
+  s_3752b2ac080a30::t_0a70992414098e 13
+  s_3752b2ac080a30::t_899bd25f018a14 1-12,14-148
+src/workflows/testing/README.md
+  s_3752b2ac080a30::t_0a70992414098e 53
+src/workflows/testing/skills/qa-ui-playwright/SKILL.md
+  s_3752b2ac080a30::t_0a70992414098e 52-71
+tests/testing/test_ui_executors.py
+  s_3752b2ac080a30::t_000ae23580628e 98,648-663
+tests/testing/test_web_users.py
+  s_3752b2ac080a30::t_af9b4a94b6c469 310-322
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "dfdb4e32e96291489b2e8d1cbc43449a87d6f0ff",
+  "prompts": {},
+  "sessions": {
+    "s_3752b2ac080a30": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b05f4722-c264-40dc-abc5-a8b94eff5562",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Prabhashish S.Wasu <prabhashish.wasu@1mg.com>"
+    }
+  }
+}
