@@ -45,6 +45,8 @@ SETTINGS = "settings.json"
 REPORT = "report.json"
 #: Playwright's HTML report of the last run: `npx playwright show-report <qa/ui>/html-report` (traces inside).
 HTML_REPORT = "html-report"
+#: The helper specs match and count API calls with (tools/ui-runner), copied beside every run's specs.
+API_CALLS = "api-calls.ts"
 LOGIN_SPEC = "login.setup.ts"
 LOGIN_TITLE = "login"
 #: The environment variables the login step reads; no other spec may touch them.
@@ -98,6 +100,18 @@ RE_TEST_TITLE = re.compile(r"""\btest\(\s*(['"`])(?P<title>[^'"`]+)\1""")
 RE_ABSOLUTE_URL = re.compile(r"""['"`]https?://""")
 RE_SECRET_LITERAL = re.compile(
     r"""(password|passwd|secret|api[_-]?key|token|authorization|cookie)\s*[:=]\s*['"`][^'"`]{4,}""", re.I)
+#: Counting or matching the page's API calls without the helper (`call_problems`).
+RE_REQUEST_EVENT = re.compile(
+    r"""\.(?:on|once|addListener|waitForEvent)\(\s*['"`](?:request|requestfinished|requestfailed|response)['"`]""")
+RE_WAIT_FOR_CALL = re.compile(r"\.(waitForRequest|waitForResponse)\(")
+_API_PATH = r"""(?:\bapi\\?/|\\?/v\d+\\?/)"""
+RE_LOOSE_MATCH = re.compile(
+    r"""\.(?:includes|indexOf|startsWith|endsWith|search|match)\(\s*(?:(['"`])[^'"`\n]*?"""
+    + _API_PATH + r"""[^'"`\n]*\1"""
+    r"""|/(?:\\.|[^/\\\n])*?""" + _API_PATH + r""")"""
+    r"""|/(?:\\.|[^/\\\n])*?""" + _API_PATH + r"""(?:\\.|[^/\\\n])*/[a-z]*\.(?:test|exec)\(""")
+RE_ROUTE_COUNT = re.compile(r"\+\+|\+=\s*1\b|\.push\([^)]*(?:\burl\b|\breq(?:uest)?\b|\broute\b)")
+RE_HELPER_IMPORT = re.compile(r"""import\s*\{(?P<names>[^}]*)\}\s*from\s*['"]\.\./api-calls['"]""")
 RE_BLOCKED = re.compile(r"net::ERR_|page\.goto: Timeout|NS_ERROR_|ERR_NAME_NOT_RESOLVED|"
                         r"Navigation failed|status of 5\d\d", re.I)
 
@@ -139,9 +153,10 @@ def browser_problem() -> str:
 
 
 def prepare(ui: Path) -> None:
-    """Write the config and link the runner's node_modules into a run's qa/ui."""
+    """Write the config and the API-call helper, and link the runner's node_modules, into a run's qa/ui."""
     (ui / TESTS_DIR).mkdir(parents=True, exist_ok=True)
     (ui / "playwright.config.mjs").write_text(CONFIG, encoding="utf-8")
+    (ui / API_CALLS).write_bytes((RUNNER_DIR / API_CALLS).read_bytes())
     link = ui / "node_modules"
     target = RUNNER_DIR / "node_modules"
     if link.is_symlink() and Path(os.readlink(link)) != target:
@@ -410,6 +425,76 @@ def validate(plan: dict, cases: list[dict], ui: Path, titles: list[str] | None, 
     return out
 
 
+def _scan(text: str, start: int = 0, until_close: bool = False) -> tuple[str, int]:
+    """TypeScript from `start` with its comments blanked. -> (text, end). With `until_close`, up to the `)` that
+    closes the call `start` is inside. Strings and regular expressions are stepped over, so a bracket or `//`
+    in one counts for nothing."""
+    out, i, depth, last = [], start, 1, ""
+    while i < len(text):
+        ch, two = text[i], text[i:i + 2]
+        if two in ("//", "/*"):
+            end = text.find("\n" if two == "//" else "*/", i + 2)
+            i = len(text) if end < 0 else end + (0 if two == "//" else 2)
+            out.append(" ")
+            continue
+        if ch in "'\"`" or (ch == "/" and (not last or last in "(,=:[!&|?{};>")):
+            end, in_class = i + 1, False
+            while end < len(text) and (text[end] != ch or in_class) and not (text[end] == "\n" and ch != "`"):
+                if ch == "/" and text[end] in "[]":
+                    in_class = text[end] == "["
+                end += 2 if text[end] == "\\" else 1
+            out.append(text[i:end + 1])
+            i, last = end + 1, ch
+            continue
+        depth += (ch == "(") - (ch == ")")
+        if until_close and not depth:
+            return "".join(out), i
+        out.append(ch)
+        last = last if ch.isspace() else ch
+        i += 1
+    return "".join(out), len(text)
+
+
+def call_problems(spec: str) -> list[str]:
+    """Why a spec's handling of the page's API calls cannot be trusted; [] when it can.
+
+    `url.includes('/api/v1/x')` is also true of `/api/v1/x/other`, so a count made that way fails, or passes, for
+    a call the case never named. Specs match and count with the helper (tools/ui-runner/api-calls.ts). What a
+    `page.route` mock answers is its own business (`mocks` declares it), but it may not be used to count."""
+    code, _ = _scan(spec)
+    out, rest, at = [], [], 0
+    for m in re.finditer(r"\.route\(", code):
+        if m.start() < at:
+            continue
+        mock, end = _scan(code, m.end(), until_close=True)
+        if RE_ROUTE_COUNT.search(mock):
+            out.append("counts requests inside `page.route`: count with `watchApi(page)` from '../api-calls'")
+        rest.append(code[at:m.end()])
+        at = end
+    code = "".join([*rest, code[at:]])
+    if RE_REQUEST_EVENT.search(code) or "getEntriesByType(" in code or "getEntriesByName(" in code:
+        out.append("listens to the page's requests itself: count with `const calls = watchApi(page)` from "
+                   "'../api-calls', then `calls.expectCount('GET /api/…', n)` or `calls.expectNever('/api/…')`")
+    loose = bool(RE_LOOSE_MATCH.search(code))
+    for m in RE_WAIT_FOR_CALL.finditer(code):
+        if "isCall(" not in _scan(code, m.end(), until_close=True)[0]:
+            loose = True
+    if loose:
+        out.append("matches an API address loosely, which also matches longer addresses: use "
+                   "`isCall('GET /api/…')` from '../api-calls' in `waitForRequest` / `waitForResponse`, and "
+                   "`watchApi(page)` to count")
+    imported = {n.split(" as ")[0].strip() for m in RE_HELPER_IMPORT.finditer(code) for n in m["names"].split(",")}
+    out += [f"uses `{name}` without `import {{ {name} }} from '../api-calls'`"
+            for name in ("watchApi", "isCall") if re.search(rf"\b{name}\(", code) and name not in imported]
+    watch, opens = re.search(r"\bwatchApi\(", code), re.search(r"\.goto\(", code)
+    if watch and opens and opens.start() < watch.start():
+        out.append("`watchApi(page)` comes after `page.goto`: calls made while the page opens would be missed")
+    if re.search(r"\.(?:expectCount|expectNever)\(", code) and not re.search(r"await\s+\w+\.loaded\(", code):
+        out.append("judges API calls without `await calls.loaded(<an element only the loaded page shows>)`: a page "
+                   "that never loaded makes no calls")
+    return out
+
+
 def _check_test(row: dict, ui: Path, roots: list[Path]) -> list[str]:
     extid = row.get("extid") or "<no extid>"
     spec = ui / TESTS_DIR / spec_name(extid)
@@ -431,6 +516,7 @@ def _check_test(row: dict, ui: Path, roots: list[Path]) -> list[str]:
     if "waitForTimeout(" in text:
         out.append(f"{extid}: `waitForTimeout` is a fixed sleep — wait on the element with a web-first "
                    f"assertion (`await expect(locator).toBeVisible()`)")
+    out += [f"{extid}: {why}" for why in call_problems(text)]
     if "page.route(" in text and not row.get("mocks"):
         out.append(f"{extid}: the spec mocks the network (`page.route`) but `mocks` in plan.json does not "
                    f"declare it — list each mocked URL and the precondition it stands in for")

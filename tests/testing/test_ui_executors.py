@@ -95,6 +95,7 @@ def test_a_good_plan_passes(tmp_path):
     (lambda p, t: t.update({WEB: spec_text(WEB, "  await page.waitForTimeout(500);\n")}), "fixed sleep"),
     (lambda p, t: t.update({WEB: spec_text(WEB, "  await page.route('**/x', r => r.fulfill({}));\n")}),
      "mocks the network"),
+    (lambda p, t: t.update({WEB: spec_text(WEB, "  page.on('request', (r) => n.push(r.url()));\n")}), "watchApi(page)"),
     (lambda p, t: t.update({WEB: spec_text(WEB) + spec_text("TC-OTHER-1").split("\n", 2)[2]}),
      "exactly one test"),
 ])
@@ -642,6 +643,22 @@ def test_derive_ui_only_new_keeps_existing_tests_and_asks_for_the_rest(ui_ctx, m
     prompt = engine.requests[0].prompt
     assert prompt.startswith("Add Playwright tests for 1 newly CONFIRMED web UI case(s)") and WEB2 in prompt
     assert (ui / ui_web.TESTS_DIR / ui_web.spec_name(WEB)).is_file()            # kept, not moved aside
+
+
+def test_derive_ui_only_new_rewrites_a_test_that_counts_calls_its_own_way(ui_ctx, monkeypatch):
+    monkeypatch.setattr(ui_web, "runner_problem", lambda: "")
+    monkeypatch.setattr(ui_web, "browser_problem", lambda: "")
+    ui = ui_ctx.path(ui_web.UI_DIR)
+    loose = "  page.on('request', (r) => { if (r.url().includes('/api/v1/talk')) n++; });\n"
+    write_specs(ui, {"tests": [{"extid": WEB}, {"extid": WEB2}]}, {WEB: spec_text(WEB, loose)})
+    write_json(ui / ui_web.PLAN, {"tests": [{"extid": WEB, "locators": []}, {"extid": WEB2, "locators": []}],
+                                  "skipped": []})
+    ui_ctx.flags._v["testing.ui_only_new"] = True
+    ui_ctx.engine = engine = SpecEngine()
+    derive_ui.STAGE.engine(derive_ui.STAGE, ui_ctx)
+    first = engine.requests[0].prompt.splitlines()[0]
+    assert WEB in first and WEB2 not in first
+    assert (ui / ui_web.API_CALLS).is_file()
 
 
 def test_derive_ui_only_new_with_nothing_new_calls_no_model(ui_ctx, monkeypatch):

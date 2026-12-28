@@ -191,7 +191,15 @@ def _engine(stage: Stage, ctx: RunContext):
     previous = read_json(ctx.path(PLAN_OUT), None)
     if bool(ctx.flag("testing.ui_only_new", False)) and isinstance(previous, dict):
         confirmed = {c["extid"] for c in cases}
-        kept = {sec: [r for r in previous.get(sec) or [] if isinstance(r, dict) and r.get("extid") in confirmed]
+        # A test written before the rule on API calls, and breaking it, can fail for a call its case never named:
+        # it is written again.
+        stale = {e for e in confirmed if (spec := ui / ui_web.TESTS_DIR / ui_web.spec_name(e)).is_file()
+                 and ui_web.call_problems(spec.read_text(encoding="utf-8", errors="replace"))}
+        for e in sorted(stale):
+            decisions.record(ctx, stage.name, "ui_test_rewritten", extid=e,
+                             why="its test counts or matches API calls without the shared helper")
+        kept = {sec: [r for r in previous.get(sec) or [] if isinstance(r, dict) and r.get("extid") in confirmed
+                      and not (sec == "tests" and r["extid"] in stale)]
                 for sec in ("tests", "skipped")}
         done = {r["extid"] for sec in kept.values() for r in sec}
         new = [e for e in new if e not in done]

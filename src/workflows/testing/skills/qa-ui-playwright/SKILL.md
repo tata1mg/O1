@@ -49,6 +49,26 @@ locators you found in the application's source, so the test fails only when the 
    the test run for a person to execute; a wrong test is worse than none.
 8. **The browser is a phone.** The run emulates a mobile device for mweb; do not set a viewport.
 
+9. **API calls are matched and counted with the helper, never by hand.** `url.includes('/api/v2/orders')` also
+   matches `/api/v2/orders/summary`, so the test fails for a call the case never named. The run puts
+   `api-calls.ts` beside `tests/`. It matches the whole path (a site prefix and the query string do not matter,
+   `:id` is any one segment) and leaves out the service worker's copies:
+
+   ```ts
+   import { watchApi } from '../api-calls';
+   // in the test:
+   const calls = watchApi(page);                       // before page.goto
+   await page.goto('/orders');
+   await calls.loaded(page.getByRole('heading', { name: 'Your orders' }), 'GET /api/v2/orders');
+   await calls.expectCount('GET /api/v2/orders', 1);   // "exactly one request"
+   await calls.expectNever('/api/v1/orders/:id/legacy');  // "no request"
+   ```
+
+   `loaded` takes an element only the loaded page shows, or "never called" passes on a broken page. Its second
+   argument is a call the page always makes on opening: give it when the server sends the page already filled
+   in. For calls an action makes: `calls.reset()`, the action, then `loaded` again. To wait for one call:
+   `page.waitForResponse(isCall('POST /api/v2/orders'))`. Name the method when the case does.
+
 ## Harness output contract
 
 Write the spec files under `qa/ui/tests/`, and `qa/ui/plan.json` — this object, nothing else in the file:

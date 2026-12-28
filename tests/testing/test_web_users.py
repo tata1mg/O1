@@ -307,6 +307,19 @@ def test_the_real_browser_opens_signed_in_as_each_account(web_ctx, site):
         assert kept.count(secret) == 0, secret
 
 
+@pytest.mark.skipif(bool(ui_web.runner_problem() or ui_web.browser_problem()), reason="Playwright not installed")
+def test_every_accounts_browser_has_the_api_call_helper(web_ctx, site):
+    """Written before the helper existed for this run folder: the run itself must bring it, for each part."""
+    body = ("  const calls = watchApi(page);\n  await page.goto('/me');\n"
+            "  await calls.loaded(page.locator('body'));\n  await calls.expectNever('/api/v1/old');\n")
+    ui = with_tests(web_ctx, [HOME1, FAM, GUEST], body)
+    for spec in (ui / ui_web.TESTS_DIR).glob("*.spec.ts"):
+        spec.write_text("import { watchApi } from '../api-calls';\n" + spec.read_text())
+    assert not (ui / ui_web.API_CALLS).exists()
+    got = rows(run_web(web_ctx))
+    assert {e: got[e]["status"] for e in (HOME1, FAM, GUEST)} == dict.fromkeys((HOME1, FAM, GUEST), "PASS")
+
+
 # ---- the agent-driven run ------------------------------------------------------------------------------------------
 def state_of(req):
     args = req.containment.mcp_servers[ui_agent.SERVER]["args"]
