@@ -259,7 +259,8 @@ def test_a_case_maps_the_way_qspheres_own_import_maps_it():
             "type": "Negative", "requirement": "REQ-2"}
     row = qmod.imported_case(case, "test-agent", ("source:prd", "jira:CWB-1"))
     assert set(row) <= IMPORTED_CASE_FIELDS
-    assert row == {"external_id": "TC-LABSCART-CART-NEG-02", "title": "An empty cart says so", "priority": "high",
+    assert row == {"external_id": "TC-LABSCART-CART-NEG-02", "title": "[TC-LABSCART-CART-NEG-02] An empty cart says so",
+                   "priority": "high",
                    "category": "negative", "platform": "web", "preconditions": ["Signed in; cart empty"],
                    "steps": ["Open the cart.", "Read the message.", "Done"], "test_data": [],
                    "expected_result": "The cart says it is empty.",
@@ -312,6 +313,79 @@ def test_a_second_upload_updates_drafts_and_keeps_reviewed_cases(qsphere, clean_
     summary = s.upsert_cases("LABSCART", clean_cases)
     assert (summary["created"], summary["updated"], summary["protected"]) == (0, len(clean_cases) - 1, 1)
     assert sum(summary[k] for k in ("created", "updated", "unchanged", "protected")) == summary["total"]
+
+
+def test_the_id_is_in_the_title_in_qsphere_only():
+    case = {"id": "TC-F-M-FUNC-01", "title": "Add to cart", "steps": "1. Open the cart"}
+    row = qmod.imported_case(case, "test-agent")
+    assert row["title"] == "[TC-F-M-FUNC-01] Add to cart"
+    assert qmod.case_from_qsphere(row).summary == "Add to cart"
+    assert qmod.imported_case({**case, "title": row["title"]}, "test-agent")["title"] == row["title"]   # once
+    assert qmod.case_from_qsphere({**row, "title": "Add to cart"}).summary == "Add to cart"     # uploaded before
+
+
+def _stored_run(url, ctx_factory, run, cases, feature="LABSCART"):
+    ctx = ctx_factory(run, inputs={"feature": feature}, flags=qflags(url, run / "no-file"))
+    write_json(ctx.path("qa/cases.json"), cases)
+    write_json(ctx.path("qa/scenarios.json"), [{"id": c["scenario_id"]} for c in cases])
+    write_json(ctx.path("qa/sources.json"), {"feature": feature, "sources": []})
+    return ctx
+
+
+def test_a_case_with_the_id_of_another_case_gets_a_free_one(qsphere, ctx_factory, tmp_path, clean_cases, monkeypatch):
+    """The profile suite shared 26 ids with approved cases that test something else (2026-12-25)."""
+    from workflows.testing.stages import review_cases
+    from workflows.testing.suite_review import snapshot
+
+    url, fake = qsphere
+    monkeypatch.setenv(qmod.TOKEN_ENV, TOKEN)
+    uploaded(url, fake, clean_cases, approve=[c["id"] for c in clean_cases])
+    taken, kept = clean_cases[0]["id"], clean_cases[1]["id"]
+    new = [{**c} for c in clean_cases]
+    new[0].update(title="Something else", steps="1. Send GET /other\n2. Assert status == 200")
+    new[1].update(depends_on=[taken], qa_comment=f"after {taken}")
+    ctx = _stored_run(url, ctx_factory, tmp_path / "run", new, feature="LABSCART-V2")
+    write_json(ctx.path(review_cases.DONE), {"suite": review_cases.digest(snapshot(ctx.path("qa"))),
+                                             "review": {"changed_cases": [taken]}})
+    store_cases.STAGE.engine(store_cases.STAGE, ctx)
+    assert store_cases.STAGE.gate(ctx) == []
+    summary = json.loads(ctx.path("qa/store.json").read_text())
+    assert list(summary["renumbered"]) == [taken] and summary["created"] == 1
+    free = summary["renumbered"][taken]
+    cases = json.loads(ctx.path("qa/cases.json").read_text())
+    assert (cases[0]["id"], cases[0]["scenario_id"]) == (free, "TS" + free[2:]) and cases[1]["id"] == kept
+    assert cases[1]["depends_on"] == [free] and cases[1]["qa_comment"] == f"after {free}"
+    assert json.loads(ctx.path("qa/scenarios.json").read_text())[0]["id"] == "TS" + free[2:]
+    assert fake.cases[(SERVICE, "test-agent", taken)]["case"]["title"].endswith(clean_cases[0]["title"])
+    done = json.loads(ctx.path(review_cases.DONE).read_text())
+    assert done["suite"] == review_cases.digest(snapshot(ctx.path("qa")))      # no second paid review on resume
+    assert done["review"]["changed_cases"] == [free]
+    store_cases.STAGE.engine(store_cases.STAGE, ctx)                            # uploading again changes no id
+    assert "renumbered" not in json.loads(ctx.path("qa/store.json").read_text())
+    assert json.loads(ctx.path("qa/cases.json").read_text()) == cases
+
+
+def test_a_draft_of_the_same_feature_is_updated_in_place(qsphere, clean_cases):
+    url, fake = qsphere
+    uploaded(url, fake, clean_cases)
+    assert store(url).used_ids("LABSCART") == {}
+    assert set(store(url).used_ids("OTHER")) == {c["id"] for c in clean_cases}
+    fake.cases[(SERVICE, "test-agent", clean_cases[0]["id"])]["review_status"] = "rejected"
+    assert set(store(url).used_ids("LABSCART")) == {clean_cases[0]["id"]}
+
+
+def test_new_ids_do_not_collide_or_change_twice():
+    from workflows.testing import case_ids
+
+    cases = [{"id": f"TC-F-M-FUNC-0{n}", "title": f"new {n}", "steps": f"s{n}"} for n in (1, 2)]
+    other = [{"title": "old", "steps": "x"}]
+    ids = case_ids.clashes(cases, {"TC-F-M-FUNC-01": other, "TC-F-M-FUNC-02": other, "TC-F-M-FUNC-07": other})
+    assert ids == {"TC-F-M-FUNC-01": "TC-F-M-FUNC-08", "TC-F-M-FUNC-02": "TC-F-M-FUNC-09"}
+    chain = {"TC-F-M-FUNC-01": "TC-F-M-FUNC-02", "TC-F-M-FUNC-02": "TC-F-M-FUNC-03"}
+    assert case_ids.rename("TC-F-M-FUNC-01, TS-F-M-FUNC-02. TC-F-M-FUNC-011 TC-F-M-FUNC-01-X", chain) == \
+        "TC-F-M-FUNC-02, TS-F-M-FUNC-03. TC-F-M-FUNC-011 TC-F-M-FUNC-01-X"
+    reworded = [{"title": "[TC-F-M-FUNC-01] a person's words", "steps": "s1"}]
+    assert case_ids.clashes(cases[:1], {"TC-F-M-FUNC-01": reworded}) == {}
 
 
 def test_store_cases_writes_a_summary_its_gate_accepts(qsphere, ctx_factory, tmp_path, clean_cases, monkeypatch):
@@ -837,9 +911,11 @@ def test_backend_stages_read_approved_cases_from_qsphere_and_record_results_with
     monkeypatch.setenv(qmod.TOKEN_ENV, TOKEN)
     curl = tmp_path / "curl.txt"
     curl.write_text("curl 'https://svc.test/anything' -H 'x-client: web'")
-    ctx = ctx_factory(tmp_path / "run", inputs={"feature": "LABSCART", "curl": str(curl), "env": "staging",
+    users = tmp_path / "personas.json"
+    users.write_text(json.dumps({"P1": {"curl": str(curl)}}))
+    ctx = ctx_factory(tmp_path / "run", inputs={"feature": "LABSCART", "personas": str(users), "env": "staging",
                                                 "build": "b1"},
-                      flags=qflags(url, tmp_path / "no-file", **{"testing.attach_responses": True}))
+                      flags=qflags(url, tmp_path / "no-file"))   # evidence is on by default here
     write_json(ctx.path("qa/cases.json"), clean_cases)
     write_json(ctx.path("qa/sources.json"), {"feature": "LABSCART", "sources": []})
     store_cases.STAGE.engine(store_cases.STAGE, ctx)
@@ -867,6 +943,7 @@ def test_backend_stages_read_approved_cases_from_qsphere_and_record_results_with
     data = json.loads(ctx.path("qa/results.json").read_text())
     assert "finish_run_error" not in data and data["run_id"] in fake.executions
     execution = fake.executions[data["run_id"]]
+    assert data["store_receipt"]["results"] == len(data["results"]) and "evidence_not_uploaded" not in data
     assert execution["done"] and execution["args"]["environment"] == "staging"
     posted = results(fake)
     assert set(posted) == {r["extid"] for r in data["results"]}
@@ -874,6 +951,39 @@ def test_backend_stages_read_approved_cases_from_qsphere_and_record_results_with
                                                 "ERROR": "blocked"}[r["status"]] for r in data["results"])
     assert sorted(e["filename"] for e in execution["evidence"]) == sorted(
         f"response-{r['extid']}.json" for r in data["results"])
+
+
+def test_a_run_started_from_a_qsphere_requirement_runs_its_approved_backend_cases(
+        qsphere, ctx_factory, tmp_path, clean_cases, monkeypatch):
+    """Through the pipeline runner, which is what checks a stage's required files: this run uploaded nothing, so it has
+    no qa/store.json, and until 2026-12-25 it stopped there."""
+    import unittest.mock as mock
+
+    from rfc_agent.runner import run_pipeline
+    from workflows.testing import WORKFLOW, be_execute, execute
+
+    url, fake = qsphere
+    monkeypatch.setenv(qmod.TOKEN_ENV, TOKEN)
+    uploaded(url, fake, clean_cases, approve=by_tag(clean_cases, "http"))
+    curl = tmp_path / "curl.txt"
+    curl.write_text("curl 'https://svc.test/anything' -H 'x-client: web'")
+    users = tmp_path / "personas.json"
+    users.write_text(json.dumps({"P1": {"curl": str(curl)}}))
+    run = execute.bootstrap_run(tmp_path, "LABSCART", origin=execute.QSPHERE_DIRECT)
+    ctx = ctx_factory(run, inputs={"feature": "LABSCART", "personas": str(users), "env": "staging", "build": "b1"},
+                      flags=qflags(url, tmp_path / "no-file"))
+    assert not ctx.path("qa/store.json").exists()
+
+    def fake_run(cmd, **kw):
+        class R:
+            stdout = json.dumps({"ok": True}) + "\n__STATUS__200"
+        return R()
+
+    names = ["derive_spec", "execute_be"]
+    with mock.patch.object(be_execute.subprocess, "run", fake_run):
+        run_pipeline([WORKFLOW.stage(n) for n in names], ctx, selected=names)
+    ran = {r["extid"] for r in json.loads(ctx.path("qa/results.json").read_text())["results"]}
+    assert ran and ran == set(results(fake)) <= set(by_tag(clean_cases, "http"))
 
 
 def _png(path: Path) -> Path:

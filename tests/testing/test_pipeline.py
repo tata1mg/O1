@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from conftest import PERSONAS
 
 from harness.contracts import GateFailure
 from harness.engines import EngineResult
@@ -71,6 +72,7 @@ def recipes(clean_cases, clean_scenarios):
         (run_dir / "qa").mkdir(parents=True, exist_ok=True)
         (run_dir / "qa" / "cases.json").write_text(json.dumps(clean_cases))
         (run_dir / "qa" / "scenarios.json").write_text(json.dumps(clean_scenarios))
+        (run_dir / "qa" / "personas.json").write_text(json.dumps(PERSONAS))
 
     def evaluate(run_dir):
         (run_dir / "qa" / "eval.json").write_text(
@@ -79,7 +81,11 @@ def recipes(clean_cases, clean_scenarios):
     def prerequisites(run_dir):
         (run_dir / "qa" / "prerequisites.json").write_text(json.dumps(prereq_doc(run_dir)))
 
-    return {"generate_cases": generate, "evaluate": evaluate, "prerequisites": prerequisites}
+    def review(run_dir):
+        (run_dir / "qa/review/round1.review.json").write_text(json.dumps({"findings": []}))
+
+    return {"generate_cases": generate, "review_cases.review1": review, "evaluate": evaluate,
+            "prerequisites": prerequisites}
 
 
 def prereq_doc(run_dir):
@@ -259,6 +265,7 @@ def test_a_broken_suite_fails_the_generate_gate_after_its_retry(pipeline_ctx, sa
         (run_dir / "qa").mkdir(parents=True, exist_ok=True)
         (run_dir / "qa" / "cases.json").write_text(json.dumps(sample_cases))
         (run_dir / "qa" / "scenarios.json").write_text(json.dumps(sample_scenarios))
+        (run_dir / "qa" / "personas.json").write_text(json.dumps(PERSONAS))
 
     engine.recipes["generate_cases"] = bad_generate
     with pytest.raises(GateFailure):
@@ -283,6 +290,7 @@ def test_the_gate_failures_reach_the_next_attempt_as_guidance(pipeline_ctx, samp
             (run_dir / "qa").mkdir(parents=True, exist_ok=True)
             (run_dir / "qa" / "cases.json").write_text(json.dumps(sample_cases))
             (run_dir / "qa" / "scenarios.json").write_text(json.dumps(sample_scenarios))
+            (run_dir / "qa" / "personas.json").write_text(json.dumps(PERSONAS))
         else:
             recipes_good(run_dir)
 
@@ -320,6 +328,7 @@ def test_an_evaluator_disagreeing_with_the_mechanical_presence_check_fails_the_g
         (run_dir / "qa").mkdir(parents=True, exist_ok=True)
         (run_dir / "qa" / "cases.json").write_text(json.dumps(sample_cases))
         (run_dir / "qa" / "scenarios.json").write_text(json.dumps(sample_scenarios))
+        (run_dir / "qa" / "personas.json").write_text(json.dumps(PERSONAS))
 
     def claims_clean(run_dir):
         (run_dir / "qa" / "eval.json").write_text(
@@ -469,19 +478,21 @@ def test_compose_pipeline_defaults_to_the_declared_default(ctx):
 
 
 @pytest.mark.parametrize("flags,want", [
-    ({}, ("sources", "generate_cases", "render_xlsx", "store_cases", "prerequisites")),
+    ({"testing.review": False}, ("sources", "generate_cases", "render_xlsx", "store_cases", "prerequisites")),
+    ({}, ("sources", "generate_cases", "review_cases", "render_xlsx", "store_cases", "prerequisites")),
     ({"testing.evaluate": True},
-     ("sources", "generate_cases", "render_xlsx", "evaluate", "store_cases", "prerequisites")),
+     ("sources", "generate_cases", "review_cases", "render_xlsx", "evaluate", "store_cases", "prerequisites")),
     ({"testing.execute": True},
-     ("sources", "generate_cases", "render_xlsx", "store_cases", "prerequisites", "derive_spec", "execute_be")),
+     ("sources", "generate_cases", "review_cases", "render_xlsx", "store_cases", "prerequisites", "derive_spec",
+      "execute_be")),
     # no store -> nothing that reads from it, so the operator is told by the shape of the run
-    ({"testing.store": False}, ("sources", "generate_cases", "render_xlsx", "prerequisites")),
+    ({"testing.store": False}, ("sources", "generate_cases", "review_cases", "render_xlsx", "prerequisites")),
     ({"testing.store": False, "testing.execute": True},
-     ("sources", "generate_cases", "render_xlsx", "prerequisites")),
+     ("sources", "generate_cases", "review_cases", "render_xlsx", "prerequisites")),
     ({"testing.store": False, "testing.prerequisites": False},
-     ("sources", "generate_cases", "render_xlsx")),
+     ("sources", "generate_cases", "review_cases", "render_xlsx")),
     ({"testing.prerequisites": False, "testing.execute": True},
-     ("sources", "generate_cases", "render_xlsx", "store_cases", "derive_spec", "execute_be")),
+     ("sources", "generate_cases", "review_cases", "render_xlsx", "store_cases", "derive_spec", "execute_be")),
 ])
 def test_compose_pipeline_honours_the_composition_flags(tmp_path, ctx_factory, flags, want):
     from workflows.testing import compose_pipeline
@@ -553,6 +564,7 @@ def test_the_default_pipeline_leaves_evaluate_for_later(pipeline_ctx):
     """evaluate runs on demand (/test-agent:evaluate): generation goes straight to the upload."""
     ctx, engine = pipeline_ctx
     run_pipeline(stages(WORKFLOW.default_pipeline), ctx)
-    assert "evaluate" not in manifest(ctx) and engine.calls == ["generate_cases", "prerequisites"]
+    assert "evaluate" not in manifest(ctx)
+    assert engine.calls == ["generate_cases", "review_cases.review1", "prerequisites"]
     run_pipeline(stages([*WORKFLOW.default_pipeline, "evaluate"]), ctx, selected=["evaluate"])
     assert manifest(ctx)["evaluate"]["status"] == "ok" and ctx.path("qa/eval.json").exists()

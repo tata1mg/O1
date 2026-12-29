@@ -8,11 +8,14 @@ resumable, costed, traced and mechanically checked.
 
 Default pipeline (generate and upload for review):
 
-    sources -> generate_cases -> render_xlsx -> store_cases -> prerequisites
+    sources -> generate_cases -> review_cases -> render_xlsx -> store_cases -> prerequisites
 
 `evaluate` (the rubric and the 14 compliance checks) is opt-in and separate: `--stages evaluate --enable
 testing.evaluate --run-dir <run>`, or `/test-agent:evaluate`. It took ~17 of a run's ~45 minutes and nothing
 downstream reads it, so it no longer stands between generation and review.
+
+`review_cases` is on by default (`--disable testing.review` leaves it out): a fresh reviewer reads the suite and a fixer
+corrects what it found, before the workbook and the upload. A suite loaded with `--from-cases` is not reviewed.
 
 Cases are stored PROPOSED, and only a human approves them (CONFIRMED). `derive_spec` reads CONFIRMED cases
 only, so it belongs to the RUN pipeline, after review, together with `execute_be`, which issues real
@@ -46,11 +49,12 @@ from .stages.generate_cases import STAGE as GENERATE_CASES
 from .stages.prerequisites import STAGE as PREREQUISITES
 from .stages.publish_app import STAGE as PUBLISH_APP
 from .stages.render_xlsx import STAGE as RENDER_XLSX
+from .stages.review_cases import STAGE as REVIEW_CASES
 from .stages.sources import STAGE as SOURCES
 from .stages.store_cases import STAGE as STORE_CASES
 
 DEFAULT_PIPELINE: tuple[str, ...] = (
-    "sources", "generate_cases", "render_xlsx", "store_cases", "prerequisites",
+    "sources", "generate_cases", "review_cases", "render_xlsx", "store_cases", "prerequisites",
 )
 
 
@@ -87,7 +91,10 @@ def compose_pipeline(flags) -> tuple[str, ...]:
         except (AttributeError, KeyError):
             return default
 
-    stages = ["sources", "generate_cases", "render_xlsx"]
+    stages = ["sources", "generate_cases"]
+    if on("review", True):
+        stages.append("review_cases")
+    stages.append("render_xlsx")
     if on("evaluate", False):
         stages.append("evaluate")
     store = on("store", True)
@@ -134,11 +141,16 @@ def add_inputs(parser) -> None:
     g.add_argument("--test-data", dest="test_data",
                    help="Real test data the team supplied. Absent = every Test Data cell must be flagged "
                         "as invented.")
+    g.add_argument("--personas", help="derive_spec/execute_be: the filled copy of qa/personas.json — a captured "
+                                      "curl and the real ids of each test user the suite names.")
     g.add_argument("--curl", help="execute_be: file holding a captured curl — the request envelope.")
     g.add_argument("--env", help="execute_be: environment name recorded on the run.")
     g.add_argument("--build", help="execute_be: build identifier recorded on the run.")
     g.add_argument("--route-map", dest="route_map",
                    help="execute_be: JSON {contract_path: deployed_path}. Keys starting '_' are notes.")
+    g.add_argument("--header-map", dest="header_map",
+                   help="execute_be: JSON {header: {value: {header to add: value}}}, for an environment that picks "
+                        "the client by another header than the contract's.")
     g.add_argument("--base-url", dest="base_url",
                    help="execute_web: the web app's origin on the target environment.")
     g.add_argument("--ui-auth", dest="ui_auth",
@@ -187,7 +199,8 @@ def resolve_inputs(args) -> dict:
     """argparse Namespace -> RunContext.inputs. Only this workflow's vocabulary."""
     keys = ("feature", "rfc_run_dir", "prd", "rfc", "jira", "brief", "flow_id", "attempt_id", "qsphere_job",
             "contract", "plan", "figma", "test_data",
-            "curl", "env", "build", "route_map", "from_cases", "base_url", "ui_auth", "ui_login", "maestro_report",
+            "curl", "personas", "env", "build", "route_map", "header_map", "from_cases", "base_url", "ui_auth",
+            "ui_login", "maestro_report",
             "maestro_flows", "maestro_map", "maestro_blocked")
     return {k: getattr(args, k, None) for k in keys}
 
@@ -231,7 +244,7 @@ def config_get(cfg):
 
 WORKFLOW = Workflow(
     name="testing",
-    stages=(SOURCES, GENERATE_CASES, RENDER_XLSX, EVALUATE, STORE_CASES, PREREQUISITES, DERIVE_SPEC,
+    stages=(SOURCES, GENERATE_CASES, REVIEW_CASES, RENDER_XLSX, EVALUATE, STORE_CASES, PREREQUISITES, DERIVE_SPEC,
             EXECUTE_BE, DERIVE_UI, EXECUTE_WEB, EXECUTE_UI_AGENT, PUBLISH_APP, EXECUTE_APP, CONVERT_FLOWS),
     default_pipeline=DEFAULT_PIPELINE,
     description="QA suite generation, evaluation, storage, and backend / web UI / app UI execution (ported "

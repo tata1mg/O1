@@ -28,18 +28,24 @@ from .._io import atomic_write_json, parse_json
 DECISIONS: tuple[str, ...] = (
     "source_missing",            # a Step-0 inventory row came back missing/blocked
     "source_extracted",          # a contract/plan taken from the RFC's own section (no file of its own)
+    "suite_reviewed",            # review_cases: what was found, fixed, refused and left open
     "xlsx_skipped",              # openpyxl absent -> render skipped rather than failing the run
     "case_dropped_by_deriver",   # an exec:http case whose steps could not be transcribed
     "case_status_only",          # derived but weak: no body assertion
+    "test_user_prepared",        # derive_spec / execute_be: a persona has a login and its values from an account
+    "test_user_not_ready",       # the same, with why not: only its own cases are blocked
     "route_rewritten",           # route map turned a contract path into the deployed one
     "case_not_attached",         # spec entry with no runnable case in the store
     "cases_stored",              # upsert summary
+    "cases_renumbered",          # store_cases: ids that belonged to other cases in the store
     "case_kept_for_human",       # a reviewed/edited case the upload left alone (suggestion offered)
     "response_attached",         # the full response body was attached to the execution as evidence
     "presence_check_mismatch",   # model's presence verdict != the mechanical one
     "prerequisites_listed",      # prerequisites.md rendered: counts per section
     "ui_cases_selected",         # derive_ui: the CONFIRMED web UI cases it was given, and the snapshots
     "ui_case_not_automated",     # derive_ui: a case skipped with a reason (stays in the run for a person)
+    "web_users_grouped",         # derive_ui / execute_web / execute_ui_agent: the cases that share one login
+    "web_case_not_run",          # the same: a web case that cannot run (or is another account's), with the reason
     "ui_evidence_attached",      # execute_web / publish_app: a screenshot, trace or timeline on an execution
     "app_case_unattributed",     # publish_app: a CONFIRMED app case no flow in the report covers
     "ui_agent_cases_selected",   # execute_ui_agent: the cases handed to agents, and those with nothing to judge

@@ -7,7 +7,8 @@ later upload of the same `service + source + case id` updates a draft nobody edi
 edited case alone — QSphere's rule, reported back as `kept_reviewed` and counted here as `protected`.
 
 The mapping mirrors QSphere's own `testagent_cases.cases_from_rows` (origin/master 3747ad3), so a case looks
-the same whether O1 uploads it or QSphere's worker imports it: the case id is `external_id`, the id's code
+the same whether O1 uploads it or QSphere's worker imports it, but for the title: QSphere's lists do not show the case
+id, so O1 puts it in front of the title and takes it off when it reads the case. The case id is `external_id`, its code
 (FUNC, NEG, EDGE…) gives the category, the surface the platform, the module the group (`kiwi_category`), the
 QA comment the reference. QSphere keeps the first 15 tags, so they are chosen and ordered here.
 
@@ -40,7 +41,8 @@ import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
 
-from ..schema import TYPE_CODES, render_text
+from ..case_ids import plain_title
+from ..schema import TYPE_CODES, render_text, run_tags
 from . import Case, Run, check_scope
 
 TOKEN_ENV = "O1_QSPHERE_TOKEN"
@@ -148,7 +150,7 @@ def case_tags(case: dict, source: str, extra: tuple[str, ...] = ()) -> list[str]
     code = code_of(_text(case.get("id")))
     tags = [source, f"exec:{case['execution']}" if case.get("execution") else "",
             f"surface:{case['surface']}" if case.get("surface") else "",
-            f"scenario:{case['scenario_id']}" if case.get("scenario_id") else "", code.lower(), *extra]
+            f"scenario:{case['scenario_id']}" if case.get("scenario_id") else "", *run_tags(case), code.lower(), *extra]
     out: list[str] = []
     for tag in tags:
         if tag and tag not in out:
@@ -168,7 +170,7 @@ def imported_case(case: dict, source: str, extra: tuple[str, ...] = ()) -> dict:
     note = _text(case.get("qa_comment"))
     row = {
         "external_id": extid,
-        "title": title[:MAX_TITLE],
+        "title": f"[{extid}] {plain_title(title, extid)}"[:MAX_TITLE],
         "priority": priority if priority in PRIORITY else "medium",
         "category": CATEGORY.get(code_of(extid), "functional"),
         "platform": PLATFORM.get(_text(case.get("surface")).lower(), "cross_platform"),
@@ -221,7 +223,7 @@ def case_from_qsphere(row: dict) -> Case:
         "id": extid,
         "scenario_id": next((t.split(":", 1)[1] for t in tags if t.startswith("scenario:")), ""),
         "module": str(row.get("group_name") or "").strip() or (parts[2] if len(parts) > 4 else ""),
-        "title": str(row.get("title") or "").strip(),
+        "title": plain_title(row.get("title"), extid),
         "priority": str(row.get("priority") or "medium").strip().capitalize(),
         "execution": execution, "surface": surface,
         "precondition": _joined(row.get("preconditions")) or "n/a",
@@ -306,6 +308,20 @@ class QSphereCaseStore:
         return f"HTTP {code}: {why}" + (f" — {detail}" if detail else "")
 
     # ---- CaseStore: generation --------------------------------------------------------------------------
+
+    def used_ids(self, feature: str) -> dict[str, list[dict]]:
+        """{case id: the cases that have it, each with `title` and `steps`}, in the whole service: QSphere finds a
+        case by its id there, whatever its requirement. Rejected cases count, they keep their id. A draft of this
+        feature does not: nobody approved it, and a regenerated suite updates it in place."""
+        own, out = (feature or "").strip()[:MAX_REQUIREMENT], {}
+        for req in self.requirements():
+            title = str(req.get("title") or "")
+            for row in self._requirement_cases(title, rejected=True) if title else ():
+                extid = str(row.get("external_id") or "").strip()
+                if extid and not (title == own and row.get("review_status") == "draft"):
+                    out.setdefault(extid, []).append({"title": str(row.get("title") or ""),
+                                                      "steps": _joined(row.get("steps"), numbered=True)})
+        return out
 
     def upsert_cases(self, feature: str, cases: list[dict], extra_tags: tuple[str, ...] = ()) -> dict:
         if self.upload_status != "PROPOSED":
@@ -414,10 +430,13 @@ class QSphereCaseStore:
         rows = self._mcp("list_requirements", {"service": self.service})
         return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
 
-    def _requirement_cases(self, feature: str) -> list[dict]:
+    def _requirement_cases(self, feature: str, rejected: bool = False) -> list[dict]:
         requirement = (feature or "").strip()[:MAX_REQUIREMENT]
+        asked = {"service": self.service, "requirement": requirement}
+        if rejected:
+            asked["include_rejected"] = True
         try:
-            reply = self._mcp("get_requirement_cases", {"service": self.service, "requirement": requirement})
+            reply = self._mcp("get_requirement_cases", asked)
         except QSphereToolError as exc:
             if "which requirement" in str(exc):  # QSphere's words when there is no requirement of that name
                 return []

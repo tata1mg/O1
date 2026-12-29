@@ -116,8 +116,8 @@ def test_the_generate_command_parses_and_composes_generation_only(tmp_path):
     flags = flagmod.resolve(cli_sets=harness_cli.cli_sets(args), env={})
     assert flags.get("testing.storage") == "json"
     assert flags.get("testing.store") is False and flags.get("testing.prerequisites") is False
-    # QSphere reads qa/cases.json after the run: generation and the workbook, nothing that writes elsewhere
-    assert compose_pipeline(flags) == ("sources", "generate_cases", "render_xlsx")
+    # QSphere reads qa/cases.json after the run: generation, its review and the workbook, nothing that writes elsewhere
+    assert compose_pipeline(flags) == ("sources", "generate_cases", "review_cases", "render_xlsx")
 
 
 def test_the_generate_command_with_the_prd_alone_parses(tmp_path):
@@ -272,10 +272,11 @@ def test_every_row_key_qsphere_reads_is_a_mandatory_case_field():
 
 
 @pytest.mark.parametrize("key", qs.GENERATE_ROW_KEYS)
-def test_a_suite_missing_a_key_qsphere_reads_fails_the_generate_gate(clean_cases, clean_scenarios, key):
-    assert gen_mod.suite_failures(clean_cases, clean_scenarios) == []
+def test_a_suite_missing_a_key_qsphere_reads_fails_the_generate_gate(clean_cases, clean_scenarios, personas, key):
+    assert gen_mod.suite_failures(clean_cases, clean_scenarios, users=personas) == []
     broken = [{k: v for k, v in c.items() if k != key} for c in clean_cases]
-    assert any(repr(key) in f or "missing field" in f for f in gen_mod.suite_failures(broken, clean_scenarios))
+    assert any(repr(key) in f or "missing field" in f for f in gen_mod.suite_failures(
+        broken, clean_scenarios, users=personas))
 
 
 def test_the_generate_gate_requires_cases_json_to_be_a_list(ctx, clean_scenarios):

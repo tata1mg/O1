@@ -121,10 +121,10 @@ One workflow is discovered today:
 $ uv run harness workflows
 WORKFLOW  PIPELINE                                                                  DESCRIPTION
 --------  ------------------------------------------------------------------------  ------------------------------------------------------------
-testing   sources -> generate_cases -> render_xlsx -> store_cases -> prerequisites  QA suite generation, evaluation, storage, and backend / web
+testing   sources -> generate_cases -> review_cases -> render_xlsx -> store_cases -> prerequisites  QA suite generation, evaluation, storage, and backend / web
 ```
 
-That is the default: generate the suite, upload it to Kiwi as PROPOSED for review, and list what prestag needs.
+That is the default: generate the suite, have a second agent review and correct it, upload it to Kiwi as PROPOSED for review, and list what prestag needs.
 The rest is opt-in and runs on the same run dir: `evaluate` scores the suite on demand, and after review
 `derive_spec -> execute_be` (backend), `derive_ui -> execute_web` (web UI, Playwright) and `publish_app`
 (app UI, a Maestro report) run the CONFIRMED cases. See src/workflows/testing/README.md.

@@ -82,6 +82,11 @@ def _stage_allowed(cmd: str) -> bool:
     return False
 
 
+#: Set by a stage whose session holds a login (`execute_ui_agent`): only its declared commands may run. The
+#: read-only commands approved below read ANY file of this user, the saved logins included.
+ONLY_DECLARED_ENV = "RFC_AGENT_ONLY_DECLARED_COMMANDS"
+
+
 def main() -> None:
     try:
         ev = json.loads(sys.stdin.read() or "{}")
@@ -92,6 +97,11 @@ def main() -> None:
     cmd = (ev.get("tool_input") or {}).get("command") or ""
     if _stage_allowed(cmd):
         _emit("allow", "a command this stage declares (Stage.allow_commands)")
+        sys.exit(0)
+    if os.environ.get(ONLY_DECLARED_ENV):
+        only = " / ".join(filter(None, os.environ.get("RFC_AGENT_ALLOWED_COMMANDS", "").split("\n"))) or "none"
+        _emit("deny", f"this stage may run no other shell command than: {only} (on its own, with plain "
+                      "arguments). Use the Read, Grep and Glob tools for files in the run directory.")
         sys.exit(0)
     # the never-approvable classes are a SANDBOX rule, not a universal one: outside the pipeline
     # (RFC_AGENT_RUN_DIR unset) this hook has no business editorialising about a user's own awk.

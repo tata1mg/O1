@@ -20,7 +20,7 @@ from pathlib import Path
 
 from harness.contracts import RunContext, Stage, StageResult
 
-from ... import ui_web
+from ... import ui_web, web_users
 from ...store import get_store
 from .. import feature_of, guidance_note, only_cases, read_json, read_json_gated, run_engine_stage, write_json
 
@@ -36,8 +36,12 @@ WEB_TAGS = ("exec:ui", "surface:web")
 
 
 def login_required(ctx: RunContext) -> bool:
-    """The run logs in with a test account (`--ui-login`), so the plan must carry the login step."""
-    return bool(ctx.inputs.get("ui_login") or ctx.flag("testing.ui_login", ""))
+    """The plan must carry the login step: the run logs in with `--ui-login`. With an accounts file each account's
+    session is made before the browser starts, so only cases that name no test user still need the step."""
+    asked = bool(ctx.inputs.get("ui_login") or ctx.flag("testing.ui_login", ""))
+    if asked and web_users.active(ctx) is not None:
+        return bool((read_json(ctx.path(SETTINGS_OUT), {}) or {}).get("login_required"))
+    return asked
 
 
 def source_roots(ctx: RunContext) -> list[Path]:
@@ -154,9 +158,21 @@ def _engine(stage: Stage, ctx: RunContext):
         raise EngineFailure(f"derive_ui: {problem}")
     store = get_store(ctx)
     only = only_cases(ctx)
-    cases = [{"extid": c.extid, "summary": c.summary, "text": c.text}
-             for c in store.list_cases(feature_of(ctx), status="CONFIRMED", tags=WEB_TAGS)
-             if not only or c.extid in only]
+    confirmed_cases = [c for c in store.list_cases(feature_of(ctx), status="CONFIRMED", tags=WEB_TAGS)]
+    selected_cases = [c for c in confirmed_cases if not only or c.extid in only]
+    needs_step, waiting = bool(ctx.inputs.get("ui_login") or ctx.flag("testing.ui_login", "")), set()
+    if (book := web_users.active(ctx)) is not None:
+        users = web_users.assign(ctx, book, selected_cases)
+        web_users.record_plan(ctx, stage.name, users)
+        # No test is written for a case nobody can run yet; one already written stays for when somebody can.
+        previous = read_json(ctx.path(PLAN_OUT), None)
+        has = {r.get("extid") for sec in ("tests", "skipped") for r in (previous or {}).get(sec) or []} \
+            if bool(ctx.flag("testing.ui_only_new", False)) and isinstance(previous, dict) else set()
+        waiting = {*users.blocked, *users.left_out} - has
+        selected_cases = [c for c in confirmed_cases if c.extid in has or c in selected_cases]
+        needs_step = needs_step and any(g.kind == web_users.AS_BEFORE for g in users.groups)
+    cases = [{"extid": c.extid, "summary": c.summary, "text": c.text} for c in selected_cases
+             if c.extid not in waiting]
     roots = source_roots(ctx)
     ui = ctx.path(ui_web.UI_DIR)
     ui_web.prepare(ui)
@@ -175,14 +191,22 @@ def _engine(stage: Stage, ctx: RunContext):
     previous = read_json(ctx.path(PLAN_OUT), None)
     if bool(ctx.flag("testing.ui_only_new", False)) and isinstance(previous, dict):
         confirmed = {c["extid"] for c in cases}
-        kept = {sec: [r for r in previous.get(sec) or [] if isinstance(r, dict) and r.get("extid") in confirmed]
+        # A test written before the rule on API calls, and breaking it, can fail for a call its case never named:
+        # it is written again.
+        stale = {e for e in confirmed if (spec := ui / ui_web.TESTS_DIR / ui_web.spec_name(e)).is_file()
+                 and ui_web.call_problems(spec.read_text(encoding="utf-8", errors="replace"))}
+        for e in sorted(stale):
+            decisions.record(ctx, stage.name, "ui_test_rewritten", extid=e,
+                             why="its test counts or matches API calls without the shared helper")
+        kept = {sec: [r for r in previous.get(sec) or [] if isinstance(r, dict) and r.get("extid") in confirmed
+                      and not (sec == "tests" and r["extid"] in stale)]
                 for sec in ("tests", "skipped")}
         done = {r["extid"] for sec in kept.values() for r in sec}
         new = [e for e in new if e not in done]
         write_json(ctx.path(PLAN_OUT), {**previous, **kept})
     write_json(ctx.path(CASES_OUT), cases)
     write_json(ctx.path(ROOTS_OUT), [str(r) for r in roots])
-    write_json(ctx.path(SETTINGS_OUT), {"login_required": login_required(ctx),
+    write_json(ctx.path(SETTINGS_OUT), {"login_required": needs_step,
                                         "only": new if len(new) < len(cases) else []})
     decisions.record(ctx, stage.name, "ui_cases_selected",
                      why="the CONFIRMED exec:ui surface:web cases the run will attach, and the source the "
@@ -190,7 +214,9 @@ def _engine(stage: Stage, ctx: RunContext):
                      cases=len(cases), roots=[str(r) for r in roots])
     if not cases:
         write_json(ctx.path(PLAN_OUT), {"tests": [], "skipped": []})
-        return StageResult(final_text="no CONFIRMED web UI case — nothing to derive", engine_desc="python")
+        return StageResult(final_text=f"no test to write: none of the {len(waiting)} CONFIRMED web UI cases can run "
+                                      f"yet, execute_web says why" if waiting else
+                           "no CONFIRMED web UI case — nothing to derive", engine_desc="python")
     if not new:
         return StageResult(final_text=f"every one of the {len(cases)} CONFIRMED web UI cases already has a test "
                                       f"or a skip — nothing new to derive", engine_desc="python")

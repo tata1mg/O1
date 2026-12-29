@@ -30,6 +30,8 @@ if __package__ in (None, ""):  # run as a script: make `workflows.testing` impor
 
 #: Phase A ends at the human review; phase B starts after it. Order is the default composition's.
 GENERATE_STAGES = ("sources", "generate_cases", "render_xlsx", "store_cases", "prerequisites")
+#: On by default, but a run may leave it out, and runs from before it have none: it can fail, never be missing.
+REVIEW_STAGE = "review_cases"
 #: Runs on demand (`/test-agent:evaluate`); never blocks or resumes generation, review or execution.
 EVALUATE_STAGE = "evaluate"
 EXECUTE_STAGES = ("derive_spec", "execute_be", "derive_ui", "execute_web", "execute_ui_agent", "publish_app",
@@ -109,7 +111,7 @@ def store_summary(run_dir: Path) -> dict | None:
         return None
     keys = ("backend", "total", "created", "updated", "unchanged", "protected", "product", "plan_url", "status")
     if st.get("backend") == "qsphere":  # where in QSphere the drafts are: service -> requirement
-        keys += ("service", "requirement", "source", "url")
+        keys += ("service", "requirement", "source", "url", "renumbered")
     return {k: st.get(k) for k in keys}
 
 
@@ -202,7 +204,7 @@ def ui_plan_summary(run_dir: Path) -> dict | None:
 
 def next_step(st: dict[str, dict], store: dict | None) -> dict:
     """What the command does next. `step` is one of: start, fix, resume_generate, store, review, execute, done."""
-    for name in (*GENERATE_STAGES, *EXECUTE_STAGES):
+    for name in (*GENERATE_STAGES, REVIEW_STAGE, *EXECUTE_STAGES):
         row = st.get(name)
         if row and row["status"] not in ("ok", None):
             return {"step": "fix", "stage": name}
@@ -380,6 +382,15 @@ def milestone(run_dir: Path, stage: str) -> str:
         c = cases_summary(run_dir)
         mix = " · ".join(f"{n} {k}" for k, n in c["execution"].items())
         return f"generate_cases: {c['total']} cases in {c['modules']} modules ({mix}){retry}{took}"
+    if stage == "review_cases":
+        review = _load(run_dir / "qa/review.json", {}) or {}
+        if review.get("skipped"):
+            return f"review_cases: not reviewed ({review['skipped']}){took}"
+        t = review.get("tally") or {}
+        n = {k: sum(v.values()) for k, v in t.items()}
+        return (f"review_cases: {n.get('fixed', 0)} findings fixed · {n.get('rejected', 0)} refused · "
+                f"{n.get('open', 0)} still open · {n.get('unproven', 0)} not proven"
+                + (" · for a person: qa/review.md" if n.get("open") or n.get("unproven") else "") + took)
     if stage == "render_xlsx":
         x = next((p.name for p in sorted((run_dir / "qa").glob("*.xlsx"))), "no workbook")
         return f"render_xlsx: {x}{took}"
@@ -393,7 +404,8 @@ def milestone(run_dir: Path, stage: str) -> str:
         s = store_summary(run_dir) or {}
         return (f"store_cases: {s.get('total')} cases in {s.get('backend')} {s.get('plan_url') or ''} "
                 f"({s.get('created')} new, {s.get('updated')} updated, {s.get('protected')} kept as "
-                f"reviewed) as {s.get('status')}{took}")
+                f"reviewed) as {s.get('status')}"
+                + (f", {len(s['renumbered'])} got a new id" if s.get("renumbered") else "") + took)
     if stage == "prerequisites":
         p = prerequisites_summary(run_dir) or {"counts": {}}
         k = p["counts"]

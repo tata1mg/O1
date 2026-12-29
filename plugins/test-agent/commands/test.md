@@ -7,8 +7,9 @@ Run the harness `testing` workflow for: `$ARGUMENTS`
 
 YOU are its progress view and its question UI. The run has two phases split by a human review in Kiwi:
 
-- **A. Generate** (~30 min, background): sources → generate_cases → render_xlsx → store_cases →
-  prerequisites. Cases land in Kiwi as PROPOSED. Scoring the suite (`evaluate`: the rubric and the 14
+- **A. Generate** (1.5–2 h, background): sources → generate_cases → review_cases → render_xlsx →
+  store_cases → prerequisites. `review_cases` is a second agent that reads the suite and corrects it (25–40 min;
+  `--disable testing.review` leaves it out). Cases land in Kiwi as PROPOSED. Scoring the suite (`evaluate`: the rubric and the 14
   compliance checks, ~15 min) is not part of it — it runs on demand with `/test-agent:evaluate`.
 - **Review**: the user approves cases in Kiwi (status CONFIRMED). This can take a day; nothing waits on it.
 - **B. Execute** (background), on CONFIRMED cases only: backend (`exec:http`, derive_spec → execute_be), web UI
@@ -65,7 +66,7 @@ With no `--run-dir`, first run `… preflight runs --json --limit 3` (unfinished
 add `--rfc-run-dir D` / `--feature F` when those were given). If it lists any, ask **"Continue a testing run,
 or start a new one?"** with one option per run (label = `feature` and the folder's date, description =
 `label`, e.g. "waiting for review in Kiwi") and `Start a new run`. A run picked is a resume of its `path`, as
-above. Never skip this question when runs are listed: a new run regenerates the whole suite (~30 minutes).
+above. Never skip this question when runs are listed: a new run regenerates the whole suite (1.5–2 hours).
 
 Otherwise it is a **new run**: continue with section 2.
 
@@ -103,7 +104,7 @@ An argument given with no value (`--feature` alone) counts as not given.
 5. If `resolved.existing_runs` is non-empty, this feature already has an unfinished run from this RFC run.
    Ask **"<F> already has a run from this RFC — continue it?"** with `Continue <folder name>` (description =
    its `label`; a resume of its `path`, section 1) and `Start fresh` (description: regenerates the suite,
-   ~30 min; cases already reviewed in Kiwi stay as they are).
+   1.5–2 h; cases already reviewed in Kiwi stay as they are).
 6. Use `resolved.run_dir` from the check as `R` (a fresh `~/rfc-runs/<date>-testing-<feature>` folder).
 7. **QSphere only (`resolved.storage` is `qsphere`): which service.** Run
    `uv run --project <PROJ> python -m workflows.testing.preflight qsphere-services --run-dir <R> --json` (read-only).
@@ -125,7 +126,7 @@ An argument given with no value (`--feature` alone) counts as not given.
 
 ## 3. Phase A — launch
 
-Say once: *"Generating the suite in the background — about 30 minutes. I'll post each stage as it
+Say once: *"Generating the suite in the background — about 1.5 to 2 hours, with the review. I'll post each stage as it
 finishes."* Then:
 
 ```
@@ -152,7 +153,8 @@ Don't poll and don't read its `run.<kind>.out` while the run is live (its progre
 Each Monitor event is an activity line `[hh:mm:ss] [<stage>] …`, a `PROGRESS …` line, or `WATCH rearm …`:
 
 - `STAGE started` → one line: `▶ <stage>` with what it does (sources: collecting inputs · generate_cases:
-  writing the suite, the long one, ~20 min · render_xlsx: workbook · store_cases: uploading to Kiwi · prerequisites: what prestag needs).
+  writing the suite, the long one, 35–75 min · review_cases: a second agent checks and corrects it, 25–40 min ·
+  render_xlsx: workbook · store_cases: uploading to Kiwi · prerequisites: what prestag needs).
 - `PROGRESS <stage> · …` → post the rest of the line as it is, with ⏳ in front, e.g. `⏳ generate_cases · 14m
   of usually 19–22m · writing cases: 61 so far · “Now batch 4: VALSVC module (19 cases)”`. Never add a guess
   of your own about how far along it is. A line that says "no output for … look at logs/<stage>.stderr" is
@@ -205,7 +207,8 @@ From `… status <R> --kiwi --json`, post ONE message, in this order:
    time."*
 3. **In Kiwi.** (QSphere run: **In QSphere.** `<store.total>` cases as drafts in service `<store.service>`,
    requirement `<store.requirement>` (`store.created` new, `store.updated` updated; `store.protected` already
-   reviewed or edited there were left as they are). There is no link: open the service, then the requirement.)
+   reviewed or edited there were left as they are; when `store.renumbered` is there, say how many cases got a new
+   id because theirs belonged to another case in the service). Each title starts with its case id. There is no link: open the service, then the requirement.)
    `<store.total>` cases in `<store.product>` as PROPOSED — link `store.plan_url`. If
    `store.protected` > 0: that many cases were already reviewed and were left as they are (a suggestion
    comment shows what changed). If `kiwi.stale` is non-empty: the plan also holds that many cases from
@@ -214,6 +217,9 @@ From `… status <R> --kiwi --json`, post ONE message, in this order:
    (fixtures, config, external systems, secrets — secrets by name only), how many fixtures nobody knows how to
    create yet (`fixtures_unknown_how`), and the top blockers (`top_blockers`: id, entity, how many cases need
    it). Point to `qa/prerequisites.md` for the full checklist.
+   **Test users.** When the suite has `http` cases, say how many kinds of test user they need and that the run logs
+   them in itself from the environment's accounts file. It can be filled while the cases are being reviewed: offer
+   `Set up test users` in the question below.
 5. **Test data.** If `test_data_supplied` is false: the suite uses invented values. To use real ones, fill
    `qa/test_data.template.yaml` and re-run generation with `--test-data <filled file>` (cases already reviewed
    in Kiwi stay protected), or correct the values in Kiwi while reviewing.
@@ -225,10 +231,12 @@ From `… status <R> --kiwi --json`, post ONE message, in this order:
 Send the files with SendUserFile (one call): the `xlsx`, `qa/prerequisites.md`, `qa/test_data.template.yaml`.
 
 Then ask **"Ready to execute the confirmed cases?"** with: `I've confirmed — execute`, `Check Kiwi status`,
-`Later`.
+`Set up test users` (only when the suite has `http` cases), `Later`.
 
 - `Check Kiwi status` → re-run `… status <R> --kiwi --json`, post `kiwi.by_status` as one line per status
   (e.g. `CONFIRMED: 41 http · 2 manual`), and ask the same question again.
+- `Set up test users` → ask the environment (`… preflight envs --json`), do section 6 step 3 "Test users", and ask the
+  same question again.
 - `Later` → say they can come back any time with `/test-agent:test --run-dir <R>`, which lands here.
 - `I've confirmed — execute` → section 6.
 
@@ -239,7 +247,7 @@ in the SAME Kiwi test run, `<feature> · <env> · <build>`:
 
 | Kind | Cases | Stages | Needs |
 |---|---|---|---|
-| Backend | `exec:http` | derive_spec → execute_be | a captured curl |
+| Backend | `exec:http` | derive_spec → execute_be | test users in the accounts file, or a captured curl |
 | Web UI | `exec:ui` + `surface:web` | derive_ui (an agent writes one Playwright test per case, locators cited from the RFC's repo snapshot) → execute_web | the web app's base URL, a recorded login |
 | App UI | `exec:ui` + `surface:android`/`ios` | publish_app (records a Maestro run you did on a device) | the Maestro JUnit report, the flows folder |
 | Manual, by an agent | `exec:manual` + `surface:web`/`android` | `/test-agent:execute ui-agent --include-manual` (an agent drives a browser or the emulator through the case) | the same as the web / Android agent |
@@ -264,11 +272,15 @@ in the SAME Kiwi test run, `<feature> · <env> · <build>`:
    - the **build** (a version or git sha, or `unknown`) — free text via "Other".
 3. **Inputs, only for the kinds chosen.** Every file below carries a login or a session: **never read,
    print or copy one** — check only that it exists and is non-empty (`test -s <path> && echo ok`).
-   - **Backend:** the path of a captured curl against the target host (DevTools → Network → a request to
+   - **Backend — Test users** (recommended): the run logs its test users in from `~/.config/test-users/<env>.json`.
+     Follow step 1c of `<PROJ>/plugins/test-agent/commands/execute.md` (check the file, add this suite's users, have the
+     user fill it in, log them in on their yes). Never open that file or ask for a number or an OTP in chat.
+   - **Backend — a captured curl** (one user for every case, when they prefer it): the path of a curl against the target host (DevTools → Network → a request to
      that host → Copy as cURL → save to a file, e.g. `~/.secrets/curls/prestag.txt`).
    - **Web UI:**
      - **Base URL:** the chosen environment's `base_url` from `preflight envs`; ask only when it has none.
-     - **Login:** when preflight's `ui_login` check is ✅, use that file (`--ui-login`) without asking. When
+     - **Login:** when `~/.config/test-users/<env>.json` exists the web run logs every account in from it: ask
+       for no login file and pass no `--ui-login`. Otherwise, when preflight's `ui_login` check is ✅, use that file (`--ui-login`) without asking. When
        it is ⚠️ (none set), ask how the run logs in — `Test account (number + OTP)` (recommended: the run
        logs itself in every time, nothing expires) or `Recorded session`. When it is ❌, relay its fix. **Never
        ask for the number or OTP in chat**: the user writes them to a file themselves; you pass only its path.
@@ -304,13 +316,14 @@ in the SAME Kiwi test run, `<feature> · <env> · <build>`:
    per launch). Same `TASK=` label rule; `<common>` is `--feature F --rfc-run-dir D --run-dir <R> --env <env>
    --build <build> --no-interactive`:
 
-   - Backend: `TASK="testing · <R folder name> · backend" O1_LAUNCHER=claude-code uv run --project <PROJ> harness run testing <common> --stages derive_spec,execute_be --enable testing.execute --curl <path> > "<R>/logs/run.backend.out" 2>&1`
+   - Backend: `TASK="testing · <R folder name> · backend" O1_LAUNCHER=claude-code uv run --project <PROJ> harness run testing <common> --stages derive_spec,execute_be --enable testing.execute [--curl <path>] > "<R>/logs/run.backend.out" 2>&1`
    - Web UI: `TASK="testing · <R folder name> · web" O1_LAUNCHER=claude-code uv run --project <PROJ> harness run testing <common> --stages derive_ui,execute_web --enable testing.execute_web [--base-url <url>] [--ui-login <path> | --ui-auth <path>] [--enable testing.ui_headed] > "<R>/logs/run.web.out" 2>&1`
    - App UI: `TASK="testing · <R folder name> · app" O1_LAUNCHER=claude-code uv run --project <PROJ> harness run testing <common> --stages publish_app --enable testing.publish_app --maestro-report <report> --maestro-flows <flows> > "<R>/logs/run.app.out" 2>&1`
 
    Relay as in section 4. `derive_ui` is an agent (a few minutes): after its ✓ line, post the skipped cases
    from `status --json` → `ui_plan.skipped` (id: reason) — those stay in the Kiwi run for a person.
-   If execute_be stops with "preflight failed", the target host was not reachable with that curl (VPN, an
+   Without `--curl` the backend run uses the accounts file. Cases BLOCKED with "test user … is not ready" name the
+   account and why: relay it. If execute_be stops with "preflight failed", the target host was not reachable with that curl (VPN, an
    expired session): offer `Retry with a fresh curl`. If execute_web's cases come back mostly BLOCKED with
    `net::ERR_` or a navigation timeout, the base URL is unreachable from here (VPN). If they are BLOCKED
    with "not run — the login step failed", the login failed (a wrong number/OTP, or the login page

@@ -87,6 +87,12 @@ NAMES = (
     _f("exec_tag", str, "exec:http",
        "The tag a case must carry to be machine-executable (was EXEC_TAG in be_execute.py:25)."),
     # ---- pipeline shape ------------------------------------------------------------------------------
+    _f("review", bool, True,
+       "Run the review_cases stage after generation: a fresh reviewer reads the suite against its sources, a fixer "
+       "corrects what it found, and Python checks the result. ON by default: up to five more model sessions, about "
+       "$6-10 and 25-40 minutes per run. Turn it off with `--disable testing.review`. A suite loaded with "
+       "--from-cases is not reviewed."),
+    _f("review_rounds", int, 2, "review_cases: fix rounds at most. A second one runs only for a blocker or a major."),
     _f("evaluate", bool, False,
        "Run the evaluator stage (presence checks in Python, rubric checked by the model) in the pipeline. "
        "OFF by default: it runs on demand on an existing run (`--stages evaluate --enable testing.evaluate`, "
@@ -133,15 +139,26 @@ NAMES = (
     _f("timeout_s", int, 30,
        "Per-request timeout for the executor, in seconds (was hardcoded 30 in be_execute.py:112)."),
     _f("curl", str, "", "Path to a captured curl file supplying the request envelope (host, auth, headers)."),
+    _f("personas", str, "", "Path to a filled copy of qa/personas.json: a captured curl and the real ids per test "
+                            "user."),
+    _f("accounts", str, "auto",
+       "The environment's test users (account -> number, personas it serves; one OTP). A backend run logs in from it "
+       "and fills each persona's curl and ids, a web run gives each case its account's browser session: "
+       "`auto` = ~/.config/test-users/<env>.json when it exists, `off`, or a "
+       "path. What --personas gives wins over it. Mode 600, outside every repository; never put its values here."),
     _f("env", str, "", "Environment name recorded on the run and on every execution property."),
     _f("build", str, "", "Build identifier recorded on the run."),
     _f("route_map", str, "",
        "Path to a JSON {contract_path: deployed_path} map. Empty = no rewriting (test_agent defaulted to "
        "config/route-map/<feature>.json inside its own repo, which a run dir has no business reading)."),
-    _f("attach_responses", bool, False,
+    _f("header_map", str, "",
+       "Path to a JSON {header: {value: {header to add: value}}} map, e.g. {\"x-client\": {\"android\": "
+       "{\"x-platform\": \"android-99.0.0\"}}}: what this environment's edge reads for a header the contract names. "
+       "Empty = no header is added, and a case for another client than the captured curl's is BLOCKED."),
+    _f("attach_responses", str, "auto",
        "Attach each case's full JSON response to its execution (`response-<extid>.json`), beyond the "
-       "900-character `actual` property. OFF by default: Kiwi attachments are readable by every account, "
-       "so only turn it on where responses carry no personal data or secrets."),
+       "900-character `actual` property: `auto` (on for storage=qsphere, off for kiwi and json), `true` or "
+       "`false`. Phone numbers, emails, names, dates of birth and credentials are masked before it leaves."),
     _f("cohort_path", str, "",
        "Dotted response path recorded as the `cohort_observed` execution property. Empty = do not record "
        "it. In test_agent this was hardcoded to `data.mix_panel_data.labs_careplan_variant` "
@@ -170,6 +187,9 @@ NAMES = (
        "execute_web: a JSON file {\"phone\", \"otp\"} for a test account whose number and OTP stay fixed "
        "on the environment (--ui-login). derive_ui writes a login step that runs before every test run, so "
        "no session expires; the values reach the Playwright process's environment and nothing else."),
+    _f("ui_account", str, "",
+       "execute_web / execute_ui_agent: run only the cases of this account of the environment's accounts file "
+       "(testing.accounts). Empty = every account's cases, each with its own login."),
     _f("ui_device", str, "Pixel 7",
        "execute_web: the Playwright device to emulate. Default a phone, because the web cases are mweb; "
        "empty = a desktop browser."),

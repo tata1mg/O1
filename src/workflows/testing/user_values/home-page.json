@@ -1,0 +1,10 @@
+{
+  "_about": "Where a test user's own values come from, for the cases of this service. Reviewed by a person: a wrong entry makes a case prove the wrong thing. Not `name` from GET /v5/profile: the persona check compares it with that page, so it would always hold.",
+  "_status": "2026-12-28: every value is read from GET /v5/user/self_patient, by the tester's decision (GET /v4/user/patients answers 500 on mars). So a check that only compares self_patient's own id, name or photo with these values proves that the patient exists, not that the API returns the right one; who is signed in is proven by the phone number on GET /v5/profile. `patient` was seen on mars; `candidate` is from the API contract, not yet seen.",
+  "patient_id": {"get": "/v5/user/self_patient", "row": ["data.patient", "patient"], "pick": ["id"], "is": "the Self patient"},
+  "name": {"get": "/v5/user/self_patient", "row": ["data.patient", "patient"], "pick": ["name"], "is": "the Self patient"},
+  "gender": {"get": "/v5/user/self_patient", "row": ["data.patient", "patient"], "pick": ["gender"], "is": "the Self patient", "as": {"male": "m", "female": "f", "M": "m", "F": "f", "O": "o", "D": "d"}, "one_of": ["m", "f", "o", "d"]},
+  "profile_photo": {"get": "/v5/user/self_patient", "row": ["data.patient", "patient"], "pick": ["profile_photo"], "is": "the Self patient"},
+  "candidate_patient_id": {"get": "/v5/user/self_patient", "row": ["data.candidate", "candidate"], "pick": ["id"], "is": "the default family member"},
+  "candidate_name": {"get": "/v5/user/self_patient", "row": ["data.candidate", "candidate"], "pick": ["name"], "is": "the default family member"}
+}

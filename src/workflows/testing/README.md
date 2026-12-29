@@ -9,7 +9,7 @@ storage MCP tool, with nothing checking either. There was no manifest for those 
 or latency accounting, and the evaluator skill was wired to nothing at all.
 
 ```
-generate and upload:  sources -> generate_cases -> render_xlsx -> store_cases -> prerequisites
+generate and upload:  sources -> generate_cases -> review_cases -> render_xlsx -> store_cases -> prerequisites
 score, on demand:     evaluate                             rubric + 14 compliance checks (/test-agent:evaluate)
                       (cases stored PROPOSED; a reviewer approves or rejects each one in Kiwi)
 run after review:     derive_spec -> execute_be            backend cases (exec:http)
@@ -43,13 +43,14 @@ pipeline left out).
 |---|---|---|---|---|
 | `sources` | python | — | `qa/sources.json` | PRD and RFC present and non-empty; the inventory names a feature |
 | `generate_cases` | model (`skills/qa-test-case-generator`) | `qa/sources.json` | `qa/cases.json`, `qa/scenarios.json` | every schema validator; every `execution: http` case's steps re-parsed through `be_spec.parse_case` with a route and a status. `retry_on_gate_failure=1`, `revise_on_retry=True` |
+| `review_cases` (off with `--disable testing.review`; skips a `--from-cases` suite) | up to five model sessions (`skills/qa-suite-reviewer`, `skills/qa-suite-fixer`) + python | the suite + `qa/sources.json` | `qa/review.json`, `qa/review.md` (what a person has to look at), `qa/rule_suggestions.json`, `qa/review/` (each round) | the suite still passes the `generate_cases` gate (a suite older than a rule: no worse than before). A finding without a real quote is not fixed, a fix the gate refuses is undone, and a read moved in or out of a wrapper such as `data` is put back unless the brief, a sample response or the contract shows it there (`response_paths.py`). What is open or not proven is written in the cases' `qa_comment` and in `qa/review.md` |
 | `render_xlsx` | python | the two suite files | `qa/<FEATURE>_QA_Suite.xlsx` (conditional) | both sheets present, headers exactly the declared columns, row count equals `cases.json` |
 | `evaluate` (on demand) | python + model (`skills/qa-test-case-evaluator`) | the suite + `qa/sources.json` | `qa/eval.mechanical.json`, `qa/eval.json` | schema valid; aggregates recomputed; every FAIL carries a violation naming a real id; `compliance_status` derived not asserted; the model's presence verdict equals the one Python computed. `retry_on_gate_failure=1`, `revise_on_retry=True` |
 | `prerequisites` | python + model (`skills/qa-test-prerequisites`) | `qa/cases.json`, `qa/sources.json` | `qa/prerequisites.facts.json`, `qa/prerequisites.json`, `qa/prerequisites.md`, `qa/test_data.template.yaml` | every case is in some item's `used_by` or in `no_prerequisites` (never both); every cited id is a real case; a case carrying a placeholder or an invented value is never prerequisite-free; every item's fields filled; fixture ids `FX-nn` and unique; no secret carries a value. `retry_on_gate_failure=1`, `revise_on_retry=True` |
 | `store_cases` | python | `qa/cases.json` | `qa/store.json` | `created + updated + unchanged + protected == total`, and `total` equals the number of cases in the suite |
-| `derive_spec` | python | `qa/store.json` | `qa/spec.json`, `qa/spec.report.json` | non-empty; every entry has a path and asserts something. Dropped and status-only cases become decisions |
-| `execute_be` | python | `qa/spec.json` | `qa/results.json` | every row carries extid/status/detail/http_status/duration_s; status in PASS/FAIL/BLOCKED/ERROR; the tally matches the rows |
-| `derive_ui` | python + model (`skills/qa-ui-playwright`) | `qa/sources.json` | `qa/ui/cases.json`, `qa/ui/roots.json`, `qa/ui/settings.json`, `qa/ui/plan.json`, `qa/ui/tests/*.spec.ts` (+ `login.setup.ts` with `--ui-login`) | every CONFIRMED web UI case tested or skipped with a reason (never both); one test per spec, titled with its case id; no absolute URL, credential literal, fixed sleep or undeclared `page.route` in a spec; every locator cites a file:line that exists in the source snapshot; `playwright test --list` loads exactly the tested ids. No CONFIRMED web case = no model call. `retry_on_gate_failure=1`, `revise_on_retry=True` |
+| `derive_spec` | python | the case store | `qa/spec.json`, `qa/spec.report.json` | non-empty, else it says whether the cases are not stored, not CONFIRMED or not transcribable; every entry has a path and asserts something. Dropped and status-only cases become decisions |
+| `execute_be` | python | `qa/spec.json` | `qa/results.json` | every row carries extid/status/detail/http_status/duration_s; status in PASS/FAIL/BLOCKED/ERROR; the tally matches the rows. A CONFIRMED case that gave no request is a BLOCKED row with the reason. `evidence_not_uploaded` names results whose response the store refused, `store_receipt` is QSphere's own count |
+| `derive_ui` | python + model (`skills/qa-ui-playwright`) | `qa/sources.json` | `qa/ui/cases.json`, `qa/ui/roots.json`, `qa/ui/settings.json`, `qa/ui/plan.json`, `qa/ui/tests/*.spec.ts` (+ `login.setup.ts` with `--ui-login`) | every CONFIRMED web UI case tested or skipped with a reason (never both); one test per spec, titled with its case id; no absolute URL, credential literal, fixed sleep or undeclared `page.route` in a spec; API calls matched and counted only with the shared helper (`tools/ui-runner/api-calls.ts`, copied into `qa/ui` before every check and run); every locator cites a file:line that exists in the source snapshot; `playwright test --list` loads exactly the tested ids. No CONFIRMED web case = no model call. `retry_on_gate_failure=1`, `revise_on_retry=True` |
 | `execute_web` | python | `qa/ui/plan.json` | `qa/ui/results.json` | as `execute_be`'s: every row complete, status in the four, tally matches |
 | `execute_ui_agent` | python + one model session per case (`skills/qa-ui-agent`) | — | `qa/agent/results.json`, `qa/agent/results.md` (the per-case table: verdict, time, cost), `qa/agent/<extid>/verdict.json` + screenshots, `qa/agent/notes.md` | every result row's status is PASS/FAIL/BLOCKED/ERROR and matches its `verdict.json`; the tally matches; not every case ERROR. Each verdict is checked before it counts: every clause met / not met / not reached, evidence files exist, status recomputed from the parts, and at least as many browser calls in the session's trace as parts judged |
 | `publish_app` | python | — | `qa/app/results.json` | at least one case recorded; status in the four; tally matches |
@@ -129,13 +130,39 @@ RFC was written against (the RFC run's repo snapshots, `_snap/*`). It writes one
 each citing the `file:line` that renders the element, and each skipped case's reason (a native-app step, a
 placeholder value, a human judgement). `execute_web` runs them with the pinned Playwright in
 `tools/ui-runner` (installed once: `npm ci && npx playwright install chromium` there; each run's
-`qa/ui/node_modules` links to it) against `--base-url`, emulating a phone. Login, one of two ways:
-`--ui-login <file>` (`{"phone", "otp"}` of a test account whose number and OTP stay fixed on the
-environment): `derive_ui` also writes `tests/login.setup.ts`, a Playwright setup step that logs in from
-`UI_LOGIN_PHONE` / `UI_LOGIN_OTP` and saves the session the cases start from, so nothing expires; the values
-reach the Playwright process only, and the login step is not a case, so its trace is never attached to the
-store. A failed login records every case BLOCKED ("not run — the login step failed …"). Or `--ui-auth
-<file>`, a session recorded with `npx playwright codegen --save-storage=<file> <base url>`, which expires.
+`qa/ui/node_modules` links to it) against `--base-url`, emulating a phone.
+
+**Login: every account in one command.** When the environment has an
+[accounts file](#test-users-from-an-accounts-file), `execute web` runs the cases of all its accounts:
+
+```
+python -m workflows.testing.execute web --run-dir R --env mars --build B
+```
+
+The cases are grouped by the account that serves their test user (`web_users.py`). Each account logs in once (a saved
+login is used again while it works), each group runs in its own browser session, and guests run logged out. Everything
+is recorded in one store run. Every selected case ends with a result or a reason: a case whose account has no number,
+cannot log in or is not in the file is BLOCKED with that reason and stops nobody else; one with no test written yet is
+listed in `qa/ui/results.json` under `no_test`. `--ui-account <name>` runs one account's cases only (the rest are in
+`left_out`). A case that names no test user runs as before, with `--ui-login` / `--ui-auth` from config or logged out.
+`execute web --pending` shows who runs as whom, with no request.
+
+- Cases that go through the login themselves (a fresh login, the login overlay, a first login, an account merge) are
+  BLOCKED: starting signed in would change what they test, and neither a test nor an agent is given a number or an OTP.
+- A `single_use` test user takes one number of its account's `phones` per case. It is spent when the case starts.
+- A session is cookies only (read in the mweb source; not yet tried on a real environment). It is kept beside the
+  saved logins, mode 600, never in the run folder. What a run leaves there (traces, reports, page snapshots) has the
+  session and the number taken out; a screenshot shows what the page showed. The profile page shows its user's number.
+- With several accounts each one has its own `report-<n>-<account>.json` and `html-report-<n>-<account>`.
+
+Two overrides give every case one login instead, when passed on the command line. `--ui-login <file>` (`{"phone",
+"otp"}` of a test account whose number and OTP stay fixed on the environment): `derive_ui` also writes
+`tests/login.setup.ts`, a Playwright setup step that logs in from `UI_LOGIN_PHONE` / `UI_LOGIN_OTP` and saves the
+session the cases start from, so nothing expires; the values reach the Playwright process only, and the login step is
+not a case, so its trace is never attached to the store. A failed login records every case BLOCKED ("not run — the
+login step failed …"). `--ui-auth <file>`: a session recorded with `npx playwright codegen --save-storage=<file>
+<base url>`, which expires.
+
 The base URL can come from the environment: `testing.environments` (the names a run may target) and
 `testing.base_url_template` (`https://{env}.1mg.com`) give `--env jupiter` the URL `https://jupiter.1mg.com`;
 `preflight setup-web` stores both, and the login file's path, under `TESTING` in config.json, and preflight
@@ -236,8 +263,11 @@ not work, and writes `qa/agent/<extid>/verdict.json` with a screenshot for every
   `rfc_agent/hooks/guard_browser.py` refuses a navigation off the run's base address; the base address must
   be a named test environment (`testing.agent_hosts`, or `testing.base_url_template` with an environment
   from `testing.environments`; `execute ui-agent --hosts <host>` passes it); and the agent is never given a
-  credential — login is a recorded session (`--ui-auth`), `testing.ui_login` is ignored, and without a
-  session the cases run logged out. Runs on claude-code and on axon (not plain `pi`, which has no MCP): the guard is one script, a Claude Code hook there and run by `rfc-tools.js` on Axon, where the verdict check also runs on each write of the verdict instead of through a shell. The guard cannot see where a click leads, so none of this
+  credential — it starts in a browser signed in as its case's account (the accounts file, grouped as in
+  `execute_web`) or with a recorded session (`--ui-auth`); `testing.ui_login` is ignored, and without either
+  the cases run logged out. Its only shell command is the verdict check, and the test users' folder is closed
+  to its file tools. It sees what the page shows, which can be its test user's own number; what it writes is
+  masked. A failed case of a single-use user is not run a second time. Runs on claude-code and on axon (not plain `pi`, which has no MCP): the guard is one script, a Claude Code hook there and run by `rfc-tools.js` on Axon, where the verdict check also runs on each write of the verdict instead of through a shell. The guard cannot see where a click leads, so none of this
   makes the stage safe to point at production.
 - **Needs.** `npm ci` in `tools/ui-runner`, then one `npx playwright install chromium` there, or
   `testing.agent_browser=chrome`. `tools/ui-runner/package.json` pins `@playwright/mcp` and `@playwright/test`
@@ -337,7 +367,7 @@ engine. Each run gets a sandboxed `HOME`, a local Langfuse stand-in, and no devi
 
 | What QSphere does | What O1 must keep |
 |---|---|
-| **Generate:** `harness run testing --feature F --prd P --rfc P --run-dir R --no-interactive --engine axon --set testing.storage=json --disable testing.store --disable testing.prerequisites` | Parses, and the pipeline is `sources → generate_cases → render_xlsx`. `--prd P` alone also parses and runs (see Inputs) |
+| **Generate:** `harness run testing --feature F --prd P --rfc P --run-dir R --no-interactive --engine axon --set testing.storage=json --disable testing.store --disable testing.prerequisites` | Parses, and the pipeline is `sources → generate_cases → review_cases → render_xlsx`. The review adds 25-40 minutes to the job; `--disable testing.review` leaves it out. `--prd P` alone also parses and runs (see Inputs) |
 | Reads `R/qa/cases.json` (a list; at most 300 rows) | Each row has `id title priority surface precondition steps test_data expected execution module scenario_id`. The `generate_cases` gate enforces these keys |
 | **Seed:** `JsonCaseStore(R/store, upload_status="CONFIRMED").upsert_cases(F, rows)`, then appends `account:<profile>` to `data[extid]["tags"]` in the file at `summary["path"]`. It also writes `R/qa/sources.json` = `{feature, rfc_run_dir: "", sources: [], origin: "qsphere"}` | The summary carries `path`. The file is a dict keyed by extid, and each entry has a `tags` list. The executors' JSON store is `R/store`. `account:<profile>` is the profile `execute_app` signs the device in with (`app_agent.profile_of`) |
 | **Android:** `python -m workflows.testing.execute android --run-dir R --env E --android-mode agent --app-variant debug\|dev-release\|prod --engine axon [--maestro-repo M] [--production --test-account]` | Parses. Writes `qa/android/results.json` `results[]` with `extid status reason cause`, `qa/android/<extid>/verdict.json`, and `qa/android/<extid>/draft.yaml` for a PASS |
@@ -376,7 +406,8 @@ QSphere and the service with QSphere's read-only MCP `list_services`.
 |---|---|
 | Route | `POST <url>/worker/import/cases` (only on QSphere `master`; `main` has no such route) |
 | Identity of a case | service + `testing.qsphere_source` (default `test-agent`, the source QSphere's own worker uses, so O1 and QSphere keep one set of cases per PRD) + the case id. A later upload updates an unedited draft and leaves a case reviewed or edited in QSphere alone (counted as `protected`) |
-| Mapping | as QSphere's own `testagent_cases.cases_from_rows`: id → `external_id`; the id's code → category; surface → platform (`backend` → `api`); module → group; QA comment → reference; steps one per line |
+| Ids that are taken | before the upload, `store_cases` reads the ids in the whole service. A case with the id of another case (another title and other steps; approved, rejected or in another requirement) gets the next free number in every file of the run and in the workbook; `qa/store.json` lists them under `renumbered`. The same case keeps its id. An unreviewed draft of the same requirement is updated in place, as before |
+| Mapping | as QSphere's own `testagent_cases.cases_from_rows`, but the title is `[<case id>] <title>`, because QSphere's lists do not show the id (taken off again when a case is read back); id → `external_id`; the id's code → category; surface → platform (`backend` → `api`); module → group; QA comment → reference; steps one per line |
 | Tags | at most 8 (QSphere keeps no more): source, `exec:`, `surface:`, `scenario:`, the code, then `source:` / `jira:` |
 | Not supported | reading cases back, runs, executions, attachments, comments (flow 2): those calls raise, naming the store. Approved cases run from QSphere itself |
 | Runs QSphere starts | never upload: `O1_LAUNCHER=qsphere` always gets the JSON store (F3) |
@@ -397,10 +428,42 @@ sources.
 | `--jira KEY[,KEY]` | Jira tickets as sources. Each is fetched exactly as rfc-agent's Scope fetches one (its Atlassian session, Axon's on Axon), byte for byte, into `inputs/jira-<KEY>.md`. A resumed run does not fetch again. Needs `ATLASSIAN.SITE` |
 | `--brief TEXT` | A short text saying what to test, kept verbatim as `inputs/brief.md` |
 | `--flow-id` `--attempt-id` `--qsphere-job` | QSphere's ids (see below). Also on `python -m workflows.testing.execute` and `python -m workflows.testing.evaluation`, which pass them on |
-| `--from-cases` | Skip generation: load an existing `cases.json` or `.xlsx` as the suite. It is still held to the full `generate_cases` gate |
-| `--curl` `--env` `--build` `--route-map` | `execute_be` only (`--env` and `--build` name the run for every executor) |
+| `--from-cases` | Skip generation: load an existing `cases.json` or `.xlsx` as the suite. It is held to the `generate_cases` gate for shape and `http` grammar, not to the `suite_rules` a generated suite must also meet |
+| `--personas FILE` | `derive_spec`, `execute_be`: a filled copy of the run's `qa/personas.json` (or `testing.personas`). Per test user: `curl` = the path of a captured curl, `ids` = the real values behind `{{P1.name}}` in the steps, `check` = a GET and a Require that show whose session it is. A case whose persona has no curl is BLOCKED, one whose ids are empty is not derived; both say so. Never put a password, OTP, cookie or token in it |
+| (no flag) `~/.config/test-users/<env>.json` | `derive_spec`, `execute_be`, `derive_ui`, `execute_web`, `execute_ui_agent`: the environment's test users, see [Test users from an accounts file](#test-users-from-an-accounts-file). `testing.accounts` names another file or turns it `off`; `--personas` and `--curl` win over it |
+| `--curl` `--env` `--build` `--route-map` | `execute_be` only; `--curl` is the identity of the cases that name no persona (`--env` and `--build` name the run for every executor) |
 | `--base-url` `--ui-login` `--ui-auth` | `execute_web` |
 | `--maestro-report` `--maestro-flows` `--maestro-map` `--maestro-blocked` | `publish_app` |
+
+### Test users from an accounts file
+
+A backend run and a web run (`execute web`, `execute ui-agent`) log their own test users in. A person types each number,
+and the environment's one fixed OTP, into `~/.config/test-users/<env>.json` (mode 600, never in a repository);
+`accounts.py` documents the format. Before
+`derive_spec` and `execute_be` work on the cases, `prepare_users.py`:
+
+1. finds the personas of the selected cases and the account that serves each (`personas`, per feature);
+2. reuses the account's saved login while it works, else logs in once on mobile web (`user_login.py`);
+3. reads the values the steps and checks really use, from the reviewed list of the service (`user_values/<service>.json`,
+   plus `~/.config/test-users/values/<service>.json`), and leaves the persona check to `execute_be` as before.
+
+- A user that is not ready blocks only its own cases, with the reason. A failed login is not tried twice in a run.
+- A number the service does not call an existing user is never verified: that would create an account. The service's
+  answer is all there is to go by, so type only numbers that have been signed in with before.
+- A persona with `single_use` takes a number from its account's `phones`; the number is spent as soon as a case writes
+  with it.
+- A value with no entry in the list stops the run before anybody is logged in, naming the value and the persona.
+- Only `kind: "prestag"` is accepted, and never the live site.
+- No number, OTP or value is printed or put in a report. `qa/users.json` holds account names and states only; the ids
+  end up in `qa/spec.json`, as they do with `--personas`.
+
+`python -m workflows.testing.prepare_users init --env E --run-dir R` lists the suite's test users that no account serves
+yet; `--write` adds empty accounts for them (`--group normal_user=P2,P9` puts users one number can be at once together).
+It never changes what is already in the file. `/test-agent:test` offers it with the prerequisites, and
+`/test-agent:execute` before a backend run.
+
+`python -m workflows.testing.prepare_users check --env E --run-dir R` says what is still to be typed, with no request;
+`--login` logs the users in and says ready, login failed, missing value or wrong state for each.
 
 ### Without an RFC: `--prd`, `--jira`, `--brief`
 
@@ -436,7 +499,7 @@ session of `execute_ui_agent` and `execute_app` gets its own observation under t
 
 ## Flags
 
-All 47 are `testing.*`, registered in `flags.py` with help text, and declared on `WORKFLOW.flags`. Today
+All 49 are `testing.*`, registered in `flags.py` with help text, and declared on `WORKFLOW.flags`. Today
 they are introspectable through the registry — after workflow discovery (`harness.workflows.names()`,
 which imports each workflow package and so registers its flags), `harness.flags.describe(owner="testing")`
 returns the machine-readable rows, including type, default, env var and help. `harness flags --workflow testing
@@ -462,6 +525,8 @@ drops `derive_spec` and `execute_be`, since both read from the store. The harnes
 | `testing.run_template` | str | `"{feature} · {env} · {build}"` | Test-run summary, which is also the run's reuse key |
 | `testing.upload_status` | `PROPOSED`\|`CONFIRMED` | `PROPOSED` | Status a case is stored with. CONFIRMED skips review and is accepted by the JSON store only |
 | `testing.exec_tag` | str | `"exec:http"` | The tag a case must carry to be machine-executable |
+| `testing.review` | bool | `True` | Run `review_cases` between generation and the workbook: about $6-10 and 25-40 minutes |
+| `testing.review_rounds` | int | `2` | `review_cases`: fix rounds at most |
 | `testing.evaluate` | bool | `False` | Run the evaluator stage in the pipeline. Off: it runs on demand (`--stages evaluate --enable testing.evaluate`, or `/test-agent:evaluate`) |
 | `testing.store` | bool | `True` | Run `store_cases` |
 | `testing.prerequisites` | bool | `True` | Run `prerequisites` |
@@ -493,8 +558,10 @@ drops `derive_spec` and `execute_be`, since both read from the store. The harnes
 | `testing.insecure_tls` | bool | `True` | Skip TLS verification when connecting to the store. **Default `True` to match today's behaviour** (see below) |
 | `testing.curl_path` | str | `/usr/bin/curl` | curl binary |
 | `testing.timeout_s` | int | `30` | Per-request timeout |
-| `testing.curl` / `.env` / `.build` / `.route_map` | str | `""` | `execute_be` inputs, also settable as CLI inputs |
-| `testing.attach_responses` | bool | `False` | Attach each case's full JSON response to its execution. Off because Kiwi attachments are readable by every account |
+| `testing.curl` / `.env` / `.build` / `.route_map` | str | `""` | `execute_be` inputs, also settable as CLI inputs. A route map that is not there stops the run |
+| `testing.header_map` | str | `""` | `execute_be` (`--header-map`): what this environment's edge reads for a header the contract names, `{"x-client": {"android": {"x-platform": "android-99.0.0"}}}`. The case's own header still goes out. Without a map, a case for another client than the captured curl's `x-platform` is BLOCKED |
+| `testing.accounts` | str | `"auto"` | The test users a backend or web run logs in: `auto` = `~/.config/test-users/<env>.json` when it exists, `off`, or a path. Its `route_map` and `header_map` apply when the flags above are empty |
+| `testing.attach_responses` | str | `auto` | Attach each case's full JSON response to its execution: `auto` = on for QSphere, off for Kiwi and JSON; `true` / `false`. Phone numbers, emails, people's names, dates of birth, addresses, photos and credentials are masked |
 | `testing.cohort_path` | str | `""` | Dotted response path recorded as the `cohort_observed` execution property. Empty = not recorded |
 | `testing.base_url` | str | `""` | `execute_web`: the web app's origin on the target environment (`--base-url`) |
 | `testing.ui_auth` | str | `""` | `execute_web`: Playwright storage-state file with a logged-in session (`--ui-auth`); passed through, never read |
@@ -502,6 +569,7 @@ drops `derive_spec` and `execute_be`, since both read from the store. The harnes
 | `testing.environments` | str | `""` | Comma-separated environments a run may target; the command offers them |
 | `testing.base_url_template` | str | `""` | `execute_web`: base URL with `{env}`, used when `--base-url` is absent |
 | `testing.ui_headed` | bool | `False` | `execute_web`: a visible, slowed-down browser to watch the suite |
+| `testing.ui_account` | str | `""` | `execute_web`, `execute_ui_agent`: run only this account's cases (`execute --ui-account normal_user`). Empty = every account's |
 | `testing.ui_login` | str | `""` | `execute_web`: JSON `{"phone", "otp"}` of a test account; a login step runs before the cases (`--ui-login`) |
 | `testing.ui_device` | str | `"Pixel 7"` | `execute_web`: device emulated (the web cases are mweb); empty = desktop |
 | `testing.ui_timeout_s` | int | `60` | `execute_web`: per-test timeout |

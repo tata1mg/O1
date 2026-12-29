@@ -7,6 +7,7 @@ DENY only root-find (with a substitution hint), NO OPINION otherwise.
 """
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -164,3 +165,14 @@ def test_never_classes_stay_silent_outside_sandbox():
     # interactive sessions (no RFC_AGENT_RUN_DIR): the original inert precision contract holds
     assert run_hook("awk -F: '{print $1}' f > s.txt") is None
     assert run_hook("python3 x.py") is None
+
+
+def test_a_stage_that_holds_a_login_runs_its_declared_command_and_nothing_else():
+    """`cat` is approved everywhere else, and reads any file of this user: saved logins and test numbers too."""
+    env = {**os.environ, "RFC_AGENT_RUN_DIR": "/run", "RFC_AGENT_ALLOWED_COMMANDS": "/py check.py"}
+    secret = "cat ~/.config/test-users/mars.json"
+    assert run_hook(secret, env)["permissionDecision"] == "allow"  # why the switch exists
+    env["RFC_AGENT_ONLY_DECLARED_COMMANDS"] = "1"
+    for cmd in (secret, "ls ~/.config", f"/py check.py qa/agent/TC-1; {secret}", f"/py check.py $({secret})", "pwd"):
+        assert run_hook(cmd, env)["permissionDecision"] == "deny", cmd
+    assert run_hook("/py check.py qa/agent/TC-1", env)["permissionDecision"] == "allow"

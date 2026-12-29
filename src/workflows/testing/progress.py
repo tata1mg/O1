@@ -46,6 +46,7 @@ LIFECYCLE = ("STAGE started", "gate PASSED", "gate FAILED", "ENGINE FAILURE", "i
 #: What each stage is doing when its log says nothing more specific.
 DEFAULT_PHASE = {
     "sources": "collecting the inputs", "generate_cases": "starting", "render_xlsx": "building the workbook",
+    "review_cases": "a reviewer is reading the suite, then a fixer corrects it",
     "evaluate": "starting", "store_cases": "uploading to Kiwi", "prerequisites": "starting",
     "derive_spec": "deriving the request spec", "execute_be": "sending the requests",
     "derive_ui": "starting", "execute_web": "running the browser tests", "publish_app": "recording the Maestro run",
@@ -185,7 +186,8 @@ class Tracker:
 
     def _count(self, cur: StageState) -> str:
         if cur.stage == "generate_cases" and cur.phase == "writing cases":
-            n = count_ids(self.run_dir / "qa/cases.json", "TC-")
+            n = sum(count_ids(p, "TC-") for p in (self.run_dir / "qa/cases.json",
+                                                  *(self.run_dir / "qa/parts").glob("*.json")))
             return f"{n} so far" if n else ""
         if cur.stage == "generate_cases" and cur.phase == "writing scenarios":
             n = count_ids(self.run_dir / "qa/scenarios.json", "TS-")
@@ -222,7 +224,7 @@ def phase_of(stage: str, text: str) -> str:
         if stage == "generate_cases":
             if target.endswith("scenarios.json"):
                 return "writing scenarios"
-            if target.endswith("cases.json"):
+            if target.endswith("cases.json") or "parts/" in target:
                 return "writing cases"
         if stage == "evaluate" and target.endswith("eval.json"):
             return "writing the scorecard"

@@ -249,7 +249,8 @@ def _items(doc, section: str) -> list[dict]:
     return [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
 
 
-def render_md(feature: str, facts_: dict, doc) -> str:
+def render_md(feature: str, facts_: dict, doc, personas: dict | None = None, setups: dict | None = None,
+              cases: list[dict] | None = None) -> str:
     """`qa/prerequisites.md`: sections 1-3 and 8 from the plan (Python), 4-7 from the model's file."""
     changes = {c["id"]: c for c in facts_.get("changes", [])}
     L = [f"# Prerequisites — {feature}", "",
@@ -306,10 +307,53 @@ def render_md(feature: str, facts_: dict, doc) -> str:
     none = doc.get("no_prerequisites") if isinstance(doc, dict) else None
     L += ["", "## 9. Cases with no prerequisites", "",
           f"{len(none or [])}: {_ids(none or [], 30) or 'none'}", ""]
+    L += _persona_sections(personas or {}, setups or {}, cases or [])
     notes = doc.get("notes") if isinstance(doc, dict) else None
     if isinstance(notes, list) and notes:
         L += ["## Notes", ""] + [f"- {_cell(n)}" for n in notes] + [""]
     return "\n".join(L)
+
+
+def _persona_sections(personas: dict, setups: dict, cases: list[dict]) -> list[str]:
+    """Sections 10 and 11: the test users and the page states, from the generator's own files."""
+    def used(field: str, key: str) -> str:
+        return _ids([c.get("id") for c in cases if str(c.get(field) or "") == key], 4)
+
+    L = ["", "## 10. Test users", ""]
+    if personas:
+        L += ["Backend and web cases: type one number per kind of user, and the environment's OTP, into its accounts "
+              "file; the run then logs them in and reads their ids itself. Add this suite's users to it with "
+              "`python -m workflows.testing.prepare_users init --env <env> --run-dir <run> --write`. Or fill a copy of "
+              "`qa/personas.json` (a captured curl and the ids per user) and pass it as `--personas`. "
+              "Keep both out of the repository.", "",
+              "| Persona | Who | State it must be in | How to create | Ids to supply | One use only | Cases |",
+              "|---|---|---|---|---|---|---|"]
+        for pid, p in personas.items():
+            states = p.get("states") or []
+            L.append(f"| {_cell(pid)} | {_cell(p.get('label'))} | "
+                     f"{_cell('; '.join(map(str, states)) if isinstance(states, list) else states)} | "
+                     f"{_cell(p.get('how_to_create'))} | {_cell(', '.join(p.get('ids') or {}))} | "
+                     f"{'yes' if p.get('single_use') else 'no'} | {_cell(used('persona', pid))} |")
+    else:
+        L.append("None.")
+    L += ["", "## 11. Page setups", ""]
+    if setups:
+        L += ["Configure every setup of round 1, run its cases, then change the page for the next round. The marker is "
+              "a text only that setup shows: a case that does not find it is BLOCKED, not failed. Put the ids of a "
+              "setup in the same file as the users: `\"S1\": {\"ids\": {...}}`.", "",
+              "| Round | Setup | Page | Cohort | Client | Components, in order | Marker | Ids to fill in | Live when "
+              "| Cases |",
+              "|---|---|---|---|---|---|---|---|---|---|"]
+        for sid, r in sorted(setups.items(), key=lambda kv: str(kv[1].get("round") or 1)):
+            parts = r.get("components") or []
+            L.append(f"| {_cell(r.get('round') or 1)} | {_cell(sid)} "
+                     f"| {_cell(r.get('page'))} | {_cell(r.get('cohort'))} | {_cell(r.get('client'))} | "
+                     f"{_cell('; '.join(map(str, parts)) if isinstance(parts, list) else parts)} | "
+                     f"{_cell(r.get('marker'))} | {_cell(', '.join(r.get('ids') or {}))} | "
+                     f"{_cell(r.get('confirmed_by'))} | {_cell(used('page_setup', sid))} |")
+    else:
+        L.append("None.")
+    return L + [""]
 
 
 def render_template(feature: str, doc) -> str:

@@ -12,7 +12,9 @@ What Python owns, because none of it is judgement:
     result is never handed to an agent, since there is nothing to judge it against;
   * where — the run's base address, which must be a named test environment (`ui_agent.host_problem`);
   * the browser — one Playwright MCP server per case, own profile, own output folder, started already
-    logged in from a recorded session. The agent is never given a credential;
+    logged in: from the session of the account that serves the case's test user (`..web_users`), or from a
+    recorded one (`--ui-auth`). The agent is never given a number, an OTP or a cookie. It does see what the
+    page shows, which on a profile page is the test user's own number; what it writes down is masked;
   * the limits — an action count the browser guard enforces, and a wall-clock timeout;
   * the verdict's standing — it is checked against its evidence and against the session's trace; a FAIL is
     run a second time in a fresh browser; a session that leaves no usable verdict is an ERROR (the
@@ -40,7 +42,7 @@ from pathlib import Path
 
 from harness.contracts import EngineFailure, RunContext, Stage, StageResult
 
-from ... import ui_agent, ui_record
+from ... import ui_agent, ui_record, web_users
 from ...store import finish_run, get_store
 from .. import (
     _stage_persona,
@@ -82,7 +84,7 @@ def _servers(ctx: RunContext) -> tuple[str, ...]:
     return (ui_agent.SERVER, *extra)
 
 
-def _settings(ctx: RunContext) -> dict:
+def _settings(ctx: RunContext, accounts: bool = False) -> dict:
     """Where and how the run drives the browser, or EngineFailure naming what is missing."""
     env_name = str(ctx.inputs.get("env") or ctx.flag("testing.env", "") or "")
     template = str(ctx.flag("testing.base_url_template", "") or "")
@@ -116,7 +118,7 @@ def _settings(ctx: RunContext) -> dict:
     # `testing.ui_login` (a number and an OTP, for execute_web's login step) is deliberately not used: the
     # agent is never given a credential. Without a recorded session the cases run logged out, and say so.
     forbid, allowed = forbid_of(ctx, "execute_ui_agent")
-    if "neucoins" in allowed and auth and not test_account:
+    if "neucoins" in allowed and (auth or accounts) and not test_account:
         raise EngineFailure("execute_ui_agent: --allow neucoins on a logged-in run lets the agent redeem or toggle "
                             "the account's NeuCoins. Only on a TEST account: pass --test-account (the command "
                             "asks), or drop neucoins from --allow.")
@@ -142,14 +144,17 @@ def _settings(ctx: RunContext) -> dict:
 
 def case_settings(case, settings: dict) -> dict:
     """The run's settings as one case sees them: a guest case gets no session (and no test-account line),
-    whatever the run was given. A case that needs a user, or has no opinion, keeps the run's session."""
+    whatever the run was given. A case that needs a user, or has no opinion, keeps the run's session. With an
+    accounts file the case's test user has already decided it."""
+    if "account" in settings:
+        return settings
     if ui_agent.case_auth(case) != ui_agent.GUEST or not settings.get("auth"):
         return settings
     return {**settings, "auth": "", "test_account": False}
 
 
 def login_of(settings: dict) -> str:
-    return "recorded session" if settings.get("auth") else "none"
+    return settings.get("account") or ("recorded session" if settings.get("auth") else "none")
 
 
 def build_prompt(case, folder: Path, settings: dict, notes: str, code_context: bool, route: str = "",
@@ -226,7 +231,7 @@ def _run_case(stage: Stage, ctx: RunContext, case, folder: Path, label: str, set
     """One agent session for one case -> its verdict (the agent's when it stands, else Python's)."""
     from harness.engines import Containment, EngineRequest
     from harness.events import events_path
-    from rfc_agent.hooks import guard_browser
+    from rfc_agent.hooks import approve_readonly, guard_browser
 
     if folder.exists():
         shutil.rmtree(folder)  # a verdict or a screenshot from an earlier run must not pass for this one's
@@ -248,13 +253,15 @@ def _run_case(stage: Stage, ctx: RunContext, case, folder: Path, label: str, set
              guard_browser.COUNT_FILE_ENV: str(count_file),
              guard_browser.VERDICT_FILE_ENV: str(folder / ui_agent.VERDICT),
              guard_browser.VERDICT_EVERY_ENV: str(VERDICT_EVERY),
-             guard_browser.FORBID_ENV: settings.get("forbid", "")},
+             guard_browser.FORBID_ENV: settings.get("forbid", ""),
+             approve_readonly.ONLY_DECLARED_ENV: "1"},
         containment=Containment(
-            writable_roots=(ctx.run_dir,),
+            writable_roots=(ctx.run_dir,), readable_roots=(ctx.run_dir, SKILL_PATH.parent),
             # For an engine that is not claude-code (which grants from the stage and holds the browser with
             # its own hook): the tools by name, the same guard script on every browser call, and the
             # verdict check run on each write of the verdict instead of through a shell.
-            allowed_tools=agent_grants(servers),
+            # (the search tools are left out: only `read` is held to the folders above)
+            allowed_tools=tuple(t for t in agent_grants(servers) if t not in ("Grep", "Glob", "LS")),
             tool_guards=((f"mcp__{ui_agent.SERVER}__", (sys.executable, str(Path(guard_browser.__file__)))),),
             write_checks=((str(folder / ui_agent.VERDICT), (sys.executable, str(CHECK_SCRIPT), rel)),),
             hooks_enabled=bool(ctx.flag("hooks", True)),
@@ -328,16 +335,18 @@ def _run_case(stage: Stage, ctx: RunContext, case, folder: Path, label: str, set
             "finished_at": datetime.now(UTC).isoformat(timespec="seconds"), "folder": str(folder)}
 
 
-def _needs_session(case, folder: Path) -> dict:
-    """A case that needs a logged-in user on a run with no session: BLOCKED before any browser or model starts
-    — its outcome is known, and a session would only spend money finding it out."""
+def _needs_session(case, folder: Path, why: str = "") -> dict:
+    """A case that needs a logged-in user on a run with no session, or whose account is not ready (`why`):
+    BLOCKED before any browser or model starts — its outcome is known, and a session would only spend money
+    finding it out."""
     if folder.exists():
         shutil.rmtree(folder)
     folder.mkdir(parents=True)
-    verdict = {**ui_agent.blocked(case.extid, "needs a logged-in session, none given",
-                                  "The case needs a logged-in user (its Precondition or an auth:user tag) and this "
-                                  "run has no --ui-auth. No session was started.", cause="test data"),
-               "login": "none"}
+    blocked_on, reason = ("its test user cannot be used", f"{why}. No session was started.") if why else (
+        "needs a logged-in session, none given",
+        "The case needs a logged-in user (its Precondition or an auth:user tag) and this run has no --ui-auth. "
+        "No session was started.")
+    verdict = {**ui_agent.blocked(case.extid, blocked_on, reason, cause="test data"), "login": "none"}
     write_json(folder / ui_agent.VERDICT, verdict)
     return {**verdict, "duration_s": 0.0, "browser_calls": 0, "browser_actions": 0, "cost_usd": 0.0,
             "cost_known": True, "_trace": [], "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -449,7 +458,16 @@ def _engine(stage: Stage, ctx: RunContext) -> StageResult:
     if ctx.engine is None:
         raise EngineFailure("execute_ui_agent needs a model engine but none was resolved — run it through "
                             "the harness CLI.")
-    settings = _settings(ctx)
+    book = web_users.active(ctx)
+    settings = _settings(ctx, accounts=book is not None)
+    users = web_users.Plan()
+    if book is not None:
+        web_users.check_origin(book, settings["base_url"])
+        users = web_users.assign(ctx, book, cases)
+        cases = [c for c in cases if c.extid not in users.left_out]
+        if not cases:
+            raise EngineFailure(f"no CONFIRMED web case runs as account {web_users.name_of(ctx)}: " + "; ".join(
+                f"{e} {w}" for e, w in users.left_out.items())[:600])
     unusable = {c.extid: "the case id cannot name a folder — give the case a plain extid: tag"
                 for c in cases if not ui_agent.safe_id(c.extid)}
     unusable |= {c.extid: "the case states no expected result — it needs QA input before anyone can pass "
@@ -460,6 +478,21 @@ def _engine(stage: Stage, ctx: RunContext) -> StageResult:
                      why="the CONFIRMED web UI cases an agent will execute in a browser, and those it "
                          "cannot judge (no expected result, or an id that cannot name a folder)",
                      cases=len(runnable), not_executed=sorted(unusable), base_url=settings["base_url"])
+
+    if book is not None:
+        for g in users.groups:  # nobody is logged in for a case that will not run
+            g.extids = [e for e in g.extids if e not in unusable]
+        users.groups = [g for g in users.groups if g.extids]
+        users = web_users.prepare(ctx, book, users)
+        web_users.record_plan(ctx, stage.name, users)
+
+    def for_case(case) -> tuple[web_users.Group | None, dict]:
+        """Whose case it is, and the run's settings with that account's session in them."""
+        group = users.group_of(case.extid)
+        if group is None or group.kind == web_users.AS_BEFORE:
+            return None, settings
+        return group, {**settings, "auth": group.state, "test_account": False,
+                       "account": group.login if group.kind == web_users.ACCOUNT else "none"}
 
     # The store run first, and each batch recorded as it finishes: a run that dies in batch 3 has still
     # recorded batches 1 and 2. Two attach calls, because the store's run gate is one required tag at a time.
@@ -477,7 +510,10 @@ def _engine(stage: Stage, ctx: RunContext) -> StageResult:
         raise _store_down("create the run in", exc) from None
     header = {"feature": feature, "environment": settings["environment"], "build": settings["build"],
               "base_url": settings["base_url"], "device": settings["device"] or "desktop",
-              "login": login_of(settings), "allow": settings["allow"],
+              "login": login_of(settings) if book is None else
+              ", ".join(dict.fromkeys(for_case(c)[1].get("account") or login_of(settings) for c in runnable
+                                      if c.extid not in users.blocked)) or "none",
+              "allow": settings["allow"], **({"left_out": users.left_out} if users.left_out else {}),
               "production": settings["production"], "test_account_confirmed": settings["test_account"],
               "run_id": run.run_id, "run_url": run.url}
     not_executed = []
@@ -509,11 +545,38 @@ def _engine(stage: Stage, ctx: RunContext) -> StageResult:
 
     save()
     stage_otel = stage_context()
+
+    def as_account(case, folder: Path, group: web_users.Group, own: dict, notes: str) -> dict:
+        with case_observation(ctx, f"case:{case.extid}", stage_otel, case.extid) as parent:
+            verdict = _run_case(stage, ctx, case, folder, f"{stage.name}.{case.extid}", own, notes, obs_parent=parent)
+            if verdict["status"] == ui_agent.FAIL and confirm:
+                if group.single_use:  # its user is changed by now: a second run would meet somebody else
+                    verdict |= {"confirmation": "not repeated: the case uses up its test user", "confirmed": False}
+                else:
+                    verdict = _confirm(stage, ctx, case, verdict, own, notes, obs_parent=parent)
+        if group.kind == web_users.ACCOUNT:
+            left = [folder, folder.with_name(f"{folder.name}.confirm")]
+            left += [p for p in ctx.path("logs").glob(f"{stage.name}.{case.extid}*")
+                     if p.name[len(f"{stage.name}.{case.extid}"):][:1] in (".", "")]
+            web_users.scrub(group, *left)
+            verdict = web_users.masked(verdict, group.phone)
+            on_disk = read_json(folder / ui_agent.VERDICT, {})
+            write_json(folder / ui_agent.VERDICT, web_users.masked(on_disk, group.phone))
+            if (own_notes := folder / ui_agent.NOTES).is_file():  # they reach the next cases' prompts
+                text = web_users.masked(own_notes.read_text(encoding="utf-8", errors="replace"), group.phone)
+                own_notes.write_text(text, encoding="utf-8")
+        return verdict
+
     for start in range(0, len(runnable), size):
         batch = runnable[start:start + size]
 
         def one(case, notes=notes) -> dict:
             folder = ctx.path(ui_agent.AGENT_DIR) / case.extid
+            if case.extid in users.blocked:
+                return _needs_session(case, folder, users.blocked[case.extid])
+            group, own = for_case(case)
+            if group is not None:
+                return as_account(case, folder, group, own, notes)
             if ui_agent.case_auth(case) == ui_agent.USER and not settings["auth"]:
                 return _needs_session(case, folder)
             # its own observation under this stage's span: the pool thread has no tracing context of its own
@@ -524,6 +587,9 @@ def _engine(stage: Stage, ctx: RunContext) -> StageResult:
                     verdict = _confirm(stage, ctx, case, verdict, settings, notes, obs_parent=parent)
             return verdict
 
+        for case in batch:  # here and not in the threads: they would overwrite each other's line
+            if (group := for_case(case)[0]) is not None:
+                web_users.start(ctx, book, group, case.extid)
         with ThreadPoolExecutor(max_workers=len(batch)) as pool:
             verdicts = list(pool.map(one, batch))
         notes = _merge_notes(ctx, batch)
@@ -605,4 +671,6 @@ STAGE = Stage(
     gate=_gate,
     engine=_engine,
     allow_commands=(CHECK_VERDICT,),
+    # the test users' numbers and saved logins: the browser starts signed in, the agent never sees how
+    disallowed_tools="Read(~/.config/test-users/**),Read(~/.secrets/**)",
 )  # no `mcp_servers` here: the browser is defined per case (`_run_case`), not in the config file
