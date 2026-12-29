@@ -1,0 +1,35 @@
+src/workflows/testing/user_values/__init__.py
+  s_3752b2ac080a30::t_7e90d06d5fa59c 7,71-77
+  s_3752b2ac080a30::t_531e867a2c33df 8-11
+src/workflows/testing/user_values/home-page.json
+  s_3752b2ac080a30::t_7e90d06d5fa59c 2-9
+tests/testing/test_prepare_users.py
+  s_3752b2ac080a30::t_dc623da869e39e 312
+  s_3752b2ac080a30::t_7e90d06d5fa59c 292,303-306
+plugins/test-agent/.claude-plugin/plugin.json
+  s_0ab7754ce011d5::t_2f6ff6730170f8 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8fec1ab5942f1eb000a94a01c229b68ea52f3f73",
+  "prompts": {},
+  "sessions": {
+    "s_0ab7754ce011d5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a8035aaa-4838-438d-8015-06db7161fe5a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Prabhashish S.Wasu <prabhashish.wasu@1mg.com>"
+    },
+    "s_3752b2ac080a30": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b05f4722-c264-40dc-abc5-a8b94eff5562",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Prabhashish S.Wasu <prabhashish.wasu@1mg.com>"
+    }
+  }
+}
