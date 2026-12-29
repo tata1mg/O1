@@ -324,6 +324,9 @@ case: the case will be selected for automated execution and then verify less tha
   A guest is a persona too: a guest or visitor session has a token, while `without auth` sends none at all. One
   persona per starting state (no orders yet · one open order · a finished order are three), never one account moved
   between states. Keep them few: a new persona only for a new state.
+  **A flag or an experiment is a state of the user**: the cases with it off run as another persona than the cases with
+  it on, and so does each combination of two flags. "Forced off for this session" does not make one user both. Say the
+  state in the persona's `label` and `states`, and in `how_to_create` which group of which flag the account goes in.
 - **`single_use: true`** on a persona whose state a case changes for good (creating or confirming a record). Any other
   case that changes data puts it back with `Cleanup:`.
   **One case per single-use persona**, `http`, `ui` and `manual` together: the first case to run spends the account. A
@@ -422,7 +425,8 @@ environment name can change, the step has the path (`Open /offers`) and the test
   the contract reads the client from, and so does each per-client rule (its own target, its own order, something left
   out for that client);
 - a feature behind a flag or an experiment: on, off (today's behaviour, unchanged), each arm, each kind of caller that is
-  left out, and the fallback when the new part cannot be built. The precondition says `flag on` or `flag off`;
+  left out, and the fallback when the new part cannot be built. The precondition says `flag on` or `flag off`, and the
+  two run as different personas;
 - a list with an order is tested with at least two items, and so is where a new item lands, in the response as well as
   in the editor;
 - every required field of a form or component has its own "missing" case, with everything else valid;

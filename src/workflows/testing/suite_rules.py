@@ -60,6 +60,10 @@ RE_GATE_ON = re.compile(r"\b(?:flag|feature|experiment|rollout)\b[^.\n]{0,40}\b(
 RE_FLAG_NAME = re.compile(r"\bbehind (?:\w+ ){0,2}?`?([A-Za-z]\w*_\w+)`? (?:feature[ -])?flag\b"
                           r"|\bfeature[ -]flag\s+`?([A-Za-z]\w*_\w+)`?|`feature_flag\w*` flag\s+`(\w+)`", re.I)
 RE_OFF = re.compile(r"\b(?:off|disabled|false)\b", re.I)
+#: "`new_cart` flag is forced off", "flag on": (flag, name, flag, state).
+RE_FLAG_STATE = re.compile(r"(?:\b(flag)\s+)?(?:`?\b([A-Za-z]\w*_\w+)\b`?\s*)?(?:\b(?:feature[ -])?(flag)\b\s*)?"
+                           r"(?:=+|:|\bis\b|\bset to\b)?\s*"
+                           r"(?:\b(?:forced|turned|switched)\s+)?\b(on|off|enabled|disabled|true|false)\b", re.I)
 RE_LITERAL = re.compile(r'\w+="([^"]+)"')
 RE_BROKEN = re.compile(r"\b(?:fail(?:s|ed|ure|ing)?|errors?|exception|time[sd]?[- ]?out|down|unreachable|unavailable|"
                        r"broken|concurrent(?:ly)?|simultaneous(?:ly)?|parallel|restart|deploy|logs?|database)\b", re.I)
@@ -279,6 +283,36 @@ def users_of(cases: list[dict], users: dict) -> list[str]:
             out.append(f"personas.json {p}: single_use, but {len(ids)} cases use it ({', '.join(ids)}) — the first one "
                        f"spends it. Give each its own persona")
     return out
+
+
+def _flag_states(text: str, flags: list[str]) -> dict[str, bool]:
+    """{flag: on} as a precondition states it. A flag nobody names is the RFC's only one, else ""."""
+    out = {}
+    for before, name, after, state in RE_FLAG_STATE.findall(text):
+        known = next((f for f in flags if f.lower() == name.lower()), "") if name else ""
+        # `is_default true` is a field of a record and "based on" is no state at all: without a name the RFC gives
+        # as a flag, the text has to call it one.
+        if known or before or after:
+            out[known or name or (flags[0] if len(flags) == 1 else "")] = not RE_OFF.fullmatch(state)
+    return out
+
+
+def flag_users(cases: list[dict], users: dict, flags: list[str]) -> list[str]:
+    """A flag is mostly decided per user, so one test user cannot be in both states: its flag-off cases would see the
+    new feature. A guest has no account to put in a group, and a mocked answer sets the state for that case alone."""
+    seen: dict[tuple[str, str], dict[bool, list[str]]] = {}
+    for c in cases:
+        pid, before = str(c.get("persona") or ""), str(c.get("precondition") or "")
+        user = users.get(pid)
+        if not isinstance(user, dict) or RE_GUEST.search(str(user.get("label") or "")) \
+                or RE_MOCKED.search(f"{before}\n{c.get('steps')}"):
+            continue
+        for name, on in _flag_states(before, flags).items():
+            seen.setdefault((pid, name), {}).setdefault(on, []).append(str(c.get("id")))
+    return [f"personas.json {pid}: {', '.join(by[True])} run as it with {name or 'the flag'} on and "
+            f"{', '.join(by[False])} with it off, but a flag is mostly decided per user — give the cases with it "
+            f"off a persona of their own, whose `label` and `states` say {name or 'the flag'} is off for this user"
+            for (pid, name), by in seen.items() if len(by) == 2]
 
 
 def _sent_client(entry: dict) -> tuple[str, str]:
@@ -1144,6 +1178,7 @@ def failures(cases: list[dict], entries: dict[str, dict], users=None, setups=Non
             out += order_checked(c, entry)
     out += same_request(cases, entries)
     out += users_of(cases, known)
+    out += flag_users(cases, known, (facts or {}).get("flags", []))
     out += http_users(cases, entries, known, (facts or {}).get("internal", []))
     out += checked_where_used(cases, entries, known)
     out += absence_pairs(cases, entries)

@@ -808,9 +808,11 @@ def test_expired_content_can_be_anything():
 def test_a_flagged_feature_is_tested_on_and_off():
     facts = {"gated": suite_rules.source_facts("It ships behind a feature flag.", "")["gated"]}
     on = http("TC-A", GOOD, precondition="The new_page flag is on for this user.")
-    off = http("TC-B", GOOD.replace("/x", "/y"), precondition="The new_page flag is off for this user.")
+    off = http("TC-B", GOOD.replace("/x", "/y"), precondition="The new_page flag is off for this user.",
+               persona="P2")
+    users = {**USERS, "P2": {**USERS["P1"], "label": "new_page off", "states": ["new_page is off"]}}
     assert [f.split(":")[0] for f in suite(on, facts=facts)] == ["flag off"]
-    assert suite(on, off, facts=facts) == []
+    assert suite(on, off, users=users, facts=facts) == []
     assert suite(on, facts=facts, questions=[{"flag": "no off state", "tested_as": "x"}]) == []
 
 
@@ -1046,3 +1048,43 @@ def test_only_a_case_about_prepared_content_requires_the_marker(checks, expected
     with_it = suite(http("TC-A", marked, page_setup="S1", expected=expected), users=users, setups=row)
     good, bad, says = (with_it, without, "is live") if needed else (without, with_it, "remove that `Require`")
     assert good == [] and len(bad) == 1 and says in bad[0], (good, bad)
+
+
+FLAG_USERS = {"P1": {"label": "ordinary user"}, "P2": {"label": "ordinary user, new_cart off"},
+              "P3": {"label": "Guest, no login"}}
+
+
+def flag_users(*told, flags=("new_cart", "quick_pay"), steps="1. Open /cart"):
+    cases = [{"id": f"TC-{i}", "persona": pid, "precondition": before, "steps": steps}
+             for i, (pid, before) in enumerate(told)]
+    return suite_rules.flag_users(cases, FLAG_USERS, list(flags))
+
+
+def test_a_flag_on_and_off_needs_two_users():
+    """PROFILE-PAGE-REVAMP-DMG V2: one user ran the new page and the old one, but the flag is decided per user."""
+    found = flag_users(("P1", "P1 is logged in. new_cart feature flag is on."),
+                       ("P1", "`new_cart` is forced off for this session; quick_pay is on."))
+    assert len(found) == 1 and "TC-0 run as it with new_cart on and TC-1 with it off" in found[0]
+    assert flag_users(("P1", "new_cart flag is on."), ("P2", "new_cart flag is off."), ("P1", "Logged in.")) == []
+    # Two flags, each in one state for this user.
+    assert flag_users(("P1", "new_cart is on; quick_pay is off"), ("P1", "quick_pay flag off")) == []
+
+
+@pytest.mark.parametrize("on, off, flags", [
+    ("flag on", "flag off", []), ("feature flag is enabled", "feature flag is disabled", ["new_cart"]),
+    ("flag on", "new_cart is off", ["new_cart"]),
+    ("feature flag `new_cart` is on", "feature flag `new_cart` = false", []),
+])
+def test_the_ways_a_precondition_says_a_flag_state(on, off, flags):
+    assert len(flag_users(("P1", on), ("P1", off), flags=flags)) == 1
+
+
+def test_what_is_not_one_user_in_two_flag_states():
+    assert flag_users(("P1", "is_default true, based on order 1"), ("P1", "is_default false, the phone is off")) == []
+    assert flag_users(("P3", "new_cart is on"), ("P3", "new_cart is off")) == [], "a guest has no account to move"
+    assert flag_users(("P1", "new_cart is on"), ("P1", "new_cart is off"), steps="1. Mock the flag's answer") == []
+
+
+def test_the_gate_asks_for_a_flag_off_user():
+    cases = [http("TC-A", GOOD, precondition="new_cart is on"), http("TC-B", GOOD, precondition="new_cart is off")]
+    assert any("a flag is mostly decided per user" in f for f in suite(*cases, facts={"flags": ["new_cart"]}))
