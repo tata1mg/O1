@@ -1,0 +1,26 @@
+src/workflows/testing/suite_rules.py
+  s_6a8d8d0dd9060a::t_c8b57fdec75007 66,288-290,292-294,296-312,315-317,1181
+  s_6a8d8d0dd9060a::t_1d681cc016d20c 63-65,291,295
+  s_6a8d8d0dd9060a::t_65e88467de7047 313-314
+src/workflows/testing/skills/qa-test-case-generator/SKILL.md
+  s_6a8d8d0dd9060a::t_c8b57fdec75007 327-329,428-429
+tests/testing/test_unattended_cases.py
+  s_6a8d8d0dd9060a::t_65e88467de7047 811-813,815,1075-1076,1090
+  s_6a8d8d0dd9060a::t_1d681cc016d20c 1051-1074,1077-1089
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e9d025eb4602da3f861e61924e10d0d6743983e8",
+  "prompts": {},
+  "sessions": {
+    "s_6a8d8d0dd9060a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "adb478ab-056e-4de7-ba4d-8232461ec687",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Prabhashish S.Wasu <prabhashish.wasu@1mg.com>"
+    }
+  }
+}
