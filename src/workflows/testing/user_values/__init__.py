@@ -4,9 +4,11 @@
                     "pick": ["id"], "is": "the Self patient"}}
 
 `list` and `pick` name the places to look, first match wins ("" = the whole answer). `where` chooses the row; `none`
-says a row like that must NOT be there. `as` translates a value and `one_of` limits it. `is` says in words whose value
-it is, for the message when the user has none. A file of the same name under `<accounts folder>/values/` adds to the
-shipped one and wins over it: that is where an entry a person has confirmed is saved.
+says a row like that must NOT be there. `row` is for an answer that holds the one record itself, where null means the
+user has none (`"row": ["data.patient", "patient"]`). `as` translates a value and `one_of` limits it. `is` says in
+words whose value it is, for the message when the user has none. A file of the same name under
+`<accounts folder>/values/` adds to the shipped one and wins over it: that is where an entry a person has confirmed is
+saved.
 """
 
 from __future__ import annotations
@@ -66,6 +68,13 @@ def pick(entry: dict, payload) -> tuple[object, str, str]:
     the answer, never its values."""
     who = entry.get("is") or "the record"
     row = payload
+    if "row" in entry:
+        found = [v for p in as_list(entry["row"]) if not is_missing(v := dig(payload, p))]
+        if not found or not isinstance(found[0], dict | None):
+            return None, SHAPE, f"{entry['get']} has no record where the value list looks (it has: {_keys(payload)})"
+        if not found[0]:
+            return None, STATE, f"this user has no {who.removeprefix('the ')}"
+        row = found[0]
     if "list" in entry:
         found = [payload if p == "" else dig(payload, p) for p in as_list(entry["list"])]
         rows = next((f for f in found if isinstance(f, list)), None)

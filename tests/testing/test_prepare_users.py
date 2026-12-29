@@ -289,6 +289,7 @@ def test_a_shared_number_never_serves_a_user_its_case_uses_up(write_book):
 
 
 # ---- values ----------------------------------------------------------------------------------------------------
+ONE = {"list": None, "row": ["data.patient", "patient"]}
 SRC = {"get": "/p", "list": ["patients", ""], "where": {"source": "profile"}, "pick": ["id"], "is": "the Self patient"}
 
 
@@ -299,12 +300,16 @@ SRC = {"get": "/p", "list": ["patients", ""], "where": {"source": "profile"}, "p
     ({}, {"people": []}, "unreadable answer", "it has: people"),
     ({}, {"patients": [{"id": "x", "name": "Asha Rao"}]}, "unreadable answer", "has `source` (they have: id, name)"),
     ({"pick": "photo"}, {"patients": [SELF]}, "unreadable answer", "no `photo`"),
+    (ONE, {"data": {"patient": SELF}}, "", ""), (ONE, {"patient": SELF}, "", ""),
+    (ONE, {"data": {"patient": None, "candidate": MOTHER}}, "wrong state", "this user has no Self patient"),
+    (ONE, {"data": {"people": []}}, "unreadable answer", "no record where"),
+    (ONE, {"data": {"patient": [SELF]}}, "unreadable answer", "no record where"),
     ({}, {"patients": [{**SELF, "id": ""}]}, "missing value", "has no `id` saved"),
     ({"pick": "gender", "one_of": ["m", "f"]}, {"patients": [SELF]}, "unreadable answer", "not one of m, f"),
     ({"none": {"source": "profile"}, "where": {"is_default": True}}, {"patients": [SELF]}, "wrong state",
      "already has")])
 def test_a_value_is_read_or_the_reason_names_fields_and_no_value(entry, payload, kind, said):
-    value, got, why = user_values.pick({**SRC, **entry}, payload)
+    value, got, why = user_values.pick({k: v for k, v in {**SRC, **entry}.items() if v is not None}, payload)
     assert got == kind and said in why and "Asha" not in why and (value == "pt-self") is (kind == "")
 
 
