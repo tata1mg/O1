@@ -7,6 +7,20 @@ versions match `.claude-plugin/plugin.json`.
 
 ### Changed
 
+- **Repo discovery finds more of the services a change needs.** The discovery prompt (now shorter, 1.5 KB)
+  also traces the feature a PRD says it copies, names the service that owns each piece of data (searching by
+  its domain when code search finds none), and checks what each changing service calls and what calls it. Deployments of one codebase count once toward the limit, which is now 25 repos.
+  A "maybe" on the change's path whose reason names the code is ticked; a near-identical name of an untraced
+  "maybe" is offered unticked; data with no
+  owner found is shown on the confirm screen. Found on PP-925, which missed 6 of 11 services.
+
+- **The RFC no longer adds a second store for data the product already has.** Scope checks the PRD against itself
+  on every run and asks which line holds when two contradict (`WAITING FOR PRD CONFLICTS`; "let the code decide" is
+  the default). Planning lists each piece of data the feature needs and tracers search for an existing source by its
+  values as well as its names; the comparison, Draft and Review each require an existing source to be reused or the
+  reason it can't be. Precedents without a path in the same repo are no longer merged into one check. Found on the
+  package-page Part 1 RFC, which proposed a new body-system tag while athena already had the mapping.
+
 - **Mind1 replaces FleetLens on Claude Code.** Claude Code stages reach the context layer through Mind1's own
   MCP server: the config entry `MCP.mcpServers.mind1`, tools `mcp__mind1__<tool>` (the same 15 read tools). An
   older `fleetlens` entry is still read when there is no `mind1`. Prompts name the Mind1 tools; on Axon a note

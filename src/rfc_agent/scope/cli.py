@@ -37,7 +37,7 @@ from .. import intake, observe
 from ..config import get_config
 from ..legacy_names import migrate_run_dir
 from . import atlassian as at
-from . import confirm, conflicts, context, figma, repos
+from . import confirm, conflicts, context, figma, prd_check, repos
 
 
 def _say(msg: str) -> None:
@@ -128,7 +128,7 @@ OVERRIDE_HEADER = ("## Run instructions from the operator\n\nThese come from the
 
 def _with_instructions(prd_text: str, instructions: str, resolved: str = "") -> str:
     """The PRD with the operator's instructions on top (after the provenance header, which stays first), then the
-    conflicts the operator decided (when there were any)."""
+    conflicts and PRD contradictions the operator decided (when there were any)."""
     m = re.match(r"\A---\n.*?\n---\n", prd_text, flags=re.DOTALL)
     head = m.group(0) if m else ""
     top = (f"{OVERRIDE_HEADER}{instructions.strip()}\n\n" if instructions.strip() else "") + (
@@ -155,6 +155,29 @@ def _resolve_conflicts(cfg, prd_text: str, instructions: str, run_dir: Path, arg
         json.dumps({"conflicts": found["conflicts"], "decisions": decisions}, indent=2), encoding="utf-8")
     observe.operator("conflicts", {"found": len(found["conflicts"]), "decisions": decisions})
     return effective, resolved
+
+
+def _resolve_prd_conflicts(cfg, prd_text: str, instructions: str, run_dir: Path, args) -> str:
+    """Find where the PRD contradicts itself and let the operator say which line holds, before Figma and the repos.
+    -> the "PRD contradictions" section for the PRD copy ("" when there are none). Never stops the run; with --yes
+    nobody is asked and the code decides."""
+    found = prd_check.detect(prd_text, instructions, cfg, run_dir / "logs")
+    if not found["ok"]:
+        _say(f"PRD self-check skipped ({found['error']})")
+        return ""
+    cost = f"(${found['cost_usd']:.2f}, {found['seconds']:.0f}s)"
+    if not found["issues"]:
+        _say(f"PRD self-check: no contradictions that change the build {cost}")
+        return ""
+    _say(f"PRD self-check: the PRD contradicts itself in {len(found['issues'])} place(s) {cost}")
+    for it in found["issues"]:
+        _say(f'  "{it["quote_a"]}" vs. "{it["quote_b"]}"')
+    decisions = [] if args.yes else confirm.ask_prd_conflicts(
+        found["issues"], run_dir, args.confirm_file or not sys.stdin.isatty())
+    (run_dir / "raw" / "prd_conflicts.json").write_text(
+        json.dumps({"issues": found["issues"], "decisions": decisions}, indent=2), encoding="utf-8")
+    observe.operator("prd_conflicts", {"found": len(found["issues"]), "decisions": decisions})
+    return prd_check.section(found["issues"], decisions)
 
 
 def _run_input(args, instructions: str, figma_source: str, links: list[dict], discarded: list[str]) -> dict:
@@ -359,16 +382,21 @@ def main(argv: list[str] | None = None) -> int:
         if args.instructions and not instructions:
             _say("STOP: --instructions is empty")
             return 1
-        if instructions:
+        prd_conflicts = _resolve_prd_conflicts(cfg, prd_source_text, instructions, run_dir, args)
+        if instructions or prd_conflicts:
             (run_dir / "raw" / "prd.source.md").write_text(prd_source_text, encoding="utf-8")
+        if instructions:
             (run_dir / "raw" / "instructions.md").write_text(instructions + "\n", encoding="utf-8")
             effective, resolved = instructions, ""
             if interactive:
                 effective, resolved = _resolve_conflicts(cfg, prd_source_text, instructions, run_dir, args)
-            prd_text = _with_instructions(prd_source_text, effective, resolved)
+            prd_text = _with_instructions(prd_source_text, effective, f"{resolved}\n{prd_conflicts}".strip())
             prd_path.write_text(prd_text, encoding="utf-8")
             _say(f"instructions: {len(instructions.split())} words saved to raw/instructions.md — they override the "
                  "PRD where they conflict (the untouched PRD is raw/prd.source.md)")
+        elif prd_conflicts:
+            prd_text = _with_instructions(prd_source_text, "", prd_conflicts)
+            prd_path.write_text(prd_text, encoding="utf-8")
         if args.input_mode == "prompt":
             (run_dir / "raw" / "prompt.md").write_text(intake.read_text_arg(args.prompt_text) + "\n", encoding="utf-8")
         blobs = _blob_images(prd_text)
@@ -494,9 +522,14 @@ def main(argv: list[str] | None = None) -> int:
         elif disc.get("discovery"):
             d = disc["discovery"]
             n_maybe = sum(1 for x in d["services"] if x.get("tier") == "maybe")
-            _say(f"context layer: {len(d['services']) - n_maybe} service(s) that change + {n_maybe} maybe (unticked) "
+            n_traced = sum(1 for x in d["services"] if x.get("tier") == "maybe" and x.get("traced"))
+            _say(f"context layer: {len(d['services']) - n_maybe} service(s) that change + {n_maybe} maybe "
+                 f"({n_traced} on a traced path, ticked) "
                  f"from {d.get('lookups', d['tool_calls'])} {layer.get('label') or 'context'} lookups "
                  f"({d['seconds']:.0f}s, ${d['cost_usd']:.2f})")
+            if d.get("unowned_data"):
+                _say("context layer: no owning service found for: " + "; ".join(d["unowned_data"])
+                     + " — add its repo on the confirm screen (`+name`) if you know it")
 
         # 4 — the one confirm screen
         def repo_item(name: str, why: list[str] | None = None, info: repos.RemoteInfo | None = None,
@@ -529,6 +562,9 @@ def main(argv: list[str] | None = None) -> int:
                                           note=f"PRD overlap {s['overlap']}", include=s["include"]))
         header = (f"── Scope · confirm ── PRD: {scope.get('prd_title') or prd_path.name}\n"
                   f"  context layer: {'' if layer.get('ok') else 'UNAVAILABLE — '}{layer.get('why')}")
+        unowned = ((disc.get("discovery") or {}).get("unowned_data") or []) if disc else []
+        if unowned:  # PRD data the agent found no owning service for: the operator may know it (+name)
+            header += "\n  no owner found for: " + "; ".join(unowned)
         # no design to read (and Figma not skipped on purpose): the operator decides whether to go on
         no_design = None
         if not args.no_figma and not design_decided and not any(it.kind == "figma" for it in items):

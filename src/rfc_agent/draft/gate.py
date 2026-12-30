@@ -312,7 +312,9 @@ def unused_precedents(rfc: str, run_dir: Path) -> list[str]:
     results = ap.check_results(run_dir, reg)
     out = []
     for r in reg:
-        if r.get("kind") != "precedent" or (results.get(r.get("key")) or {}).get("verdict") != "pattern":
+        # tracers mark a source that covers only some of the data "partly" (or "holds"): it exists all the same
+        if r.get("kind") != "precedent" or \
+                (results.get(r.get("key")) or {}).get("verdict") not in ("pattern", "partly", "holds"):
             continue
         where = f"{r['repo']}/{r['path']}" if r.get("path") else None
         cited = re.findall(rf"\b{re.escape(r['repo'])}/[\w./-]+", (results[r["key"]].get("text") or ""))

@@ -288,3 +288,6 @@ def test_shared_definitions_must_be_stated_once_and_unused_precedents_are_flagge
     flags = gate.unused_precedents("## 4. Design\nshare after building the PDF\n", tmp_path)
     assert flags and "P1" in flags[0] and "web/src/Share.js" in flags[0]
     assert gate.unused_precedents("follows web/src/Share.js:10", tmp_path) == []
+    facts = next((tmp_path / "facts").glob("T1.md"))  # a source that covers only part of it is still a source
+    facts.write_text(facts.read_text().replace(" pattern ", " partly "))
+    assert gate.unused_precedents("adds a new table", tmp_path)

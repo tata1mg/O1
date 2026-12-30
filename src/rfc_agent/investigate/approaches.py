@@ -117,12 +117,27 @@ def check(approaches: dict | None, flows: dict, scope: dict, prd: str | None = N
         if not str(pr.get("capability") or "").strip() or not pr.get("repo"):
             errs.append(f"precedent {pid}: needs 'capability' (what the new feature does) and 'repo' (where the "
                         "codebase already does it)")  # fmt: skip
+        if pr.get("kind") not in (None, "", "data"):
+            errs.append(f"precedent {pid}: kind is \"data\" (data the feature needs) or left out")
+        if pr.get("kind") == "data":
+            if not _values(pr):
+                errs.append(f"precedent {pid}: a data precedent needs 'values' — the data's own values and other "
+                            "names to search for")
+            repo = pr.get("repo")
+            if repo in in_scope and in_scope[repo].get("path") and repo not in traced:
+                errs.append(f"precedent {pid}: {repo} could hold this data but no tracer reads it — add the hop to "
+                            "the flow that passes through it and give it to a tracer, or drop the entry")
     if len(set(pids)) != len(pids):
         errs.append("approaches.json has duplicate precedent ids")
     return errs
 
 
 # ---- one owner per touch point and per shared hop (option 2) ----------------------------------------
+
+
+def _values(pr: dict) -> list[str]:
+    raw = pr.get("values")
+    return [str(v).strip() for v in raw if str(v).strip()] if isinstance(raw, list) else []
 
 
 def _tp_key(tp: dict) -> tuple[str, str, str]:
@@ -148,13 +163,18 @@ def registry(approaches: dict, flows: dict, scope: dict) -> list[dict]:
             rec["used_by"].append(tp.get("id"))
             rec["changes"][tp.get("id")] = str(tp.get("change") or "")
     for pr in approaches.get("precedents") or []:  # how the codebase already does a capability the feature adds
-        k = (*_tp_key(pr), "precedent")
+        data = pr.get("kind") == "data"
+        # no path or symbol yet: nothing says two of them are the same thing, so each keeps its own check
+        same = "" if pr.get("path") or pr.get("symbol") else str(pr.get("id") or "")
+        k = (*_tp_key(pr), "data" if data else "precedent", same)
         rec = unique.get(k)
         if rec is None:
             rec = unique[k] = {"repo": k[0], "path": k[1], "symbol": k[2], "used_by": [], "changes": {},
-                               "kind": "precedent"}  # fmt: skip
+                               "kind": "precedent", "data": data}  # fmt: skip
         rec["used_by"].append(pr.get("id"))
-        rec["changes"][pr.get("id")] = f"how the codebase already does: {pr.get('capability') or ''}"
+        rec["changes"][pr.get("id")] = (
+            f"DATA — where this already exists: {pr.get('capability') or ''} (search for: {', '.join(_values(pr))})"
+            if data else f"how the codebase already does: {pr.get('capability') or ''}")
     out = []
     for i, rec in enumerate(unique.values(), 1):
         rec["key"] = f"TP{i}"
@@ -479,7 +499,13 @@ TRACER_PRECEDENTS = (
     "   Find that code (the brief gives a path when the lead knew one) and report the PATTERN a new feature must\n"
     "   copy: the steps in order, the calls and their arguments, the config or registration it needs, and the\n"
     "   platform workarounds it carries (timing, user-gesture rules, webview bridges). If the codebase has no such\n"
-    "   thing, say so and quote the searches you ran."
+    "   thing, say so and quote the searches you ran.\n"
+    "10. Precedents marked DATA: find every place in that repo that already holds or computes this data, whatever it\n"
+    "   is called there. Search by its VALUES as well as by its names, singular and plural, ignoring case, in\n"
+    "   constants, enums, models, migrations, config and API clients: a source often comes from another service and\n"
+    "   is merged in a manager. A path in your brief is one source the lead saw, not the end of the search: there is\n"
+    "   often a second one. For each source report where it is, what it returns, how much it covers (which of\n"
+    "   the needed items and values it has, which it lacks), and which pages or endpoints use it today."
 )
 TRACER_METHOD = (
     "8. Approach touch points you own (your brief lists them; {lookups} has their definitions, signatures, call\n"
@@ -497,6 +523,9 @@ TRACER_OUTPUT = (
     "One line per touch point you own: holds | breaks | partly | unverifiable (say what could not be checked).\n"
     "For each precedent you own: `- TPn pattern — the steps a new feature must copy (repo/path:line)` or\n"
     "`- TPn none — searched: <what you searched>`.\n"
+    "For one marked DATA: `- TPn pattern — each source (repo/path:line), what it covers and lacks, who uses it`, or\n"
+    "`none` with every search you ran, values included. A partial or differently named source is a `pattern`,\n"
+    "never `partly`: say what it lacks in the line.\n"
 )
 
 

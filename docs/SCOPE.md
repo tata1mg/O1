@@ -169,11 +169,24 @@ Flow arrows, connector lines, text labels, icons, dots and header strips are ski
 context layer's read-only tools: no built-in tools, no other MCP server. It finds entry points
 (`get_service_graph`, `discover_interfaces`, `discover_services` with short queries), follows the code across
 services (`get_endpoint_call_graph`, `get_callers`, `get_callees`, `find_symbol`, `get_source`) and confirms each
-candidate (`list_interfaces`, `get_service_relationships`). It is asked for **recall**, backend and frontend,
-in two tiers, up to 15 in all, each with a one-line reason naming the endpoint or code:
+candidate (`list_interfaces`, `get_service_relationships`). It is asked for **recall**, backend and frontend.
+It covers four things: today's request path; the path of any feature the PRD says it works like or reuses
+(traced through every service that feature calls); the service that owns each piece of data the PRD shows or
+stores (searching by the data's domain, such as patient, when code search finds none); what each changing
+service calls on the traced path, and which services call the endpoints it would change. It lists one entry per codebase, in two tiers,
+each with a one-line reason naming the endpoint or code:
 - **changes**: code there clearly has to change. Proposed **ticked**.
-- **maybe**: on the request path, needed by an alternative design, config/template only, or not confirmed.
-  Proposed **unticked**, marked "context layer (maybe)", so it is one keypress away rather than missing.
+- **maybe** on this change's request path (`"traced": true`, and the reason names an endpoint, file or
+  function): proposed **ticked**, marked "context layer (maybe, on a traced path)".
+- **maybe**, not traced (an alternative design, config/template only, not confirmed): proposed **unticked**,
+  marked "context layer (maybe)", so it is one keypress away rather than missing.
+
+Up to 25 repos are proposed; deployments of one codebase (merch_service, merch_background_service) count once.
+When an untraced "maybe" repo has a near-identical name in the inventory (data_service next to data_service_vyked), the
+other one is added unticked so you can pick the right one. Data the agent found no owner for
+(`unowned_data`) is printed and shown at the top of the confirm screen: add its repo with `+name` if you know it.
+These rules came from PP-925, where the agent traced today's hard-coded profile page instead of the homepage
+engine the PRD reuses, and a 15-service limit filled with two merch_service deployments.
 
 Where designs compete (extend an existing flow vs. add an endpoint), the services of each are listed.
 Expect 20–35 lookups and a few minutes. Its stream is in `logs/scope.discovery.stream.jsonl`, written as it runs;
@@ -205,7 +218,7 @@ One numbered list, in four groups:
 
 | Group | Default | Note shown |
 |---|---|---|
-| Repos | Ticked, except agent "maybe" repos (unticked) and names Bitbucket doesn't have | Branch · local checkout / in repo cache / not cloned · why it was proposed · ⚠ warnings |
+| Repos | Ticked, except agent "maybe" repos not on a traced path, near-identical names, and names Bitbucket doesn't have (unticked) | Branch · local checkout / in repo cache / not cloned · why it was proposed · ⚠ warnings |
 | Child and linked Confluence pages | Unticked | Fetched only if ticked |
 | Jira keys found in the PRD | Unticked | Fetched only if ticked |
 | Figma sections | Pre-ticked by PRD overlap | Screen count, overlap score |
@@ -238,6 +251,18 @@ file mode: `confirm/conflicts.proposal.json` → `confirm/conflicts.answers.json
 (`{"decisions": [{"id": 1, "choice": "instruction" | "prd" | "custom", "text": "…"}]}`; the terminal line is
 `WAITING FOR CONFLICTS`). It is a best guess by a model: a failed check prints one line and the instructions win,
 as they always did; `--yes` skips the check.
+
+**A PRD that contradicts itself.** On every run Scope also asks a model once whether two lines of the PRD cannot
+both be true *and* would change what gets built (about $0.03 and 10 s, same `SCOPE.CONFLICT_MODEL`). Both quotes
+must really be in the PRD, or the item is dropped; at most four are kept. For each the operator picks: *let the code
+decide* (the default), *the first line holds*, *the second line holds*, or *own ruling*. The decisions go on top of
+`raw/prd.md` under "PRD contradictions" (the untouched PRD is `raw/prd.source.md`) and into
+`raw/prd_conflicts.json`; one left to the code becomes a verify item in Investigate, and the RFC's §1 says which line
+held and why. File mode: `confirm/prd-conflicts.proposal.json` → `confirm/prd-conflicts.answers.json`
+(`{"decisions": [{"id": 1, "choice": "code" | "a" | "b" | "custom", "text": "…"}]}`; the terminal line is `WAITING
+FOR PRD CONFLICTS`). With `--yes` nobody is asked and the code decides. A failed check prints one line and the run
+goes on. It came from a package-page PRD that said a test-to-body-system mapping both existed and was "not in yet":
+the RFC proposed a second store for data another page already used.
 
 **Several links to one file.** When the PRD's own links include the same Figma file more than once (say the whole
 page and one wireframe of it), Scope asks which to use before any opens, because each link opens Figma again and
@@ -295,7 +320,7 @@ printed summary. See [Output](#output).
 | Decision | Considers | Rule |
 |---|---|---|
 | **Is the context layer usable?** | MCP `initialize` answers | 3 tries, 2 s apart. Down → continue and let you add repos |
-| **Which services own this feature?** | The discovery agent (Opus): the whole PRD plus the context layer's read tools | Up to **15** services, backend and frontend, in the agent's order, each with its reason. "changes" → ticked; "maybe" → unticked unless `--repos` or the PRD also names it |
+| **Which services own this feature?** | The discovery agent (Opus): the whole PRD plus the context layer's read tools | Up to **25** repos (deployments of one codebase count once), backend and frontend, in the agent's order, each with its reason. "changes" and traced "maybe" → ticked; other "maybe" and near-identical names → unticked unless `--repos` or the PRD also names it |
 | **Service → repo name** | The inventory, then `STEERING.REPO_ALIASES` (your config wins) | `svc_a_background` → `svc_a`. A miss is retried with `_service` appended; the lower-cased name as last resort. Several deployed variants of one repo collapse into one entry. A name that isn't a plain repo name (`..`, `a/b`, odd characters) is dropped, as are `--repos` / `+name` values like it |
 | **Does the PRD name a repo?** | Repo names in the inventory, matched in PRD text | Names under 5 characters are ignored. `lab_buddy` matches "lab buddy" / "lab-buddy". Single-word names count only in a repo context: `` `search` ``, "search service", "repo search" |
 | **Which repos are never proposed?** | `REPOS_EXCLUDE` | Keeps repos such as an evals repo (which may hold model answers) and this tool's own repo out of the list. Naming one in `--repos` overrides |

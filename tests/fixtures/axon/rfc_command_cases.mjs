@@ -53,6 +53,17 @@ check("parseWaiting conflicts", cf && cf.kind === "conflicts" && cf.answers === 
     { id: 1, choice: "prd", text: "" }, { id: 2, choice: "custom", text: "use a sheet" },
     { id: 3, choice: "instruction", text: "" }]), r);
 }
+const pc = m.parseWaiting("  [scope] WAITING FOR PRD CONFLICTS: proposal at /r/confirm/prd-conflicts.proposal.json — answers expected at /r/confirm/prd-conflicts.answers.json");
+check("parseWaiting PRD conflicts", pc && pc.kind === "prdconflicts" && pc.answers === "/r/confirm/prd-conflicts.answers.json", pc);
+{ // which PRD line holds; empty own words fall back to the code
+  const prop = { issues: [1, 2, 3, 4, 5].map((id) => ({ id, quote_a: "exists", quote_b: "not in yet", section_a: "S", why: "w" })) };
+  const seq = ["The first line holds", "The second line holds", "Write my own ruling", "Write my own ruling", "Let the code decide"];
+  const inputs = ["reuse it", ""];
+  const r = await m.askPrdConflicts({ select: async () => seq.shift(), input: async () => inputs.shift() }, prop);
+  check("askPrdConflicts decisions", JSON.stringify(r.decisions) === JSON.stringify([
+    { id: 1, choice: "a", text: "" }, { id: 2, choice: "b", text: "" }, { id: 3, choice: "custom", text: "reuse it" },
+    { id: 4, choice: "code", text: "" }, { id: 5, choice: "code", text: "" }]), r);
+}
 check("isPrompt: free text vs flags and subcommands",
   m.isPrompt("Build an rfc from https://x/wiki/pages/1") && !m.isPrompt("--prd x.md") && !m.isPrompt("doctor") && !m.isPrompt("  "));
 { // the design question: proceed, stop, add (a bad link is asked again, a good one is returned)

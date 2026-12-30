@@ -845,3 +845,33 @@ def test_precedents_are_checked_owned_and_briefed(tmp_path):
     assert missing and prec[0]["key"] in missing[0]  # the precedent needs its line too
     done = text + f"- {prec[0]['key']} pattern — capture first, share on tap (svc/app/share.py:3)\n"
     assert ap.check_tracer("T1", done, reg) == []
+
+
+def test_data_precedents_need_values_and_a_tracer_that_reads_the_repo(tmp_path):
+    from rfc_agent.investigate import approaches as ap
+
+    a, scope = _approaches(), _scope(tmp_path)
+    scope["repos"].append({"repo": "unread", "path": "_snap/unread", "source": "clone"})
+    a["precedents"] = [{"id": "P1", "kind": "data", "capability": "cancel reasons", "repo": "svc"},
+                       {"id": "P2", "kind": "data", "capability": "cancel reasons", "repo": "unread", "values": ["x"]},
+                       {"id": "P3", "kind": "table", "capability": "c", "repo": "svc"}]
+    errs = "\n".join(ap.check(a, _flows(), scope))
+    assert "precedent P1: a data precedent needs 'values'" in errs
+    assert "precedent P2: unread could hold this data but no tracer reads it" in errs
+    assert "precedent P3: kind is" in errs
+
+
+def test_precedents_without_a_path_in_one_repo_each_get_their_own_check(tmp_path):
+    from rfc_agent.investigate import approaches as ap
+
+    a = _approaches()
+    a["precedents"] = [
+        {"id": "P1", "kind": "data", "capability": "cancel reasons", "repo": "svc", "values": ["Changed my mind"]},
+        {"id": "P2", "kind": "data", "capability": "reason icons", "repo": "svc", "values": ["icon"]},
+        {"id": "P3", "capability": "share a file", "repo": "svc"},
+        {"id": "P4", "capability": "share a sheet", "repo": "svc", "path": "app/share.py"},
+        {"id": "P5", "capability": "share a card", "repo": "svc", "path": "app/share.py"}]
+    prec = [r for r in ap.registry(a, _flows(), _scope(tmp_path)) if r.get("kind") == "precedent"]
+    assert [r["used_by"] for r in prec] == [["P1"], ["P2"], ["P3"], ["P4", "P5"]]  # one known place: one check
+    assert "DATA" in prec[0]["changes"]["P1"] and "Changed my mind" in prec[0]["changes"]["P1"]
+    assert [r["data"] for r in prec] == [True, True, False, False]

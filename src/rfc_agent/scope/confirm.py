@@ -202,6 +202,65 @@ def ask_conflicts(conflicts: list[dict], run_dir=None, use_file: bool = False, t
     return out
 
 
+PRD_CONFLICTS_PROPOSAL = "confirm/prd-conflicts.proposal.json"
+PRD_CONFLICTS_ANSWERS = "confirm/prd-conflicts.answers.json"
+_PRD_CHOICES = ("code", "a", "b", "custom")
+
+
+def ask_prd_conflicts(issues: list[dict], run_dir=None, use_file: bool = False, timeout_s: int = 3600) -> list[dict]:
+    """Where the PRD contradicts itself: one decision per pair of quotes, asked before anything uses the PRD.
+    -> [{id, choice: "code" | "a" | "b" | "custom", text}]; a missing, unknown or unreadable decision means the
+    code decides (Investigate checks it and the RFC reports what it found).
+
+    Terminal: Enter = the code decides, 1 / 2 = that quote holds, or type your own ruling. File mode:
+    confirm/prd-conflicts.proposal.json -> confirm/prd-conflicts.answers.json
+    {"decisions": [{"id": 1, "choice": "a", "text": ""}]}."""
+    def _clean(raw) -> list[dict]:
+        out = []
+        for d in raw if isinstance(raw, list) else []:
+            if isinstance(d, dict) and d.get("id") in {c["id"] for c in issues}:
+                out.append({"id": d["id"], "choice": d["choice"] if d.get("choice") in _PRD_CHOICES else "code",
+                            "text": str(d.get("text") or "").strip()[:500]})
+        return out
+
+    if use_file:
+        import json
+        import time
+        from pathlib import Path
+
+        run_dir = Path(run_dir)
+        prop, ans = run_dir / PRD_CONFLICTS_PROPOSAL, run_dir / PRD_CONFLICTS_ANSWERS
+        prop.parent.mkdir(parents=True, exist_ok=True)
+        ans.unlink(missing_ok=True)
+        tmp = prop.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"issues": issues, "options": list(_PRD_CHOICES)}, indent=2), encoding="utf-8")
+        tmp.replace(prop)
+        print(f"  [scope] WAITING FOR PRD CONFLICTS: proposal at {prop} — answers expected at {ans}", file=sys.stderr,
+              flush=True)
+        t0 = time.monotonic()
+        while not ans.exists():
+            if time.monotonic() - t0 > timeout_s:
+                raise SystemExit(f"scope: no answer arrived in {ans} within {timeout_s // 60} min")
+            time.sleep(1)
+        time.sleep(0.3)
+        return _clean(json.loads(ans.read_text(encoding="utf-8")).get("decisions"))
+    if not sys.stdin.isatty():
+        return []
+    print(f"\n  The PRD seems to contradict itself in {len(issues)} place(s). Which line holds?", file=sys.stderr)
+    out = []
+    for c in issues:
+        sa, sb = (f" ({c[k]})" if c.get(k) else "" for k in ("section_a", "section_b"))
+        print(f"\n  {c['id']}. [1]{sa} \"{c['quote_a']}\"\n     [2]{sb} \"{c['quote_b']}\"\n     {c['why']}",
+              file=sys.stderr)
+        try:
+            pick = input("  [Enter] let the code decide · [1] / [2] that line holds · or your own ruling > ").strip()
+        except EOFError:
+            pick = ""
+        choice = {"": "code", "1": "a", "2": "b"}.get(pick, "custom")
+        out.append({"id": c["id"], "choice": choice, "text": pick[:500] if choice == "custom" else ""})
+    return out
+
+
 def _valid_figma_url(url: str) -> bool:
     from . import figma
 

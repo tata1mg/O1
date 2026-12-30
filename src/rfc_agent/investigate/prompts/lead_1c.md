@@ -9,6 +9,8 @@ Compare them across flows:
 - unknowns the code can answer — check the code yourself (Read / Grep on _snap/) and settle them;
 - unverified claims — verify or drop each one; flags (empty sections, unanswered verify items) — resolve
   from code or turn into open questions;
+- PRD contradictions the plan asked to settle from code: say which PRD line holds, with the citation, under
+  "Settled conflicts"; if the code can't tell, make it an open question that quotes both lines;
 - REQ coverage: every REQ with flows has facts behind it; list gaps.
 
 Write:

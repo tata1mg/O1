@@ -45,6 +45,12 @@ Write out/coverage.json — one entry per REQ id in work/reqs.json:
 Precedents (work/touchpoints.json, kind "precedent", and the tracers' "pattern" lines): when the design does
 something the codebase already does — share, PDF, download, feedback, a new widget type — follow that pattern
 and cite it; where you don't, say why in one line.
+For every new table, column, field, tag type, config list or mapping, add a line in the flow's **Change**:
+"Existing source: <each one found, cited> — reused / extended / can't be used because …", or "none found —
+searched: …" from the tracers' lines. If one can be reused or extended, do that. If the approved approach says
+otherwise, keep to it, but add an open question that names the source and what keeps the two in agreement.
+PRD contradictions (raw/prd.md, "## PRD contradictions"): §1 says in one line each which PRD line holds and what
+decided it (the operator, or the code with its citation); one the code could not settle is an open question.
 
 Cite code as repo/path:line (repo name first, never _snap/…). Citations are checked as you write out/rfc.md; fix
 anything the check reports straight away.

@@ -342,6 +342,37 @@ def test_a_failed_conflict_check_does_not_stop_the_run(tmp_path, cfg, monkeypatc
     assert "include the native apps and keep it small" in (run / "raw" / "prd.md").read_text()
 
 
+def _prd_conflict_run(tmp_path, monkeypatch, *flags, decisions=None):
+    prd = tmp_path / "prd4.md"
+    prd.write_text("# PRD\n\n## Build\nThe mapping already exists.\n## List\nThe mapping is not in yet.\n" + LINE * 4,
+                   encoding="utf-8")
+    found = {"ok": True, "cost_usd": 0.02, "seconds": 3, "error": None, "issues": [
+        {"id": 1, "quote_a": "The mapping already exists.", "section_a": "Build",
+         "quote_b": "The mapping is not in yet.", "section_b": "List", "why": "w", "question": "Does it exist?"}]}
+    asked = []
+    monkeypatch.setattr(scope_cli.prd_check, "detect", lambda *a, **k: found)
+    monkeypatch.setattr(scope_cli.confirm, "ask_prd_conflicts", lambda *a, **k: asked.append(1) or decisions)
+    monkeypatch.setattr(scope_cli.confirm, "via_file", lambda items, add_repo, header, run_dir, **k: items)
+    code, run = _run_scope(tmp_path, prd, "--no-figma", *flags)
+    assert code == 0
+    return run, asked
+
+
+def test_a_prd_contradiction_is_asked_without_any_instructions_and_reaches_prd_md(tmp_path, cfg, monkeypatch):
+    run, asked = _prd_conflict_run(tmp_path, monkeypatch, "--confirm-file",
+                                   decisions=[{"id": 1, "choice": "a", "text": ""}])
+    text = (run / "raw" / "prd.md").read_text()
+    assert asked and "## PRD contradictions" in text and "Run instructions" not in text
+    assert '"The mapping already exists." (Build) holds' in text
+    assert "PRD contradictions" not in (run / "raw" / "prd.source.md").read_text()
+    assert json.loads((run / "raw" / "prd_conflicts.json").read_text())["decisions"][0]["choice"] == "a"
+
+
+def test_an_unattended_run_leaves_a_prd_contradiction_to_the_code(tmp_path, cfg, monkeypatch):
+    run, asked = _prd_conflict_run(tmp_path, monkeypatch, "--yes")
+    assert not asked and "SETTLE FROM CODE" in (run / "raw" / "prd.md").read_text()
+
+
 def test_a_double_extension_install_stops_an_axon_run_with_the_fix(tmp_path, cfg, monkeypatch, capsys):
     from rfc_agent import doctor_table
 

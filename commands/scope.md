@@ -75,6 +75,15 @@ last ~20 lines of `scope.out` yourself in the same turn. Stop it (TaskStop) when
   together in one AskUserQuestion call when there are up to four. Write `$RUN/confirm/conflicts.answers.json`:
   `{"decisions": [{"id": 1, "choice": "instruction" | "prd" | "custom", "text": "<ruling, for custom>"}]}`.
   Never answer it for the user.
+- **`WAITING FOR PRD CONFLICTS`** — the PRD contradicts itself in places a model found. Ask before anything else:
+  read `$RUN/confirm/prd-conflicts.proposal.json` (`{"issues": [{"id", "quote_a", "section_a", "quote_b",
+  "section_b", "why", "question"}]}`). For each issue ask one single-select, header `PRD issue <id>`, *"The PRD
+  says "<quote_a>" (<section_a>) but also "<quote_b>" (<section_b>). <why> Which holds?"* with options `Let the code
+  decide` (default, first; description: Investigate checks it and the RFC says what it found) / `The first line
+  holds` / `The second line holds` / `Write my own ruling` (the user types it through Other). Ask them together in
+  one AskUserQuestion call (there are at most four). Write `$RUN/confirm/prd-conflicts.answers.json`:
+  `{"decisions": [{"id": 1, "choice": "code" | "a" | "b" | "custom", "text": "<ruling, for custom>"}]}`.
+  Never answer it for the user.
 - **`WAITING FOR SELECTION`** — go to step 3.
 - **`an OLD rfc-agent plugin window is still exporting`** — tell the user to close the plugin panel (✕) and
   press ⌥⌘P again.

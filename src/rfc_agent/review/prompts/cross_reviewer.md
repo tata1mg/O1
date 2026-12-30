@@ -22,7 +22,13 @@ CHECK
    implements the approved approach faithfully, with the fixes work/comparison.json lists for it; don't reopen the
    choice. Without it: genuinely different options? Does the recommendation follow from them?
 4. Rollout & monitoring: can each step be tested as described?
-5. Known issues and flags from the gate (out/check.json): confirm each as a finding, or dismiss it in one line
+5. New stores of data: for every new table, column, field, tag type, config list or mapping the RFC adds, search the
+   code yourself, in every repo in scope, for a source that already holds that data: by its values as well as its
+   names, in constants, enums, managers and API clients. If one exists and the RFC does not name it, or names it
+   without saying why it can't be reused or extended, raise a MAJOR with cause "pattern", and say which pages
+   would then disagree. Raise it even when work/decision.json approved the approach: this is new evidence, not
+   reopening the choice.
+6. Known issues and flags from the gate (out/check.json): confirm each as a finding, or dismiss it in one line
    under a final "## Dismissed gate items" list.
 
 WRITE {{OUT_FILE}} in this format:

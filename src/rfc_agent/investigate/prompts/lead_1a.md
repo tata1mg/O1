@@ -24,6 +24,9 @@ TOOLS
 STEP 1 — Requirements → write work/reqs.json
 {{GRANULARITY}}
 Every REQ quotes the PRD line it comes from ("quote", verbatim). Nothing that isn't in the inputs.
+Two REQs must never state opposite facts (one "uses the existing mapping", another "the mapping does not exist
+yet"). raw/prd.md may open with "## PRD contradictions": follow each decision there; where it says SETTLE FROM CODE,
+or you find another such pair yourself, write one REQ for the need and settle the fact in STEP 2.
 
 STEP 2 — Flows → write work/flows.json
 A flow is one end-to-end journey: where the user starts it, every hop (FE → BFF → service → store).
@@ -32,6 +35,7 @@ A flow is one end-to-end journey: where the user starts it, every hop (FE → BF
   They are NOT traced: the repos in scope are final for this run.
 - verify: what the tracer must find out that the PRD's intent depends on — existing behaviour on this path,
   exact request/response shapes, callers that could break. At least one item per flow.
+  Every PRD contradiction still to settle is a verify item: quote both lines and say what to look for in the code.
 - ignore: nearby code the PRD does not touch.
 - Every REQ is in a flow's "reqs" or in "no_flow_reqs".
 
@@ -68,6 +72,17 @@ there aren't three real alternatives.
   file — name where the codebase already does the same thing: id P1…, capability, repo, and path / symbol when
   you know them (leave them out and a tracer finds it). A tracer reports the pattern; the RFC must follow it or
   say why not. Only capabilities the codebase may already have — not every step.
+- DATA precedents ("kind": "data", in the same list): before any approach proposes a new table, column, field, tag
+  type, config or list, add one for each piece of data the feature needs — a mapping, category, label, icon, list.
+  Assume the product may already show or compute it on another page, under another name. Skip data the feature only
+  moves or restyles, and settings that belong to the feature itself (its flag, its experiment's SKU list).
+  - capability: the data, in plain words ("the reasons a user can cancel an order for").
+  - values: 3-8 strings to search for — the data's own values ("Changed my mind", "Ordered by mistake") and other
+    names for it ("cancellation reason", "refund reason", "remarks").
+  - one entry per repo in scope that could hold it, not only the repo you would store it in: the service that owns
+    the data, and the ones that build or show pages with it. Each of those repos must be read by a tracer.
+  - path / symbol only when you have seen them.
+  If the PRD says the data exists, that is a claim to check, not a reason to skip the entry.
 Do not pick one yet: you compare them after the tracers report.
 
 FILE FORMATS (JSON, nothing else in the files)
@@ -96,7 +111,9 @@ work/approaches.json
                  "relies_on": [{"repo": "<repo>", "package": "<pkg>", "call": "client.is_enabled",
                                 "as_used": "client.is_enabled(key, user=u)"}]}],
  "precedents": [{"id": "P1", "capability": "share a generated file from mweb", "repo": "<repo>",
-                 "path": "src/x/ShareSheet.js", "symbol": "handleShare"}],
+                 "path": "src/x/ShareSheet.js", "symbol": "handleShare"},
+                {"id": "P2", "kind": "data", "capability": "the reasons a user can cancel an order for",
+                 "repo": "<repo>", "values": ["Changed my mind", "Ordered by mistake", "refund reason"]}],
  "notes": "..."}
 
 FINISH

@@ -47,14 +47,14 @@ Reply with ONE JSON object and nothing else:
 """
 
 
-def _json_object(text: str) -> dict | None:
+def _json_object(text: str, key: str = "conflicts") -> dict | None:
     """The last JSON object in a model reply (it may sit in a code fence or follow a sentence)."""
     for m in reversed(list(re.finditer(r"\{", text))):
         try:
             obj, _ = json.JSONDecoder().raw_decode(text[m.start():])
         except ValueError:
             continue
-        if isinstance(obj, dict) and "conflicts" in obj:
+        if isinstance(obj, dict) and key in obj:
             return obj
     return None
 
@@ -76,36 +76,50 @@ def _clean(raw: list, instructions: str) -> list[dict]:
     return out
 
 
+def _binary(cfg) -> str:
+    return str((cfg.get("AGENT.CLAUDE_BIN") if cfg else None) or "claude")
+
+
+def real_claude_blocked(cfg) -> bool:
+    """The test suite must never start the real claude."""
+    b = Path(_binary(cfg))
+    return bool(os.environ.get("RFC_AGENT_NO_REAL_CLAUDE")) and b.name == "claude" and not b.is_file()
+
+
+def ask_model(prompt: str, model: str, cfg, log_dir: Path | None, *, label: str) -> tuple[str, float]:
+    """One question to a model with no tools, on whichever engine the run uses. -> (reply, cost in USD)."""
+    from . import context
+
+    if context._on_axon(cfg):
+        _, result = context._axon_agent(prompt, model, cfg, log_dir, label=label, use_context=False,
+                                        timeout_s=TIMEOUT_S)
+    else:
+        p = subprocess.run([_binary(cfg), "-p", "--model", model, "--tools", "", "--setting-sources", "",
+                            "--output-format", "json"], input=prompt, capture_output=True, text=True,
+                           timeout=TIMEOUT_S, cwd=tempfile.gettempdir())
+        try:
+            result = json.loads(p.stdout)
+        except ValueError:
+            raise ValueError(stop_cause.describe_missing_result(p.returncode, p.stderr)) from None
+    if result.get("is_error"):
+        raise ValueError(str(result.get("result") or "the model reported an error")[:200])
+    return str(result.get("result") or ""), round(float(result.get("total_cost_usd") or 0), 4)
+
+
 def detect(prd_text: str, instructions: str, cfg, log_dir: Path | None = None) -> dict:
     """→ {ok, conflicts: [{id, instruction, prd_quote, prd_section, why, in_instructions}], cost_usd, seconds,
     error}."""
     out = {"ok": False, "conflicts": [], "cost_usd": 0.0, "seconds": 0.0, "error": None}
-    binary = str((cfg.get("AGENT.CLAUDE_BIN") if cfg else None) or "claude")
     model = str((cfg.get("SCOPE.CONFLICT_MODEL") if cfg else None) or CONFLICT_MODEL)
-    if os.environ.get("RFC_AGENT_NO_REAL_CLAUDE") and Path(binary).name == "claude" and not Path(binary).is_file():
+    if real_claude_blocked(cfg):
         out["error"] = "test guard: not starting the real claude"
         return out
     body = re.sub(r"\A---\n.*?\n---\n", "", prd_text, count=1, flags=re.DOTALL)
     prompt = PROMPT.format(max=MAX_CONFLICTS, instructions=instructions.strip(), prd=body)
     t0 = time.monotonic()
     try:
-        from . import context
-
-        if context._on_axon(cfg):
-            _, result = context._axon_agent(prompt, model, cfg, log_dir, label="conflicts", use_context=False,
-                                            timeout_s=TIMEOUT_S)
-        else:
-            p = subprocess.run([binary, "-p", "--model", model, "--tools", "", "--setting-sources", "",
-                                "--output-format", "json"], input=prompt, capture_output=True, text=True,
-                               timeout=TIMEOUT_S, cwd=tempfile.gettempdir())
-            try:
-                result = json.loads(p.stdout)
-            except ValueError:
-                raise ValueError(stop_cause.describe_missing_result(p.returncode, p.stderr)) from None
-        if result.get("is_error"):
-            raise ValueError(str(result.get("result") or "the model reported an error")[:200])
-        out["cost_usd"] = round(float(result.get("total_cost_usd") or 0), 4)
-        obj = _json_object(str(result.get("result") or ""))
+        text, out["cost_usd"] = ask_model(prompt, model, cfg, log_dir, label="conflicts")
+        obj = _json_object(text)
         if obj is None:
             raise ValueError("no conflicts JSON in the reply")
         out["conflicts"] = _clean(obj["conflicts"], instructions)

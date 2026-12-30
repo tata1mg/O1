@@ -66,10 +66,11 @@ def test_discovery_agent_is_isolated_and_parsed(tmp_path, monkeypatch):
     spec = {"type": "http", "url": "http://fl/mcp", "headers": {"Authorization": "Bearer t"}}
     d = c.discover(PRD, cfg, spec, log_dir=tmp_path / "logs")
     assert d["ok"] and d["cost_usd"] == 0.42 and d["tool_calls"] == 1 and d["error"] is None
-    assert d["services"] == [{"service": "API-Gateway", "tier": "changes", "why": "routes the new endpoint"},
-                             {"service": "svc_a", "tier": "changes", "why": "owns the order patient name"},
-                             {"service": "svc_a_admin_service", "tier": "changes", "why": "same repo"},
-                             {"service": "ns_gateway", "tier": "maybe", "why": "may need a template"}], \
+    assert [{k: v for k, v in x.items() if k != "traced"} for x in d["services"]] == [
+        {"service": "API-Gateway", "tier": "changes", "why": "routes the new endpoint"},
+        {"service": "svc_a", "tier": "changes", "why": "owns the order patient name"},
+        {"service": "svc_a_admin_service", "tier": "changes", "why": "same repo"},
+        {"service": "ns_gateway", "tier": "maybe", "why": "may need a template"}], \
         "the LAST services JSON wins; a missing tier counts as changes; maybe goes last"
     argv = json.loads((tmp_path / "prompt.txt.argv").read_text())
     assert argv[argv.index("--tools") + 1] == "" and "--strict-mcp-config" in argv, "no built-ins, no other MCP"
@@ -128,8 +129,74 @@ def test_maybe_only_when_every_service_behind_the_repo_is_maybe(tmp_path, monkey
              {"service": "svc_a", "tier": "changes", "why": "owns orders"},
              {"service": "email", "tier": "maybe", "why": "attachments"}]
     got = c.context_candidates(found, tmp_path, None, set())
-    assert got == [{"repo": "svc_a", "why": "context layer: owns orders", "maybe": False},
-                   {"repo": "email", "why": "context layer (maybe): attachments", "maybe": True}]
+    assert got == [{"repo": "svc_a", "why": "context layer: owns orders", "maybe": False, "traced": False},
+                   {"repo": "email", "why": "context layer (maybe): attachments", "maybe": True, "traced": False}]
+
+
+def test_traced_and_unowned_data_are_parsed():
+    text = ('x {"services": [{"service": "a", "tier": "maybe", "traced": true, "why": "w"},'
+            ' {"service": "b", "tier": "maybe", "traced": "yes", "why": "w"}], "unowned_data": ["date of birth", " "]}')
+    services, unowned = c._last_services_json(text)
+    assert [s["traced"] for s in services] == [True, False], "only a JSON true counts as traced"
+    assert unowned == ["date of birth"]
+    services, unowned = c._last_services_json('{"services": [{"service": "a"}]}')
+    assert services[0]["traced"] is False and unowned == []
+
+
+def test_a_traced_maybe_is_ticked_and_a_guess_is_not(tmp_path, monkeypatch):
+    cfg = _fake(tmp_path, monkeypatch)
+    monkeypatch.setattr(c, "prd_mentioned", lambda *a: [])
+    monkeypatch.setattr(c, "_repo_for", lambda root, svc, aliases, cfg: svc)
+    monkeypatch.setattr(c, "similar_repos", lambda *a, **k: [])
+    disc = {"ok": True, "services": [
+        {"service": "owner", "tier": "changes", "why": "w"},
+        {"service": "on_path", "tier": "maybe", "traced": True, "why": "calls /v1/banner"},
+        {"service": "claimed", "tier": "maybe", "traced": True, "why": "may matter for coins"},
+        {"service": "guess", "tier": "maybe", "traced": False, "why": "w"}], "unowned_data": ["dob"]}
+    monkeypatch.setattr(c, "discover", lambda *a, **k: disc)
+    meta: dict = {}
+    out = c.gather(cfg, {"url": "u"}, True, PRD, tmp_path, [], meta=meta)
+    assert {o["repo"]: o["include"] for o in out} == {"owner": True, "on_path": True, "claimed": False,
+                                                      "guess": False}, "traced needs a reason naming the code"
+    assert "on a traced path" in out[1]["why"][0] and meta["discovery"]["unowned_data"] == ["dob"]
+
+
+def test_deployments_of_one_codebase_count_once_toward_the_limit(tmp_path, monkeypatch):
+    monkeypatch.setattr(c, "repo_for_service", lambda root, svc, aliases, config=None:
+                        "merch" if svc.startswith("merch") else svc)
+    monkeypatch.setattr(c, "similar_repos", lambda *a, **k: [])
+    monkeypatch.setattr(c, "MAX_REPOS", 3)
+    found = [{"service": s, "why": "w"} for s in ("merch", "merch_bg", "merch_sqs", "cart", "content", "dropped")]
+    got = c.context_candidates(found, tmp_path, None, set())
+    assert [g["repo"] for g in got] == ["merch", "cart", "content"]
+
+
+def test_a_near_identical_repo_name_is_offered_unticked(tmp_path, monkeypatch):
+    monkeypatch.setattr(c, "load_map", lambda root, cfg: {
+        "data_service": (), "data_service_vyked": (), "auth": (), "auth_extra": (), "merch_service": ()})
+    monkeypatch.setattr(c, "repo_for_service", lambda root, svc, aliases, config=None: svc)
+    found = [{"service": "data_service_vyked", "tier": "maybe", "why": "w"}, {"service": "auth", "why": "w"},
+             {"service": "merch_service", "why": "w"}]
+    got = c.context_candidates(found, tmp_path, None, set())
+    assert [g["repo"] for g in got] == ["data_service_vyked", "auth", "merch_service", "data_service"], \
+        "only an untraced maybe gets a similar name; short names (auth) skipped"
+    assert got[3]["maybe"] and "similar name to data_service_vyked" in got[3]["why"]
+
+
+def test_the_prompt_asks_for_the_copied_feature_data_owners_and_neighbours():
+    p = c.DISCOVERY_PROMPT.format(max_repos=c.MAX_REPOS)
+    for must in ("works like, mirrors or reuses", "Data owners", "data's domain", "call the endpoints you'd change",
+                 "request path passes through", "one entry per codebase",
+                 '"traced"', '"unowned_data"'):
+        assert must in p
+    assert len(p.encode()) < 1800, "keep the discovery prompt short"
+
+
+def test_names_code():
+    assert c.names_code("Routes GET /v4/profile") and c.names_code("Profile.get_profile builds it")
+    assert c.names_code("see app/managers/profile.py")
+    for vague in ("balance shown in the header", "e.g. coins", "version 10.25 and/or later"):
+        assert not c.names_code(vague)
 
 
 def test_gather_order_and_meta(tmp_path, monkeypatch):
